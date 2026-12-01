@@ -21,6 +21,8 @@ Do not use for isolated copy edits or simple styling requests that require no de
 
 Use the available Figma integration or URL, screenshots, written specifications, assets, target routes, and current application/design-system implementation. State when the design source cannot be inspected directly.
 
+For Meduzellar Platform pages, complete the root `AGENTS.md` design discovery workflow first. `docs/design/` holds the canonical protocol, tokens, page registry, specifications and reference status. Missing images or brand assets must be reported, not invented; the workflow does not grant Phase B.
+
 ## Workflow
 
 1. Identify and inspect the available design source.

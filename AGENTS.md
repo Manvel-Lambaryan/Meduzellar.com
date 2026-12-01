@@ -10,6 +10,10 @@ This repository is **Meduzellar Platform**, the first product of Meduzellar. It 
 
 Described marketplace, recruitment, communication, realtime translation, and assistant capabilities are the target system. They are not implemented behavior.
 
+## Mandatory Platform frontend design discovery
+
+For every future Platform frontend task, before editing a page: (1) read [DESIGN_MASTER.md](docs/design/DESIGN_MASTER.md); (2) read [DESIGN_TOKENS.md](docs/design/DESIGN_TOKENS.md); (3) find the requested page in [PAGE_REGISTRY.md](docs/design/PAGE_REGISTRY.md); (4) read its `SPECIFICATION.md`; (5) visually inspect the appropriate genuine reference images; (6) inspect official assets in [docs/design/brand/](docs/design/brand/); (7) read applicable business, architecture, API and authorization contracts; and (8) verify implementation authorization. During authorized implementation, (9) follow the specified visual design; (10) compare rendered desktop and mobile light/dark output against available matching references; (11) correct significant visual differences; and (12) report missing references, assets and validation limits. If an image cannot be inspected, report that limit and do not claim visual fidelity. A missing reference does not authorize inventing a replacement. This workflow does not grant Platform Phase B or change Pre-Launch scope.
+
 ## Before substantial work
 
 1. Read the explicit user task and preserve its scope.

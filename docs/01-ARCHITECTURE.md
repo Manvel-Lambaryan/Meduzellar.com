@@ -10,6 +10,8 @@ Canonical planning views: [Master Architecture](architecture/MASTER_ARCHITECTURE
 
 The [Phase A closure and owner sign-off record](architecture/PHASE_A_CLOSURE_AUDIT.md) records the explicit owner approval of this frozen v1.0 planning baseline, PA-01 completion, remaining external gates, and the separate implementation authorization verdict.
 
+The future Platform's [visual design documentation](design/README.md) contains the [Master Visual Design Protocol](design/DESIGN_MASTER.md), [proposed tokens](design/DESIGN_TOKENS.md), [page registry](design/PAGE_REGISTRY.md), page specifications, and an inventory of missing official brand assets. These are Phase A design planning records and do not change implementation authorization, domain ownership, API contracts, or the separate Pre-Launch application.
+
 ## Existing Pre-Launch application
 
 # Meduzellar Pre-Launch integration architecture
