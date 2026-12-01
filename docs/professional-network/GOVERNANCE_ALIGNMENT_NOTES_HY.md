@@ -1,5 +1,7 @@
 # Professional Network v1.0 — Governance Alignment Notes
 
+> **2026-11-30 platform reconciliation:** [Master Architecture v1.0](../architecture/MASTER_ARCHITECTURE_HY.md)-ը Network-ը տեղադրում է չորս product domain-ների մեջ՝ մեկ Identity/Organization և shared authorization-ով։ [ADR-011](ADR-011-PROFESSIONAL-NETWORK-PLANNING-SIGN-OFF_HY.md)-ի private CV, authorized GitHub, human hiring և P1 feed որոշումները պահպանվում են։ Physical data/search/provider և Phase B/C gate-երը դեռ բաց են [validation register-ում](../architecture/ROADMAP_AND_VALIDATION_HY.md)։
+
 **Կարգավիճակ՝ Phase A · Architect Proposed corrections։** [Master Architecture](MEDUZELLAR_PROFESSIONAL_NETWORK_MASTER_ARCHITECTURE_HY.md)-ի բովանդակությունը և պատմական կարգավիճակը պահպանվում են։ Owner-ի փաստացի հաստատման սահմանը գրանցված է [ADR-011-ում](ADR-011-PROFESSIONAL-NETWORK-PLANNING-SIGN-OFF_HY.md)։
 
 [AGENTS.md](../../AGENTS.md#decision-precedence)-ի security invariants-ը և workflow gates-ը կիրառելի են բոլոր տարբերակներում։ Պարտադիր են CORS allowlist-ը, CSRF պաշտպանությունը, server-side authorization-ը, արտաքին input validation-ը, parameterized queries-ը, գաղտնիքների պաշտպանությունը և անվտանգ errors/logs-ը։ Պահվող գաղտնաբառերը պահանջում են անվտանգ hashing։ Չլուծված Critical dependency vulnerability-ն կանգնեցնում է ազդված աշխատանքը։ [Security rule](../../.cursor/rules/08-security.mdc)

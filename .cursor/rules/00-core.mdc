@@ -55,13 +55,13 @@ Understand the ask → inspect existing code → propose for large/risky changes
 
 **Conflicts:** Follow the conflict-resolution protocol in [`AGENTS.md`](../../AGENTS.md). A conflict with a security invariant stops the affected work. Do not silently choose between contradictory sources.
 
-**Adaptive (ask before picking values):** timeouts, pool limits, rate limits, cache TTL — explain options and tradeoffs; never silently use a generic default like `statement_timeout=30s` without team alignment.
+**Adaptive values:** timeouts, pool limits, rate limits, cache TTL need an explicit owner/task decision or a documented delegated planning choice with rationale, scope and later measurement gate. Never silently use a generic default like `statement_timeout=30s` as a production value. The current Platform Phase A mandate delegates routine planning choices; it does not authorize runtime configuration.
 
 **Autonomous:** naming, local implementation details, low-risk refactors, obvious bugfixes, and formatting that follow existing project decisions.
 
-**Requires approval:** architecture, stack/libraries, folder layout, DB schema, removing/renaming public API, business-logic changes.
+**Requires approval or explicit task authorization:** architecture, stack/libraries, folder layout, DB schema, removing/renaming public API, business-logic changes. The Platform's current delegated Phase A planning direction is recorded in [`docs/TECH_CARD.md`](../../docs/TECH_CARD.md) and [`docs/01-ARCHITECTURE.md`](../../docs/01-ARCHITECTURE.md); Phase B implementation remains `NOT_GRANTED`.
 
-**Proposal format:** context → options with pros/cons → recommendation → wait for confirmation.
+**Proposal format when owner approval is actually required:** context → options with pros/cons → recommendation → wait for confirmation. Continue authorized delegated planning work without a routine approval pause.
 
 ## Secrets and credentials
 

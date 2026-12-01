@@ -1,5 +1,11 @@
 # Repository guidance
 
+## Platform Phase A baseline (2026-11-30)
+
+The owner has explicitly approved Meduzellar Architecture Baseline v1.0 and completed internal Phase A planning, governance reconciliation, and PA-01 semantic audit on 2026-11-30. The canonical planning entry point is [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md); the [Technology Card](docs/TECH_CARD.md) separates the future Platform direction from the existing approved Pre-Launch stack. Consult the [Phase A closure and owner sign-off record](docs/architecture/PHASE_A_CLOSURE_AUDIT.md), [decision register](docs/architecture/DECISION_REGISTER_HY.md), [reconciliation ledger](docs/architecture/RECONCILIATION_LEDGER_HY.md), and [external validation register](docs/architecture/ROADMAP_AND_VALIDATION_HY.md) for status and unresolved evidence. Constituent `DELEGATED_APPROVED` decisions retain that provenance within the now owner-approved baseline; this approval is not implementation authorization. Phase B for the Platform remains **NOT_GRANTED**; Phase C also remains unauthorized. The existing `apps/pre-launch` implementation and its approvals are scoped separately and must remain operationally isolated.
+
+For future tasks, inspect Git state and affected modules, identify data owner, public contract, security implications and acceptance criteria, then change only the authorized scope and report actual validation. Use the minimum needed specialization. Architecture, backend, frontend, database, security, QA, DevOps, documentation and review roles are responsibilities, not a requirement to run multiple agents. Agent instructions must not claim tests, deployments or provider validation that did not happen.
+
 This repository is **Meduzellar Platform**, the first product of Meduzellar. It is in Concept & Planning. Product scope lives in [`README.md`](README.md) and the working brief in [`docs/BRIEF.md`](docs/BRIEF.md). The always-on product boundary is [`.cursor/rules/02-product.mdc`](.cursor/rules/02-product.mdc).
 
 Described marketplace, recruitment, communication, realtime translation, and assistant capabilities are the target system. They are not implemented behavior.

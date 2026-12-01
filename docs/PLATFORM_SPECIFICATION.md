@@ -1,5 +1,7 @@
 # Meduzellar Platform — աշխատանքային բնութագիր
 
+> **2026-11-30 հաշտեցում.** Այս փաստաթղթի `Office կամ User` որպես հաշվի տեսակ և `ընդհանուր AI chat-ը P0-ից դուրս` կետերը փոխարինվել են ներկա owner-directed [Master Architecture v1.0-ով](architecture/MASTER_ARCHITECTURE_HY.md)։ Նոր մոդելը մեկ identity + personal/organization workspace է և սահմանափակ P0 AI chat։ Այլ հին կանոնները վավեր են միայն այնքանով, որքանով չեն հակասում [որոշումների մատյանին](architecture/DECISION_REGISTER_HY.md)։ Փոփոխության աղբյուրներն ու կարգը՝ [հաշտեցման մատյան](architecture/RECONCILIATION_LEDGER_HY.md)։ Պատմական տեքստը պահպանվում է։
+
 > Կարգավիճակ. **աշխատանքային գրառում, Concept & Planning**։
 > Ամսաթիվ. 2026-11-22։
 > Աղբյուր. սեփականատիրոջ նկարագրությունը այս օրվա, [`README.md`](../README.md) և [`docs/BRIEF.md`](BRIEF.md)։

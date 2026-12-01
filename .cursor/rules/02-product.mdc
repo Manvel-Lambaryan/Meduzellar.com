@@ -10,22 +10,21 @@ alwaysApply: true
 
 ## In scope
 
-One platform, five domains:
+One platform, four product domains:
 
 1. **Marketplace** — projects, source code, plugins, designs, templates, tools, and other digital assets.
 2. **Network and recruitment** — professional profiles, jobs, applications, and interviews.
-3. **Communication** — messages, audio, video, interviews, and project meetings inside the platform.
-4. **Realtime translation** — speech and chat during a conversation. This is not interface i18n.
-5. **Custom assistant** — search, recommendations, and permitted platform actions. It is not a separate product and not the system of record.
+3. **Messenger with translation** — messages and P0 text translation; audio/video, group communication and live speech translation follow the approved domain roadmap. Translation is a Messenger capability, not interface i18n or a fifth product domain.
+4. **Custom AI** — bounded P0 assistant conversations; later search, recommendations and permitted tools follow their feature gates. AI is a Platform domain, not an independent Meduzellar product or system of record for other domains.
 
 A listing is not a job. Communication does not own hiring. Translation does not own calls. The assistant does not own listings, jobs, or messages.
 
 ## Out of scope until explicitly approved
 
 - Any later Meduzellar product beyond this platform.
-- Choosing stack, hosting, payments, storage, mail, realtime, or model vendors.
+- Changing the [delegated Phase A technology direction](../../docs/TECH_CARD.md) without an authorized task; selecting or provisioning exact hosting, payments, storage, mail, realtime, or model vendors without their required validation and approval.
 - Scaffolding an application, schema, or public API.
-- Treating a template default — Next.js, NestJS, Neon, Prisma, R2, Resend, Auth.js — as a project decision.
+- Treating a template default or unselected vendor — including Neon, R2, Resend and Auth.js — as a Platform decision. Next.js, NestJS and Prisma are selected only by the scoped [Platform Technology Card](../../docs/TECH_CARD.md), not by this template rule or Pre-Launch approval.
 
 ## Sensitive once built
 

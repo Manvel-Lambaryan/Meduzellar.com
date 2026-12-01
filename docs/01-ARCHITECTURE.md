@@ -1,3 +1,17 @@
+# Meduzellar architecture — scoped entry point
+
+## Future Meduzellar Platform
+
+**ID:** MA-ARCH-001 · **Version:** 1.0 · **Status:** OWNER_APPROVED Phase A planning baseline (2026-11-30); constituent decision provenance retained · **Phase:** A only. Phase B/C: NOT_GRANTED.
+
+Target: selective Shared Core + Pragmatic Strategic DDD + modular monolith + isolated workers. Four product modules, sixteen shared logical modules, single authoritative PostgreSQL with strict ownership, production cache/queue separation, private object storage, hybrid sync/event/job communication and transactional outbox/inbox. The future pnpm monorepo has `apps/web`, `apps/api`, `apps/worker`, `packages/contracts`, `packages/shared-kernel`, `packages/ui`, `packages/configuration`, `packages/testing`, and `infrastructure` after separate Phase B authorization. These paths are a target model, not directories to scaffold now.
+
+Canonical planning views: [Master Architecture](architecture/MASTER_ARCHITECTURE_HY.md), [Data and Contracts](architecture/DATA_AND_CONTRACTS_HY.md), [Security and Operations](architecture/SECURITY_AND_OPERATIONS_HY.md), [Architecture Views](architecture/ARCHITECTURE_VIEWS_HY.md), [Decisions](architecture/DECISION_REGISTER_HY.md), [Authorization and API contracts](architecture/AUTHORIZATION_AND_API_CONTRACTS_HY.md), [P0 API field contracts](architecture/P0_API_FIELD_CONTRACTS_HY.md), [Events and finance](architecture/EVENTS_AND_FINANCIAL_CONTRACTS_HY.md), [Readiness and implementation backlog](architecture/READINESS_AND_IMPLEMENTATION_HY.md), [Provider evidence](architecture/PROVIDER_EVIDENCE_HY.md), [Phase A finalization](architecture/PHASE_A_FINALIZATION_HY.md), [Roadmap and validation](architecture/ROADMAP_AND_VALIDATION_HY.md), [Reconciliation ledger](architecture/RECONCILIATION_LEDGER_HY.md). [TECH_CARD](TECH_CARD.md) separates Platform direction from the approved Pre-Launch stack. No deployment, schema or app code is authorized by this entry point.
+
+The [Phase A closure and owner sign-off record](architecture/PHASE_A_CLOSURE_AUDIT.md) records the explicit owner approval of this frozen v1.0 planning baseline, PA-01 completion, remaining external gates, and the separate implementation authorization verdict.
+
+## Existing Pre-Launch application
+
 # Meduzellar Pre-Launch integration architecture
 
 **Status** Approved for the Pre-Launch module under PL-A-2026-11-26, as amended.
