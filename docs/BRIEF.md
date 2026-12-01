@@ -1,5 +1,7 @@
 # Նախագծի տեխզադրանք
 
+> **2026-11-30 հաշտեցում.** Սա նախնական աշխատանքային brief-ն է։ Stack-ի, 4 product domain + Shared Platform-ի, identity/workspace-ի, P0 AI chat-ի և հայերեն/անգլերեն/ռուսերեն սկզբնական լեզուների նոր planning ուղղությունը տրված է [Master Architecture v1.0-ում](architecture/MASTER_ARCHITECTURE_HY.md)։ Ստորևի «չորոշված» ցանկն այդ հարցերի համար պատմական վիճակ է, ոչ ընթացիկ որոշումների մատյան։ Արտաքին provider, exact version, իրավական և owner sign-off հարցերը դեռ բաց են։
+
 > Աշխատանքային համառոտագիր [`README.md`](../README.md)-ից։ README-ն մնում է արտադրանքի աղբյուրը։
 > Կարգավիճակ. **Concept & Planning**։ Նկարագրված հնարավորությունները տեսլական են, ոչ թե իրականացված համակարգ։
 

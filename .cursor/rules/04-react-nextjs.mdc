@@ -1,5 +1,5 @@
 ---
-description: React 19 + Next.js App Router — RSC default, client boundaries, performance.
+description: React + Next.js App Router — RSC default, client boundaries, performance; exact Platform versions require validation.
 globs: ["**/*.tsx", "**/app/**", "**/components/**", "**/features/**"]
 alwaysApply: false
 ---

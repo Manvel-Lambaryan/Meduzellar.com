@@ -1,5 +1,7 @@
 # Փաստաթղթերի քարտեզ
 
+> 2026-11-30 Phase A նշում. ստորևի նախնական քարտեզը պատմական է։ Նոր Platform planning baseline-ի canonical մուտքը [01-ARCHITECTURE.md](01-ARCHITECTURE.md) է, տեխնոլոգիական ուղղությունը՝ [TECH_CARD.md](TECH_CARD.md), մանրամասն master-ը՝ [architecture/MASTER_ARCHITECTURE_HY.md](architecture/MASTER_ARCHITECTURE_HY.md), որոշումները՝ [architecture/DECISION_REGISTER_HY.md](architecture/DECISION_REGISTER_HY.md), բաց ապացույցները՝ [architecture/ROADMAP_AND_VALIDATION_HY.md](architecture/ROADMAP_AND_VALIDATION_HY.md)։ `apps/pre-launch`-ը առանձին արդեն կառուցված scope է։ BRIEF և PLATFORM_SPECIFICATION հին աշխատանքային կետերի լուծումները նշված են [հաշտեցման մատյանում](architecture/RECONCILIATION_LEDGER_HY.md)։ Phase B՝ NOT_GRANTED։
+
 Արտադրանքի աղբյուրը [`README.md`](../README.md)-ն է։ Այս թղթապանակը չի կրկնում այն։
 
 | README | Ինչն է այս ռեպոյում |

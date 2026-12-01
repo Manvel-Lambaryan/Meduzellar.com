@@ -1,5 +1,7 @@
 # Custom AI v1.0 — Governance Alignment Notes
 
+> **2026-11-30 platform reconciliation:** [Master Architecture v1.0](../architecture/MASTER_ARCHITECTURE_HY.md)-ը լուծում է նախկին platform search-only vs domain-chat P0 տեղադրման բաց հարցը՝ սահմանափակ Custom AI chat-ը P0-ում։ [ADR-012](ADR-012-CUSTOM-AI-PLANNING-SIGN-OFF_HY.md)-ի provider-independent, quota/cost, privacy և human-decision սահմանները պահպանվում են։ Provider/quality/privacy validation-ը դեռ բաց է [register-ում](../architecture/ROADMAP_AND_VALIDATION_HY.md)։
+
 **Կարգավիճակ՝ Phase A · Architect Proposed corrections։** [Master Architecture](MEDUZELLAR_CUSTOM_AI_MASTER_ARCHITECTURE_HY.md)-ի պատմական կարգավիճակը պահպանված է։ Հաստատված դոմենային scope-ը և չփակված release սահմանը գրանցված են [ADR-012-ում](ADR-012-CUSTOM-AI-PLANNING-SIGN-OFF_HY.md)։
 
 [AGENTS.md](../../AGENTS.md#decision-precedence)-ի security invariants-ը և workflow gates-ը գերակա են։ Պարտադիր են CORS allowlist-ը, CSRF պաշտպանությունը, tenant/resource server authorization-ը, արտաքին input validation-ը, parameterized queries-ը, անվտանգ password hashing-ը երբ պահվում է, գաղտնիքների պաշտպանությունը և redacted errors/logs-ը։ Չլուծված Critical dependency vulnerability-ն կանգնեցնում է ազդված աշխատանքը։ [Security rule](../../.cursor/rules/08-security.mdc)

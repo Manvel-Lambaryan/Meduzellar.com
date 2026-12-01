@@ -1,5 +1,7 @@
 # Custom Telegram + AI v1.0 — Governance Alignment Notes
 
+> **2026-11-30 platform reconciliation:** [Master Architecture v1.0](../architecture/MASTER_ARCHITECTURE_HY.md)-ը translation-ը տեղադրում է Messenger-ի P0 capability-ի մեջ՝ shared AI Gateway-ով։ [ADR-010](ADR-010-CUSTOM-TELEGRAM-PLANNING-SIGN-OFF_HY.md)-ի P0 1:1 text, P1 group/channel/call, original-plus-translation և non-E2EE cloud-chat որոշումները պահպանվում են։ Provider/quality և realtime hosting ապացույցները բաց են [validation register-ում](../architecture/ROADMAP_AND_VALIDATION_HY.md)։
+
 **Փուլ՝ Phase A · Կարգավիճակ՝ Proposed corrections · Phase B՝ NOT AUTHORIZED։**
 
 Այս գրառումը փաստագրում է բաց հակասությունները, հաստատման սահմանները և հետագա խմբագրման առաջարկները։ [Master Architecture v1.0-ի](MEDUZELLAR_CUSTOM_TELEGRAM_MASTER_ARCHITECTURE_HY.md) CT-DEC-001–016-ը պահպանում են Owner-ի հաստատած դոմենային ուղղությունների կարգավիճակը։ Սույն գրառման առաջարկները դեռ պահանջում են համապատասխան Owner կամ Shared Platform հաստատում։

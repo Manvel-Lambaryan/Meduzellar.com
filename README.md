@@ -1,5 +1,7 @@
 # MEDUZELLAR
 
+> **Platform Phase A architecture v1.0 (2026-11-30):** Չորս product domain-ների և 16 logical Shared Platform module-ների պատվիրակված պլանավորման baseline-ը գտնվում է [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md) և [Master Architecture](docs/architecture/MASTER_ARCHITECTURE_HY.md) փաստաթղթերում։ Սա իրականացված Platform չէ։ Pre-Launch հավելվածն ունի առանձին հաստատված սահման։ Phase B authorization՝ **NOT_GRANTED**։ Երկարաժամկետ slogan՝ **Engineering the Future**։ Ստորևի նախորդ tagline-ը պահպանված է որպես պատմական positioning։
+
 **Meduzellar — Connecting People, Technology & Opportunities**
 
 ## About Meduzellar

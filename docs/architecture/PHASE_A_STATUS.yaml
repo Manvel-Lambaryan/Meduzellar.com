@@ -1,0 +1,36 @@
+project: Meduzellar
+architecture_baseline: v1.0
+architecture_freeze: OWNER_APPROVED
+planning_readiness: OWNER_APPROVED_WITH_SCOPED_EXTERNAL_BLOCKERS
+architecture_strategy: evolution-ready-modular-ecosystem
+decision_mode: owner_signed_off_baseline_with_delegated_decision_provenance
+individually_approved_master_directions:
+  owner_reported_count: 36
+  independently_verified_in_repository: false
+shared_platform_decisions: 10
+phase_a:
+  planning_baseline_freeze: OWNER_APPROVED
+  closure_audit: PHASE_A_CLOSURE_AUDIT.md
+  repository_discovery: PA_01_COMPLETE_255_PATHS_0_REVIEW_REQUIRED
+  architecture_reconciliation: LOGICALLY_SPECIFIED_WITH_OPEN_VALIDATION
+  documentation_reconciliation: OWNER_APPROVED_WITH_SCOPED_EXTERNAL_GATES
+  authorization_api_event_finance: MARKDOWN_CONTRACT_SPECIFIED_92_OPERATIONS_37_EVENTS_OPENAPI_OPTIONAL
+  external_validation: PARTIALLY_PENDING
+  legal_accounting_validation: NOT_PERFORMED
+  technical_validation: NOT_PERFORMED
+  final_signoff: OWNER_APPROVED_2026_11_30
+phase_b:
+  authorization: NOT_GRANTED
+  implementation_started: false
+phase_c:
+  authorization: NOT_GRANTED
+paid_pilot: BLOCKED
+public_launch: NOT_READY
+application_scaffolding_created: false
+database_migrations_created: false
+dependencies_installed: false
+production_changes: false
+pre_existing_pre_launch_implementation: true
+pre_existing_pre_launch_is_separate_scope: true
+reconciliation_ledger: RECONCILIATION_LEDGER_HY.md
+validation_register: ROADMAP_AND_VALIDATION_HY.md
