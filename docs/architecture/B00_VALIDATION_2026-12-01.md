@@ -1,5 +1,7 @@
 # B-00 validation record — 2026-12-01
 
+**Current disposition (2026-12-02): B-00 COMPLETE.** The [WSL evidence reconciliation](B00_STABILIZATION_2026-12-01.md#2026-12-02-evidence-reconciliation) records the recovered Pre-Launch Vitest and Chromium results and the successful enrollment E2E rerun. This record preserves the original execution results below.
+
 **Scope:** [controlled authorization](PHASE_B_AUTHORIZATION_2026-12-01.md), [implementation map](B00_IMPLEMENTATION.md). **Verdict:** B-00 foundation code is implemented and its own checks pass; the **mandatory overall B-00 gate is not fully passed** because the independently scoped Pre-Launch lint regression failed. DSG-01 has not started. No production deployment, commit or push occurred.
 
 | Check | Result | Evidence and limit |

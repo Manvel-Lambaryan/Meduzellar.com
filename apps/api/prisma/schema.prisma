@@ -1,0 +1,11 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas = ["marketplace", "professional_network", "messenger", "custom_ai", "identity", "organizations", "authorization", "verification", "billing", "payments", "financial_ledger", "storage", "notifications", "ai_gateway", "search", "trust_safety", "audit", "admin_operations", "support", "platform_config"]
+}

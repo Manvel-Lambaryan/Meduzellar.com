@@ -1,12 +1,12 @@
 # B-00 engineering foundation — implementation notes
 
+**Current disposition (2026-12-02): B-00 COMPLETE.** See the [reconciled validation record](B00_STABILIZATION_2026-12-01.md#2026-12-02-evidence-reconciliation). The separate [Database Foundation](DATABASE_FOUNDATION_NEXT_PACKAGE_HY.md) is complete in development. DSG-01 still requires verified official design assets and approved semantic tokens.
+
 **Scope:** local Platform skeleton only under the [dated owner grant](PHASE_B_AUTHORIZATION_2026-12-01.md). No product data, schema, business API, provider integration, CI activation, public deployment or Welcome UI is included.
 
 **2026-12-02 addendum:** the owner separately authorized the isolated [Neon PostgreSQL development integration and readiness audit](NEON_DEVELOPMENT_INTEGRATION_2026-12-02.md). Its optional local health probe and provider configuration are a later, narrowly authorized addition; they do not retroactively expand the original B-00 scope, close its remaining gates, or authorize Prisma schema/migrations, B-01–B-12, Pre-Launch DB changes, or production deployment.
 
-**Later 2026-12-02 authorization:** the owner separately authorized the [Database Foundation package](DATABASE_FOUNDATION_NEXT_PACKAGE_HY.md). Its [mandatory prerequisite audit](DATABASE_FOUNDATION_AUTHORIZATION_GATE_2026-12-02_HY.md) currently blocks Prisma runtime/schema/migration implementation. The original B-00 acceptance gates remain unchanged.
 
-**Later incident status:** [INC-DB-001](DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) records a rotated development owner password and a dedicated read-only API role; the exposed production password remains valid. [ADR-014](ADR-014-PLATFORM-DB-ROLES-AND-CROSS-DOMAIN_ENFORCEMENT_HY.md) also requires an owner decision. Neither change closes or bypasses B-00 gates.
 
 ## Ownership and package map
 

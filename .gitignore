@@ -33,3 +33,4 @@ tsconfig.tsbuildinfo
 # *.swp
 # *.swo
 .neon
+apps/api/src/generated/prisma/

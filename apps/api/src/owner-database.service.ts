@@ -1,0 +1,131 @@
+import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
+import { databaseOwners, type DatabaseOwner } from './database-owners.js';
+import { PrismaClient } from './generated/prisma/client.js';
+
+function configuredInteger(key: string, minimum: number): number {
+  const raw = process.env[key];
+  const number = Number(raw);
+  if (!raw || !/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < minimum) {
+    throw new Error('Invalid database pool configuration');
+  }
+  return number;
+}
+
+function ownerCapacity(): number {
+  const ownersPerApi = configuredInteger('MDZ_DATABASE_API_OWNER_POOLS', 1);
+  const limit = configuredInteger('MDZ_DATABASE_CONNECTION_LIMIT', 1);
+  const apiReplicas = configuredInteger('MDZ_DATABASE_API_REPLICAS', 1);
+  const workerConnections = configuredInteger('MDZ_DATABASE_WORKER_CONNECTIONS', 0);
+  const reserve = configuredInteger('MDZ_DATABASE_RESERVED_CONNECTIONS', 1);
+  const required = apiReplicas * (ownersPerApi + 2) + workerConnections + reserve;
+  if (ownersPerApi > databaseOwners.length || required > limit) {
+    throw new Error('Database connection budget unavailable');
+  }
+  return ownersPerApi;
+}
+
+function connectionFor(owner: DatabaseOwner): string {
+  try {
+    const raw = process.env[`MDZ_DATABASE_${owner.toUpperCase()}_URL`] ?? '';
+    const url = new URL(raw);
+    if (
+      !['postgres:', 'postgresql:'].includes(url.protocol) ||
+      !/-pooler\..+\.neon\.tech$/.test(url.hostname) ||
+      url.username !== `mdz_api_${owner}` ||
+      !url.password ||
+      url.pathname.length < 2 ||
+      url.hash ||
+      url.searchParams.getAll('sslmode').join() !== 'verify-full'
+    ) {
+      throw new Error();
+    }
+    for (const key of url.searchParams.keys()) {
+      if (!['sslmode', 'channel_binding'].includes(key)) throw new Error();
+    }
+    return url.href;
+  } catch {
+    throw new Error('Invalid owner database configuration');
+  }
+}
+
+interface OwnerResources {
+  client: PrismaClient;
+  pool: Pool;
+}
+
+@Injectable()
+export class OwnerDatabaseService implements OnModuleDestroy {
+  private readonly active = new Map<DatabaseOwner, Promise<OwnerResources>>();
+  private stopping = false;
+
+  async withOwner<T>(
+    owner: DatabaseOwner,
+    operation: (client: PrismaClient) => Promise<T>,
+  ): Promise<T> {
+    if (this.stopping || !databaseOwners.includes(owner)) {
+      throw new Error('Owner database unavailable');
+    }
+    let current = this.active.get(owner);
+    if (!current) {
+      if (this.active.size >= ownerCapacity()) {
+        throw new Error('Database connection budget unavailable');
+      }
+      const url = connectionFor(owner);
+      current = this.start(url).catch(() => {
+        this.active.delete(owner);
+        throw new Error('Owner database unavailable');
+      });
+      this.active.set(owner, current);
+    }
+
+    try {
+      return await operation((await current).client);
+    } catch {
+      throw new Error('Owner database operation failed');
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.stopping = true;
+    const resources = await Promise.allSettled(this.active.values());
+    this.active.clear();
+    await Promise.all(
+      resources.map(async (entry) => {
+        if (entry.status === 'fulfilled') {
+          try {
+            await entry.value.client.$disconnect();
+          } finally {
+            await entry.value.pool.end();
+          }
+        }
+      }),
+    );
+  }
+
+  private async start(connectionString: string): Promise<OwnerResources> {
+    const pool = new Pool({
+      connectionString,
+      max: 1,
+      connectionTimeoutMillis: 2500,
+      idleTimeoutMillis: 10000,
+      query_timeout: 5000,
+      statement_timeout: 5000,
+    });
+    pool.on('error', () => {
+      // Idle pg errors may contain connection details. Callers receive a generic error.
+    });
+    try {
+      const client = new PrismaClient({
+        adapter: new PrismaPg(pool),
+        transactionOptions: { maxWait: 2500, timeout: 5000 },
+      });
+      await client.$connect();
+      return { client, pool };
+    } catch {
+      await pool.end();
+      throw new Error('Owner database unavailable');
+    }
+  }
+}

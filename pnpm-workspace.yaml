@@ -11,3 +11,7 @@ packages:
   - 'packages/shared-platform/*'
 allowBuilds:
   '@parcel/watcher': false
+  '@prisma/engines@7.10.1': true
+  'prisma@7.10.1': true
+overrides:
+  '@prisma/config@7.10.1>effect': 3.22.1
