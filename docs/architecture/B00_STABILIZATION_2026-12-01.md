@@ -1,5 +1,22 @@
 # B-00 stabilization and DSG-01 readiness — 2026-12-01
 
+## 2026-12-02 evidence reconciliation
+
+**Current B-00 verdict: COMPLETE.** The mandatory Platform checks and Pre-Launch lint, typecheck and build passed in the stabilization run below. The Pre-Launch regression requirement is now supported by the following WSL execution results. The Windows Application Control failure remains historical.
+
+| Pre-Launch check | Verified result |
+| --- | --- |
+| WSL Vitest without a database or provider credentials | **PASS:** 5 suites, 19/19 tests. |
+| WSL full Vitest against isolated loopback PostgreSQL | **PASS:** 7 suites, 25/25 tests. This includes the 19 tests above. |
+| WSL Chromium public and challenge specs | **PASS:** 15/15 tests. |
+| WSL Chromium enrollment E2E | **PASS:** 1/1, exit 0, 20.2 seconds. Using official Turnstile test keys and local encrypted mail capture, the existing test verified enrollment, explicit email confirmation, scanner-safe GET, one-click POST and browser unsubscribe. |
+
+The first three results were recovered from successful tool execution outputs in the 2026-12-01 local session transcript (lines 1587–1588, 1736–1737 and 1854–1855). The WSL source copy matched the tracked application source, tests, Prisma files, public assets, package manifests and configuration at Git checkpoint `8c2ab26`. The original enrollment attempt failed with `ENOENT` because the environment file name passed to Playwright ended in a carriage return. Only the outstanding enrollment case needed a fresh acceptance result. Its successful run used a clean loopback JSON directory and a new environment file with synthetic local fixtures. The ignored evidence is under `apps/pre-launch/.local/prelaunch-wsl-test/enrollment-results.TgOEmeM2` in `playwright.txt` and `artifacts/.last-run.json`.
+
+The three moderate development dependency advisories below remain recorded. DSG-01 remains gated by official brand originals and approved design tokens. [INC-DB-001](DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) independently gates [EV-11 and Database Foundation](DATABASE_FOUNDATION_EV11_STATUS_2026-12-02_HY.md).
+
+## Original stabilization record
+
 **Authority:** owner's narrow B-00 stabilization instruction after [Phase B authorization](PHASE_B_AUTHORIZATION_2026-12-01.md). No B-01 or DSG-01 implementation, migration, production change, commit, push or deployment was performed. This record updates the historical [initial B-00 validation](B00_VALIDATION_2026-12-01.md) without erasing its original failure.
 
 ## Pre-Launch regression

@@ -1,0 +1,42 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
+import { parseEnv } from 'node:util';
+import { databaseOwners } from '../dist/database-owners.js';
+
+function readConfig(path) {
+  const file = new URL(path, import.meta.url);
+  return existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
+}
+
+const configuration = {
+  ...readConfig('../../../.env'),
+  ...readConfig('../../../.env.local'),
+  ...process.env,
+};
+const exact = new Set([
+  'DATABASE_URL',
+  'NEON_BRANCH',
+  'NEON_BRANCH_ID',
+  'NODE_ENV',
+  'PLATFORM_API_PORT',
+  'PLATFORM_WEB_ORIGIN',
+  'PATH',
+  'SYSTEMROOT',
+  'WINDIR',
+  'TEMP',
+  'TMP',
+  'MDZ_DATABASE_API_OWNER_POOLS',
+  'MDZ_DATABASE_CONNECTION_LIMIT',
+  'MDZ_DATABASE_API_REPLICAS',
+  'MDZ_DATABASE_WORKER_CONNECTIONS',
+  'MDZ_DATABASE_RESERVED_CONNECTIONS',
+  ...databaseOwners.map((owner) => 'MDZ_DATABASE_' + owner.toUpperCase() + '_URL'),
+]);
+const env = Object.fromEntries(
+  Object.entries(configuration).filter(([key]) => exact.has(key.toUpperCase())),
+);
+const entry = fileURLToPath(new URL('../dist/main.js', import.meta.url));
+const api = spawnSync(process.execPath, [entry], { env, stdio: 'inherit' });
+process.exitCode = api.status ?? (api.signal === 'SIGINT' ? 130 : 1);

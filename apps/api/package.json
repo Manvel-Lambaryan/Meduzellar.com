@@ -3,15 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "pnpm build && node --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local dist/main.js",
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "pnpm build && node scripts/run-local.mjs",
+    "build": "pnpm db:generate && tsc -p tsconfig.json",
+    "typecheck": "pnpm db:generate && tsc -p tsconfig.json --noEmit",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate:development": "node --env-file-if-exists=../../.env.platform-migration.local scripts/migrate-development.mjs",
     "start": "node dist/main.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.12",
     "@nestjs/core": "11.2.12",
     "@nestjs/platform-express": "11.2.12",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "express": "5.2.1",
     "pg": "8.23.1",
     "pino": "10.4.0",
@@ -20,6 +25,7 @@
   },
   "devDependencies": {
     "@types/express": "5.0.6",
-    "@types/pg": "8.23.1"
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.1"
   }
 }

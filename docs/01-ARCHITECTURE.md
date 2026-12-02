@@ -2,7 +2,7 @@
 
 ## Future Meduzellar Platform
 
-**Current 2026-12-02 database decision:** Owner approved [ADR-013](architecture/ADR-013-PLATFORM-PHYSICAL-SCHEMA-OWNERSHIP_HY.md) (20 schemas and NOLOGIN owners), [ADR-014](architecture/ADR-014-PLATFORM-DB-ROLES-AND-CROSS-DOMAIN_ENFORCEMENT_HY.md) (Option C: centrally managed lazy, bounded owner-scoped pools) and [ADR-015](architecture/ADR-015-PLATFORM-MIGRATION-SHADOW-TEST-ISOLATION_HY.md) (isolated direct migration/shadow/test workflow). This explicitly supersedes the former single-client/pool-per-process constraint. [INC-DB-001](architecture/DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) remains open because production credential consumers and their secret update path are unverified; EV-11 execution and Database Foundation implementation remain gated. No production migration, B-01 or deployment is authorized.
+**Current 2026-12-02 database status:** Owner-approved ADR-013, ADR-014 Option C and ADR-015 are implemented in the authorized development scope. [INC-DB-001](architecture/DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) is closed, [EV-11](architecture/DATABASE_FOUNDATION_EV11_STATUS_2026-12-02_HY.md) passed, and the [Database Foundation](architecture/DATABASE_FOUNDATION_NEXT_PACKAGE_HY.md) has 20 empty owner schemas and a separate migrator role. Production migration, deployment and B-01 remain outside the authorization.
 
 **ID:** MA-ARCH-001 · **Version:** 1.0 · **Status:** OWNER_APPROVED Phase A planning baseline (2026-11-30); constituent decision provenance retained · **Phase:** A only. Phase B/C: NOT_GRANTED.
 
@@ -12,7 +12,6 @@
 
 **2026-12-02 database foundation authorization:** the owner separately authorized the [Prisma foundation package](architecture/DATABASE_FOUNDATION_NEXT_PACKAGE_HY.md). Its [prerequisite audit](architecture/DATABASE_FOUNDATION_AUTHORIZATION_GATE_2026-12-02_HY.md) blocks physical schema, migration and runtime work until the ownership/permissions ADR and isolated migration/test policy are approved. This does not authorize B-01–B-12 or production work.
 
-**Later 2026-12-02 incident and ADR update:** [INC-DB-001](architecture/DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) records development credential rotation and the still-valid exposed production credential. [ADR-013–015](architecture/ADR-013-PLATFORM-PHYSICAL-SCHEMA-OWNERSHIP_HY.md) record the 20-schema mapping, material single-pool isolation conflict, and migration/test policy. EV-11 and Prisma implementation remain blocked by the incident and ADR-014 owner decision.
 
 Target: selective Shared Core + Pragmatic Strategic DDD + modular monolith + isolated workers. Four product modules, sixteen shared logical modules, single authoritative PostgreSQL with strict ownership, production cache/queue separation, private object storage, hybrid sync/event/job communication and transactional outbox/inbox. The future pnpm monorepo has `apps/web`, `apps/api`, `apps/worker`, `packages/contracts`, `packages/shared-kernel`, `packages/ui`, `packages/configuration`, `packages/testing`, and `infrastructure` after separate Phase B authorization. These paths are a target model, not directories to scaffold now.
 
