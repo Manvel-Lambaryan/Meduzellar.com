@@ -164,7 +164,7 @@ export async function enroll(email: string) {
   });
 }
 
-export async function useWaitlistToken(proof: string, purpose: Purpose) {
+export async function consumeWaitlistToken(proof: string, purpose: Purpose) {
   const key = fromToken(proof);
   if (!key) throw new HttpError(400, "invalid_token");
   await change((state) => {

@@ -16,7 +16,7 @@ import {
 } from "@/lib/security/http";
 import {
   enroll,
-  useWaitlistToken,
+  consumeWaitlistToken,
   waitlistRate,
 } from "@/lib/waitlist/json-service";
 import { tryWaitlistDelivery } from "@/lib/waitlist/json-delivery";
@@ -98,7 +98,7 @@ export async function POST(
     if (action === "verify" || action === "unsubscribe") {
       const { token } = proof.parse(await json(req));
       await waitlistRate(action, source(req), 45, 600);
-      await useWaitlistToken(
+      await consumeWaitlistToken(
         token,
         action === "verify" ? "VERIFY" : "UNSUBSCRIBE",
       );

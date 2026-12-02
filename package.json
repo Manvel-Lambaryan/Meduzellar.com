@@ -1,11 +1,37 @@
 {
-  "name": "meduzellar",
+  "name": "meduzellar-platform",
   "version": "0.0.0",
   "private": true,
-  "description": "Meduzellar Platform concept repository. lint and build validate the agent and rules contract until an application exists.",
   "packageManager": "pnpm@11.14.0",
+  "engines": {
+    "node": ">=22.13 <23"
+  },
   "scripts": {
-    "lint": "node scripts/validate-agent-config.mjs",
-    "build": "node scripts/validate-agent-config.mjs"
+    "dev:web": "pnpm --filter @meduzellar/web dev",
+    "dev:api": "pnpm --filter @meduzellar/api dev",
+    "dev:worker": "pnpm --filter @meduzellar/worker dev",
+    "build": "pnpm --filter @meduzellar/api build && pnpm --filter @meduzellar/worker build && pnpm --filter @meduzellar/web build",
+    "typecheck": "pnpm --filter @meduzellar/api typecheck && pnpm --filter @meduzellar/worker typecheck && pnpm --filter @meduzellar/web typecheck",
+    "lint": "eslint apps/web apps/api apps/worker packages scripts/check-boundaries.mjs scripts/check-boundaries.test.mjs scripts/scaffold-b00-packages.mjs && node scripts/validate-agent-config.mjs",
+    "test": "jest --runInBand && node --test scripts/check-boundaries.test.mjs",
+    "boundaries": "node scripts/check-boundaries.mjs",
+    "governance": "node scripts/validate-agent-config.mjs",
+    "audit": "pnpm audit --audit-level critical",
+    "format:check": "prettier --ignore-path .prettierignore --check \"apps/{web,api,worker}/**/*.{ts,tsx,css,json,mjs}\" \"packages/**/*.{json,mjs}\" \"scripts/{check-boundaries,scaffold-b00-packages}*.mjs\" package.json pnpm-workspace.yaml tsconfig.base.json tsconfig.test.json eslint.config.mjs jest.config.cjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/jest": "30.0.0",
+    "@types/node": "22.20.7",
+    "eslint": "10.16.0",
+    "jest": "30.5.2",
+    "prettier": "3.10.1",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  },
+  "dependencies": {
+    "@neon/config": "1.14.13",
+    "@neon/env": "2.1.16"
   }
 }

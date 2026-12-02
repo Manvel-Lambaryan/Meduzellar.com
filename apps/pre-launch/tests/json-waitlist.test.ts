@@ -9,7 +9,7 @@ import {
   enroll,
   finishMail,
   suppressWaitlistAddresses,
-  useWaitlistToken,
+  consumeWaitlistToken,
   waitlistRate,
 } from "@/lib/waitlist/json-service";
 
@@ -78,12 +78,12 @@ describe("authoritative private waitlist document", () => {
     expect(await authorizeMail(pending!.id, pending!.lease)).toBeDefined();
     await finishMail(pending!.id, pending!.lease, true);
     const verify = credential("VERIFY", pending!.id, 1);
-    await expect(useWaitlistToken(verify, "UNSUBSCRIBE")).rejects.toMatchObject(
+    await expect(consumeWaitlistToken(verify, "UNSUBSCRIBE")).rejects.toMatchObject(
       { code: "invalid_token" },
     );
     await Promise.all([
-      useWaitlistToken(verify, "VERIFY"),
-      useWaitlistToken(verify, "VERIFY"),
+      consumeWaitlistToken(verify, "VERIFY"),
+      consumeWaitlistToken(verify, "VERIFY"),
     ]);
     const active = await snapshot();
     expect(active.subscribers[lookup(address)].state).toBe("ACTIVE");
@@ -94,8 +94,8 @@ describe("authoritative private waitlist document", () => {
       1,
     );
     const queued = await claimMail();
-    await useWaitlistToken(unsubscribe, "UNSUBSCRIBE");
-    await useWaitlistToken(unsubscribe, "UNSUBSCRIBE");
+    await consumeWaitlistToken(unsubscribe, "UNSUBSCRIBE");
+    await consumeWaitlistToken(unsubscribe, "UNSUBSCRIBE");
     expect(await authorizeMail(queued!.id, queued!.lease)).toBeUndefined();
     const revoked = await snapshot();
     expect(

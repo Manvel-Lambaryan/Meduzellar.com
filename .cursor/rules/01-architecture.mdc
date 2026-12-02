@@ -6,6 +6,8 @@ alwaysApply: false
 
 # Architecture
 
+**2026-12-01 scoped status:** the owner has [authorized B-00 and conditionally DSG-01](../../docs/architecture/PHASE_B_AUTHORIZATION_2026-12-01.md). The Phase A-only wording below is historical for those named scopes. Other Platform slices, Phase C and production remain unauthorized.
+
 The Pre-Launch module is approved at `apps/pre-launch/` under [its technology card](../../docs/TECH_CARD.md). The future Platform has a [delegated Phase A target architecture](../../docs/01-ARCHITECTURE.md): four product domains (Marketplace, Professional Network, Messenger with translation, Custom AI) and sixteen shared logical modules. This planning selection is not owner final sign-off or permission to create Platform directories; Phase B remains `NOT_GRANTED`. The layouts below are template options, not the selected Platform structure.
 
 ## Proportional architecture

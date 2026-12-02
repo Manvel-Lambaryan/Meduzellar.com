@@ -1,5 +1,7 @@
 # Meduzellar page registry
 
+**2026-12-01 scoped status:** DSG-01 at `/welcome` is [conditionally authorized](../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) after B-00 validation and official asset verification. It remains NOT_IMPLEMENTED and NOT_VALIDATED. All other page rows retain their planning-only status.
+
 All rows are Phase A design planning. Routes and `apps/web` are proposed targets, not implemented or approved public contracts. Imported reference crops are low resolution and require review; no owner approval or rendered implementation validation has occurred. Each variant cell records its actual file status. The first 18 rows preserve the requested inventory. Rows 19–27 fill P0 journeys in the [architecture UX inventory](../architecture/ROADMAP_AND_VALIDATION_HY.md). Calls and meetings remain P1.
 
 | Page ID | Page name | Responsible domain | Product priority | Proposed route | Specification path | Desktop Light reference | Desktop Dark reference | Mobile Light reference | Mobile Dark reference | Visual reference status | Related API contracts | Implementation package | Design validation status |

@@ -1,0 +1,13 @@
+packages:
+  - 'apps/web'
+  - 'apps/api'
+  - 'apps/worker'
+  - 'packages/contracts'
+  - 'packages/shared-kernel'
+  - 'packages/ui'
+  - 'packages/configuration'
+  - 'packages/testing'
+  - 'packages/domains/*'
+  - 'packages/shared-platform/*'
+allowBuilds:
+  '@parcel/watcher': false

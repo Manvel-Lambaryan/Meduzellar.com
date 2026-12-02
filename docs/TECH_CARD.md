@@ -2,6 +2,16 @@
 
 ## Meduzellar Platform (future application)
 
+**Current 2026-12-02 database decision:** Owner approved [ADR-013](architecture/ADR-013-PLATFORM-PHYSICAL-SCHEMA-OWNERSHIP_HY.md), [ADR-014 Option C](architecture/ADR-014-PLATFORM-DB-ROLES-AND-CROSS-DOMAIN_ENFORCEMENT_HY.md), and [ADR-015](architecture/ADR-015-PLATFORM-MIGRATION-SHADOW-TEST-ISOLATION_HY.md). The previous one-client/pool-per-process requirement is superseded by one lazy bounded pool per active authorized owner scope with an aggregate process/replica/Worker/migration/operations budget. [INC-DB-001](architecture/DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) still blocks EV-11 and foundation DB work. Prisma 7.10.1 remains a candidate, not an installed or runtime-validated choice.
+
+**2026-12-01 scoped update:** [B-00 implementation is authorized; DSG-01 is conditional](architecture/PHASE_B_AUTHORIZATION_2026-12-01.md). The table below remains the approved direction; exact B-00 pins and evidence are recorded separately in [the version matrix](architecture/B00_VERSION_MATRIX.md). Phase C and production remain unauthorized.
+
+**2026-12-02 scoped development update:** [Neon PostgreSQL integration](architecture/NEON_DEVELOPMENT_INTEGRATION_2026-12-02.md) uses an isolated development branch and a `pg` infrastructure health probe. Platform Prisma schema, migrations, business persistence and production release are still unimplemented and require their own authorization.
+
+The owner separately authorized the [Prisma database foundation package](architecture/DATABASE_FOUNDATION_NEXT_PACKAGE_HY.md) on 2026-12-02. Its [prerequisite audit](architecture/DATABASE_FOUNDATION_AUTHORIZATION_GATE_2026-12-02_HY.md) records unresolved physical ownership and migration/test policy gates; no Prisma package or schema has been installed or applied by that authorization alone.
+
+**Later 2026-12-02 status:** [ADR-013/015](architecture/ADR-013-PLATFORM-PHYSICAL-SCHEMA-OWNERSHIP_HY.md) record delegated physical mapping and migration/test policy. [ADR-014](architecture/ADR-014-PLATFORM-DB-ROLES-AND-CROSS-DOMAIN_ENFORCEMENT_HY.md) needs an owner decision on the one-pool/DB-enforced ownership conflict. [INC-DB-001](architecture/DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) remains open because the exposed password is still valid on production. Prisma is not installed.
+
 **ID:** MA-TECH-001 · **Version:** 1.0 · **Status:** `OWNER_APPROVED` as part of Architecture Baseline v1.0 Phase A sign-off (2026-11-30); constituent technology selections retain `DELEGATED_APPROVED` provenance; exact versions/providers `VALIDATION_REQUIRED` · **Implementation:** NOT AUTHORIZED.
 
 | Area | Selected direction | Validation still required |
