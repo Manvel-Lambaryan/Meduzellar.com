@@ -1,5 +1,7 @@
 # Meduzellar visual design documentation
 
+**2026-12-01 scoped status:** [DSG-01 is conditionally authorized](../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) after B-00 validation and official asset verification. The design directory itself does not grant any other implementation or release scope.
+
 This directory is the source for the future Platform's visual design planning. It does not authorize Phase B implementation or change the separately approved Pre-Launch application.
 
 1. Read [the master protocol](DESIGN_MASTER.md) and [tokens](DESIGN_TOKENS.md).

@@ -97,6 +97,12 @@ Armenian search benchmark specification՝ owner-approved 200+ query/expected-res
 
 ## Dependency-driven future backlog
 
+**2026-12-01 authorization update:** [B-00 is expressly authorized and DSG-01 is separately conditional](PHASE_B_AUTHORIZATION_2026-12-01.md). The future-status wording in this baseline table applies to B-01–B-12 and to B-00 before the dated grant. No production or Phase C grant exists.
+
+**2026-12-02 database readiness update:** [Neon development integration](NEON_DEVELOPMENT_INTEGRATION_2026-12-02.md) was separately authorized and verified without a business schema or production change. The owner subsequently authorized the [Prisma database foundation package](DATABASE_FOUNDATION_NEXT_PACKAGE_HY.md), but its [physical ownership and migration/test prerequisites](DATABASE_FOUNDATION_AUTHORIZATION_GATE_2026-12-02_HY.md) remain blocked. It is not a B-00 gate pass or permission to begin B-01.
+
+**Later 2026-12-02 gate update:** [ADR-013/015](ADR-013-PLATFORM-PHYSICAL-SCHEMA-OWNERSHIP_HY.md) record delegated physical ownership and migration/test policy; [ADR-014](ADR-014-PLATFORM-DB-ROLES-AND-CROSS-DOMAIN_ENFORCEMENT_HY.md) requires an owner decision. [INC-DB-001](DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) remains open for the exposed production credential. EV-11 and Database Foundation implementation are blocked; B-00/DSG-01 and B-01 gates remain independent.
+
 ### B-00 owner authorization dossier — preparation only
 
 **Objective:** future Platform workspace and toolchain skeleton that demonstrates the frozen module boundaries, with no domain behavior. This is a proposed package, not Phase B authorization. A future owner grant must name B-00, the approved document revisions, and the writable target. It does not grant B-01–B-12.

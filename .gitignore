@@ -9,6 +9,7 @@ Thumbs.db
 
 # Dependencies
 node_modules/
+.pnpm-store/
 
 # Build output
 .next/
@@ -31,3 +32,4 @@ tsconfig.tsbuildinfo
 # .vscode/
 # *.swp
 # *.swo
+.neon

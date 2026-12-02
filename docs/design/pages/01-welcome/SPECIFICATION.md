@@ -1,5 +1,9 @@
 # Welcome — page specification
 
+**2026-12-01 scoped update:** the owner [conditionally authorized DSG-01 implementation](../../../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) after B-00 mandatory validation and official design asset verification. The PLANNING_ONLY status below reflects the page's current implementation state until those prerequisites pass; it does not supersede the new grant.
+
+**Readiness proposals:** [official asset requirements](ASSET_REQUIREMENTS.md) and [proposed semantic tokens](PROPOSED_SEMANTIC_TOKENS.md) are prepared for owner review. Neither document supplies an approved source asset or pins final numeric tokens.
+
 - **Page ID:** DSG-01
 - **Status:** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (4/4), MISSING_REFERENCE (0/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation NOT_AUTHORIZED.
 - **Priority:** P0
