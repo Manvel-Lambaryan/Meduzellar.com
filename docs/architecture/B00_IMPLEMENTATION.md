@@ -37,7 +37,9 @@ pnpm.cmd dev:api
 pnpm.cmd dev:worker
 ```
 
-Web binds to `127.0.0.1:3000` by default. API binds to `127.0.0.1:4100`; set the names shown in `apps/api/.env.example` in the local process environment only if changing defaults. There is no implicit dotenv loading. The API validates its port and only accepts loopback HTTP web origins. Worker logs its idle state and exits because no job handler or queue exists. These are local foundation commands, not production configuration.
+`pnpm dev` or `pnpm dev:web` opens web development at `http://localhost:3000` and prints a private IPv4 address for devices on the same network when one is available. Use `pnpm --filter @meduzellar/web dev --local` for loopback-only web development.
+
+API binds to `127.0.0.1:4100`; set the names shown in `apps/api/.env.example` in the local process environment only if changing defaults. There is no implicit dotenv loading. The API validates its port and only accepts loopback HTTP web origins. Worker logs its idle state and exits because no job handler or queue exists. These are local foundation commands, not production configuration.
 
 ## Security and operations
 

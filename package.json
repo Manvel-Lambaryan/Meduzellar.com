@@ -7,6 +7,7 @@
     "node": ">=22.13 <23"
   },
   "scripts": {
+    "dev": "pnpm run dev:web",
     "dev:web": "pnpm --filter @meduzellar/web dev",
     "dev:api": "pnpm --filter @meduzellar/api dev",
     "dev:worker": "pnpm --filter @meduzellar/worker dev",

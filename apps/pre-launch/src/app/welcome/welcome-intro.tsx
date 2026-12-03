@@ -6,7 +6,6 @@ export const meduzaArtwork = {
   src: '/brand/welcome/meduza.webp',
   width: 1200,
   height: 1046,
-  alt: '',
   unoptimized: true,
 } as const;
 
@@ -110,7 +109,13 @@ export function WelcomeIntro({ destination }: { destination: RefObject<HTMLImage
   return (
     <div ref={overlay} className={styles.welcomeOpening} hidden={dismissed} aria-hidden="true">
       <div ref={backdrop} className={styles.openingBackdrop} />
-      <Image {...meduzaArtwork} ref={artwork} className={styles.openingMeduza} loading="eager" />
+      <Image
+        {...meduzaArtwork}
+        alt=""
+        ref={artwork}
+        className={styles.openingMeduza}
+        loading="eager"
+      />
     </div>
   );
 }

@@ -5,6 +5,9 @@ const config: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   agentRules: false,
+  async redirects() {
+    return [{ source: "/meduzellar.com", destination: "/", permanent: false }];
+  },
   logging: {
     incomingRequests: { ignore: [/\/api\/v1\/waitlist\/one-click\//] },
   },

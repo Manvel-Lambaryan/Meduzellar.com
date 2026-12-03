@@ -34,3 +34,5 @@ tsconfig.tsbuildinfo
 # *.swo
 .neon
 apps/api/src/generated/prisma/
+apps/web/src/generated/welcome/
+apps/web/public/welcome-preview-assets/

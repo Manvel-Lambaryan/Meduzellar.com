@@ -1,13 +1,36 @@
 'use client';
 
 import Image from 'next/image';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { DomainIcon, EcosystemSection } from './ecosystem-section';
 import { meduzaArtwork, WelcomeIntro } from './welcome-intro';
 import styles from './welcome.module.css';
 
 const brandAssets = '/brand/welcome';
+const themeStorageKey = 'welcome-theme';
+const systemThemeQuery = '(prefers-color-scheme: dark)';
+type Theme = 'light' | 'dark';
+
+function subscribeToSystemTheme(onChange: () => void) {
+  const preference = window.matchMedia(systemThemeQuery);
+  preference.addEventListener('change', onChange);
+  return () => preference.removeEventListener('change', onChange);
+}
+
+function subscribeToStoredTheme(onChange: () => void) {
+  window.addEventListener('storage', onChange);
+  return () => window.removeEventListener('storage', onChange);
+}
+
+function readStoredTheme(): Theme | null {
+  try {
+    const theme = window.localStorage.getItem(themeStorageKey);
+    return theme === 'light' || theme === 'dark' ? theme : null;
+  } catch {
+    return null;
+  }
+}
 const capabilities = [
   { domain: 'marketplace', title: 'Marketplace', detail: 'Digital projects' },
   { domain: 'network', title: 'Network', detail: 'Professional connections' },
@@ -19,6 +42,7 @@ function MeduzaStage({ artwork }: { artwork: RefObject<HTMLImageElement | null> 
     <div className={styles.art} aria-hidden="true">
       <Image
         {...meduzaArtwork}
+        alt=""
         ref={artwork}
         className={styles.meduza}
         loading="eager"
@@ -31,25 +55,22 @@ function MeduzaStage({ artwork }: { artwork: RefObject<HTMLImageElement | null> 
 export function WelcomeExperience() {
   const stageArtwork = useRef<HTMLImageElement>(null);
   const themeTransition = useRef<ViewTransition | null>(null);
-  const [theme, setTheme] = useState<'light' | 'dark' | null>(null);
-  const [systemDark, setSystemDark] = useState(false);
-
-  useEffect(() => {
-    const preference = window.matchMedia('(prefers-color-scheme: dark)');
-    const updateSystemTheme = () => setSystemDark(preference.matches);
-    const savedTheme = window.localStorage.getItem('welcome-theme');
-
-    updateSystemTheme();
-    if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
-    preference.addEventListener('change', updateSystemTheme);
-
-    return () => preference.removeEventListener('change', updateSystemTheme);
-  }, []);
-
+  const [selectedTheme, setTheme] = useState<Theme | null>(null);
+  const storedTheme = useSyncExternalStore(subscribeToStoredTheme, readStoredTheme, () => null);
+  const systemDark = useSyncExternalStore(
+    subscribeToSystemTheme,
+    () => window.matchMedia(systemThemeQuery).matches,
+    () => false,
+  );
+  const theme = selectedTheme ?? storedTheme;
   const isDark = theme ? theme === 'dark' : systemDark;
 
-  function selectTheme(nextTheme: 'light' | 'dark', button: HTMLButtonElement) {
-    window.localStorage.setItem('welcome-theme', nextTheme);
+  function selectTheme(nextTheme: Theme, button: HTMLButtonElement) {
+    try {
+      window.localStorage.setItem(themeStorageKey, nextTheme);
+    } catch {
+      // The current page can still switch themes when storage is unavailable.
+    }
 
     const previousTransition = themeTransition.current;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
