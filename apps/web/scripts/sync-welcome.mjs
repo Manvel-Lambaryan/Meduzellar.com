@@ -1,0 +1,41 @@
+import { copyFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath, URL } from 'node:url';
+
+const preLaunch = fileURLToPath(new URL('../../pre-launch/', import.meta.url));
+const platformWeb = fileURLToPath(new URL('../', import.meta.url));
+
+const groups = [
+  {
+    from: join(preLaunch, 'src/app/welcome'),
+    to: join(platformWeb, 'src/generated/welcome'),
+    files: [
+      'ecosystem-section.tsx',
+      'page.tsx',
+      'welcome-experience.tsx',
+      'welcome-intro.tsx',
+      'welcome-theme.css',
+      'welcome.module.css',
+    ],
+  },
+  {
+    from: join(preLaunch, 'public/brand/welcome'),
+    to: join(platformWeb, 'public/welcome-preview-assets'),
+    files: ['environment-light.webp', 'favicon.svg', 'meduza.webp', 'wordmark.webp'],
+  },
+];
+
+try {
+  await Promise.all(
+    groups.map(async ({ from, to, files }) => {
+      await mkdir(to, { recursive: true });
+      await Promise.all(files.map((name) => copyFile(join(from, name), join(to, name))));
+    }),
+  );
+} catch (error) {
+  if (error?.code !== 'ENOENT') throw error;
+  throw new Error(
+    'The local Welcome preview needs apps/pre-launch from the full repository checkout.',
+    { cause: error },
+  );
+}

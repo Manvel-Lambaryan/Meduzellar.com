@@ -8,7 +8,7 @@
 | Transparent Meduza               | [PNG, 1343 × 1171](dc019649-36d3-4fd4-8d80-6c05eb872598.png) |
 | Transparent MR mark and wordmark | [PNG, 2172 × 724](f9b9a4f3-39d0-418f-91b7-5f86b1f14ab9.png)  |
 
-The runtime copies are optimized images in `apps/web/public/brand/welcome`. The page links to its own platform overview, which describes planned capabilities. The color and size choices from the [proposed tokens](PROPOSED_SEMANTIC_TOKENS.md) are for preview review.
+The runtime copies are optimized images in `apps/pre-launch/public/brand/welcome`. The `apps/web` local preview synchronizes them from this directory. The page links to its own platform overview, which describes planned capabilities. The color and size choices from the [proposed tokens](PROPOSED_SEMANTIC_TOKENS.md) are for preview review.
 
 The header has a compact wordmark and separate Light and Dark controls. Get Started links to the platform overview. Watch Demo is disabled and identified as unavailable. The three glass panels link to capability descriptions with no adoption metrics.
 
@@ -23,7 +23,7 @@ The preview is reviewed in Chromium across both themes at 1920 × 1080, 1440 × 
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / public experience
 - **Preview route:** `/welcome`.
-- **Implementation package:** `apps/web`.
+- **Implementation:** `apps/pre-launch/src/app/welcome` for the single Vercel project. The local `apps/web` route uses a generated copy.
 
 ## Purpose and contractual boundary
 

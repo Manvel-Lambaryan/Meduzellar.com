@@ -1,6 +1,6 @@
 # Meduzellar Pre-Launch
 
-The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`. The same app serves the Platform Welcome page at `/welcome`. The Welcome UI and artwork are maintained in `apps/web` and copied into this app before development, builds and type checking.
+The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`. The same app serves the Platform Welcome page at `/welcome`. Welcome source and assets live in this app. The `apps/web` local preview uses a generated copy of those files.
 
 Run commands from this directory with the Node version in `.node-version`.
 
@@ -15,7 +15,7 @@ Database-backed tests use the isolated environment in [local implementation](doc
 
 ## Vercel settings
 
-Keep the project root at `apps/pre-launch` and enable **Include source files outside of the Root Directory in the Build Step**. Disable **Skip deployment** for unaffected projects so changes to the Welcome source can reach the project's Ignored Build Step. The rule in `vercel.json` accepts changes in Pre-Launch or the Welcome source and artwork directories.
+Keep the project root at `apps/pre-launch`. Both routes build from files inside this directory. The rule in `vercel.json` accepts changes in this app, including changes to the Welcome source and artwork.
 
 ## Migration provenance
 
