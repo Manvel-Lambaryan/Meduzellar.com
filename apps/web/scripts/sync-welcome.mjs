@@ -7,7 +7,7 @@ const platformWeb = fileURLToPath(new URL('../', import.meta.url));
 
 const groups = [
   {
-    from: join(preLaunch, 'src/app/welcome'),
+    from: join(preLaunch, 'src/app/barev'),
     to: join(platformWeb, 'src/generated/welcome'),
     files: [
       'ecosystem-section.tsx',

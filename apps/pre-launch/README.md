@@ -1,6 +1,6 @@
 # Meduzellar Pre-Launch
 
-The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`. The same app serves the Platform Welcome page at `/welcome`. Welcome source and assets live in this app. The `apps/web` local preview uses a generated copy of those files.
+The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`. The same app serves the Platform Welcome page at `/barev`. Welcome source and assets live in this app. The `apps/web` local preview uses a generated copy of those files.
 
 Run commands from this directory with the Node version in `.node-version`.
 
