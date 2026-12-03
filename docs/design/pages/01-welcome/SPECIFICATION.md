@@ -1,15 +1,29 @@
 # Welcome — page specification
 
-**2026-12-01 scoped update:** the owner [conditionally authorized DSG-01 implementation](../../../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) after B-00 mandatory validation and official design asset verification. The PLANNING_ONLY status below reflects the page's current implementation state until those prerequisites pass; it does not supersede the new grant.
+**Local Light and Dark preview.** The owner approved the original Desktop Light preview and subsequently requested Dark mode. The theme switch follows the inspected desktop Dark reference and proposed dark semantic tokens; narrow screens reuse the responsive stacked layout and adapt it to the dark palette. The supplied light environment and transparent Meduza are reused under a derived navy overlay. Dedicated dark artwork, full responsive design review and release approval remain pending. The [original conditional authorization](../../../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) governs the remaining scope.
 
-**Readiness proposals:** [official asset requirements](ASSET_REQUIREMENTS.md) and [proposed semantic tokens](PROPOSED_SEMANTIC_TOKENS.md) are prepared for owner review. Neither document supplies an approved source asset or pins final numeric tokens.
+| Preview asset                    | Owner-supplied source                                        |
+| -------------------------------- | ------------------------------------------------------------ |
+| Light environment                | [PNG, 1672 × 941](1c3a1ebf-6381-4510-9707-23229763463f.png)  |
+| Transparent Meduza               | [PNG, 1343 × 1171](dc019649-36d3-4fd4-8d80-6c05eb872598.png) |
+| Transparent MR mark and wordmark | [PNG, 2172 × 724](f9b9a4f3-39d0-418f-91b7-5f86b1f14ab9.png)  |
+
+The runtime copies are optimized images in `apps/web/public/brand/welcome`. The page links to its own platform overview, which describes planned capabilities. The color and size choices from the [proposed tokens](PROPOSED_SEMANTIC_TOKENS.md) are for preview review.
+
+The header has a compact wordmark and separate Light and Dark controls. Get Started links to the platform overview. Watch Demo is disabled and identified as unavailable. The three glass panels link to capability descriptions with no adoption metrics.
+
+The dark scene uses a sapphire grade on the supplied environment, a localized text gradient, separate glass spheres and a ground light. A layered CSS podium approximates the reference in both themes. Standalone dark and mobile environment artwork and the standalone reference podium are still missing.
+
+The Meduzellar Ecosystem section continues the hero's lighting into a glass showcase. Marketplace, Professional Network, Messenger and Meduzellar AI each have an icon, tagline and development status. The cards describe planned capabilities, with four columns on desktop, two on tablet and one on mobile. The hero capability links point to the corresponding cards.
+
+The preview is reviewed in Chromium across both themes at 1920 × 1080, 1440 × 900, 1366 × 768, 768 × 1024, 390 × 844 and 360 × 800. Smaller screens can scroll naturally to the complete capability panel.
 
 - **Page ID:** DSG-01
-- **Status:** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (4/4), MISSING_REFERENCE (0/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation NOT_AUTHORIZED.
+- **Status:** LIGHT_DARK_LOCAL_PREVIEW; dedicated theme artwork, complete responsive review and release validation pending.
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / public experience
-- **Proposed route:** `/welcome` (not an approved public route).
-- **Proposed implementation package:** `apps/web` (future Phase B target; directory not created).
+- **Preview route:** `/welcome`.
+- **Implementation package:** `apps/web`.
 
 ## Purpose and contractual boundary
 
@@ -31,18 +45,18 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 **Architecture reconciliation:** Illustrative user/project/country counts and a Watch Demo action are unverified; do not present them as live facts or functionality. The reference is illustrative; the linked API and authorization contracts govern any future controls.
 
-**Accessibility and unresolved details:** Validate contrast over glass and glow, semantic labels, keyboard focus, touch targets, text zoom and responsive reflow during authorized implementation. These small crops contain generated text artifacts. Missing variants, exact typography, component measurements, error/loading states, tablet behavior and the official brand source cannot be established from them. No rendered implementation has been compared.
+**Accessibility and unresolved details:** Validate contrast over glass and glow, semantic labels, keyboard focus, touch targets, text zoom and responsive reflow during authorized implementation. The rendered preview has been compared with the four imported crops. The crops contain generated text artifacts and cannot establish exact typography, component measurements, or original environment layers.
 
 ## Reference inventory
 
-| View | Path | Status |
-| --- | --- | --- |
+| View          | Path                | Status                                               |
+| ------------- | ------------------- | ---------------------------------------------------- |
 | Desktop light | `desktop-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Desktop dark | `desktop-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile light | `mobile-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile dark | `mobile-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop dark  | `desktop-dark.png`  | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile light  | `mobile-light.png`  | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile dark   | `mobile-dark.png`   | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
+Optional `tablet-light.png` and `tablet-dark.png` are absent. The low-resolution references preserve the original composition for comparison with the preview.
 
 ## Source and crop provenance
 
