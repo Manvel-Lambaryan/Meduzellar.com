@@ -192,7 +192,12 @@ export function DomainIcon({ domain, compact = false }: { domain: Domain; compac
 
 export function EcosystemSection() {
   return (
-    <section id="platform" className={styles.platform} aria-labelledby="platform-title">
+    <section
+      id="platform"
+      className={styles.platform}
+      aria-labelledby="platform-title"
+      tabIndex={-1}
+    >
       <div className={styles.overview}>
         <header className={styles.ecosystemIntro}>
           <p className={styles.ecosystemEyebrow}>One connected ecosystem</p>
@@ -205,7 +210,7 @@ export function EcosystemSection() {
         </header>
         <ul id="features" className={styles.domains}>
           {domains.map(({ id, name, tagline, description }) => (
-            <li id={id} key={id} data-domain={id} className={styles.domain}>
+            <li id={id} key={id} data-domain={id} className={styles.domain} tabIndex={-1}>
               <DomainIcon domain={id} />
               <h3>{name}</h3>
               <p className={styles.domainTagline}>{tagline}</p>

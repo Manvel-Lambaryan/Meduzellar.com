@@ -1,7 +1,14 @@
 'use client';
 
 import Image from 'next/image';
-import { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { DomainIcon, EcosystemSection } from './ecosystem-section';
 import { meduzaArtwork, WelcomeIntro } from './welcome-intro';
@@ -55,6 +62,7 @@ function MeduzaStage({ artwork }: { artwork: RefObject<HTMLImageElement | null> 
 export function WelcomeExperience() {
   const stageArtwork = useRef<HTMLImageElement>(null);
   const themeTransition = useRef<ViewTransition | null>(null);
+  const stopScroll = useRef<(() => void) | null>(null);
   const [selectedTheme, setTheme] = useState<Theme | null>(null);
   const storedTheme = useSyncExternalStore(subscribeToStoredTheme, readStoredTheme, () => null);
   const systemDark = useSyncExternalStore(
@@ -64,6 +72,67 @@ export function WelcomeExperience() {
   );
   const theme = selectedTheme ?? storedTheme;
   const isDark = theme ? theme === 'dark' : systemDark;
+
+  useEffect(() => () => stopScroll.current?.(), []);
+
+  function scrollToSection(event: MouseEvent<HTMLElement>) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !(event.target instanceof Element)
+    ) {
+      return;
+    }
+
+    const anchor = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
+    const hash = anchor?.hash;
+    const destination = hash && document.getElementById(hash.slice(1));
+    if (!hash || !destination || !event.currentTarget.contains(destination)) return;
+
+    stopScroll.current?.();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    event.preventDefault();
+    if (window.location.hash !== hash) window.history.pushState(null, '', hash);
+
+    const start = window.scrollY;
+    const top = start + destination.getBoundingClientRect().top;
+    const margin = Number.parseFloat(getComputedStyle(destination).scrollMarginTop) || 0;
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    const end = Math.max(0, Math.min(top - margin, maxScroll));
+    const duration = Math.min(1200, Math.max(700, Math.abs(end - start) * 0.65));
+    const startedAt = performance.now();
+    const listeners = new AbortController();
+    let frame = 0;
+
+    function cancel() {
+      cancelAnimationFrame(frame);
+      listeners.abort();
+      stopScroll.current = null;
+    }
+
+    const animate = (now: number) => {
+      const progress = Math.min((now - startedAt) / duration, 1);
+      const eased = (1 - Math.cos(Math.PI * progress)) / 2;
+      window.scrollTo({ top: start + (end - start) * eased, behavior: 'auto' });
+      if (progress < 1) {
+        frame = requestAnimationFrame(animate);
+      } else {
+        cancel();
+        destination.focus({ preventScroll: true });
+      }
+    };
+
+    for (const type of ['wheel', 'pointerdown', 'keydown', 'popstate']) {
+      window.addEventListener(type, cancel, { passive: true, signal: listeners.signal });
+    }
+    stopScroll.current = cancel;
+    frame = requestAnimationFrame(animate);
+  }
 
   function selectTheme(nextTheme: Theme, button: HTMLButtonElement) {
     try {
@@ -125,7 +194,13 @@ export function WelcomeExperience() {
   }
 
   return (
-    <main id="welcome" className={styles.page} data-theme={theme ?? 'system'}>
+    <main
+      id="welcome"
+      className={styles.page}
+      data-theme={theme ?? 'system'}
+      tabIndex={-1}
+      onClick={scrollToSection}
+    >
       <section className={styles.hero} aria-labelledby="welcome-title">
         <div className={styles.atmosphere} aria-hidden="true">
           <i />
