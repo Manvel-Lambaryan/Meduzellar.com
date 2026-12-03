@@ -2,6 +2,8 @@
 
 **DSG-01 scoped status:** The owner approved a [local Light and Dark preview](pages/01-welcome/SPECIFICATION.md) at `/barev` using the supplied PNGs and proposed tokens. The [conditional authorization](../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) governs the remaining Welcome scope. All other page rows are in planning.
 
+The [Sapphire Debugging Universe V2](pages/404-not-found/SPECIFICATION.md) is the owner-authorized local Platform 404 design.
+
 Except for the scoped Welcome preview, the routes and files in this registry are Phase A planning targets. The imported reference crops are low resolution. Each variant cell records its file status. The first 18 rows preserve the requested inventory. Rows 19–27 fill P0 journeys in the [architecture UX inventory](../architecture/ROADMAP_AND_VALIDATION_HY.md). Calls and meetings remain P1.
 
 | Page ID | Page name | Responsible domain | Product priority | Proposed route | Specification path | Desktop Light reference | Desktop Dark reference | Mobile Light reference | Mobile Dark reference | Visual reference status | Related API contracts | Implementation package | Design validation status |
