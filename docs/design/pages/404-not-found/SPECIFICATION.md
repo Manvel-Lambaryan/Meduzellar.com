@@ -1,6 +1,6 @@
 # Sapphire Debugging Universe V2
 
-The root App Router `not-found.tsx` handles unmatched URLs in `apps/web`. The header contains the Welcome wordmark. The wordmark and Go to Home open `/barev`. Explore Platform opens `/barev#platform`. The 404 uses the dark palette for all visitors.
+The branded 404 source lives in `apps/pre-launch/src/app`, inside the existing Vercel project root. The `apps/web` local preview uses a generated copy of the same page and artwork. The header contains the Welcome wordmark. The wordmark and Go to Home open `/barev`. Explore Platform opens `/barev#platform`. The 404 uses the dark palette for all visitors.
 
 | Asset                                                           | Source and treatment                                                                                                                                                                                                             |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

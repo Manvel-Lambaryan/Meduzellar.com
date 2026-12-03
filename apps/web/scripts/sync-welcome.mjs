@@ -23,6 +23,23 @@ const groups = [
     to: join(platformWeb, 'public/welcome-preview-assets'),
     files: ['environment-light.webp', 'favicon.svg', 'meduza.webp', 'wordmark.webp'],
   },
+  {
+    from: join(preLaunch, 'src/app'),
+    to: join(platformWeb, 'src/generated/not-found'),
+    files: ['not-found.tsx', 'not-found-shell.tsx', 'not-found.module.css'],
+  },
+  {
+    from: join(preLaunch, 'public/brand/404'),
+    to: join(platformWeb, 'public/not-found-preview-assets'),
+    files: [
+      'crystalline-404.webp',
+      'lab-environment.svg',
+      'lab-foreground.webp',
+      'meduza-stage-480.avif',
+      'meduza-stage-823.avif',
+      'meduza-stage.webp',
+    ],
+  },
 ];
 
 try {
@@ -35,7 +52,7 @@ try {
 } catch (error) {
   if (error?.code !== 'ENOENT') throw error;
   throw new Error(
-    'The local Welcome preview needs apps/pre-launch from the full repository checkout.',
+    'The local Welcome and 404 previews need apps/pre-launch from the full repository checkout.',
     { cause: error },
   );
 }
