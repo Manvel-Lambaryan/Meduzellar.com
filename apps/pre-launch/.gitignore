@@ -4,6 +4,7 @@ node_modules/
 !.env.example
 .local/
 src/generated/
+public/brand/welcome/
 coverage/
 playwright-report/
 test-results/

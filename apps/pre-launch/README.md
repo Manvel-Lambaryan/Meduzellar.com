@@ -1,6 +1,6 @@
 # Meduzellar Pre-Launch
 
-The Coming Soon and verified email waitlist module lives in `apps/pre-launch/` and deploys to [meduzellar-com.vercel.app](https://meduzellar-com.vercel.app/).
+The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`. The same app serves the Platform Welcome page at `/welcome`. The Welcome UI and artwork are maintained in `apps/web` and copied into this app before development, builds and type checking.
 
 Run commands from this directory with the Node version in `.node-version`.
 
@@ -12,6 +12,10 @@ npm run typecheck
 ```
 
 Database-backed tests use the isolated environment in [local implementation](docs/LOCAL_IMPLEMENTATION.md). Production waitlist storage remains unconfigured.
+
+## Vercel settings
+
+Keep the project root at `apps/pre-launch` and enable **Include source files outside of the Root Directory in the Build Step**. Disable **Skip deployment** for unaffected projects so changes to the Welcome source can reach the project's Ignored Build Step. The rule in `vercel.json` accepts changes in Pre-Launch or the Welcome source and artwork directories.
 
 ## Migration provenance
 

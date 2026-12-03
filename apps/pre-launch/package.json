@@ -6,10 +6,13 @@
     "node": ">=24.22.3 <25"
   },
   "scripts": {
+    "predev": "node scripts/sync-welcome.mjs",
     "dev": "next dev --hostname 127.0.0.1",
+    "prebuild": "node scripts/sync-welcome.mjs",
     "build": "prisma generate && next build",
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint .",
+    "pretypecheck": "node scripts/sync-welcome.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --env-file=.env.local node_modules/vitest/vitest.mjs run",
     "browser": "playwright test",

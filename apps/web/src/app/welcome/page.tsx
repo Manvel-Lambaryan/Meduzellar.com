@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { WelcomeExperience } from './welcome-experience';
+import './welcome-theme.css';
 
 export const metadata: Metadata = {
   title: 'Welcome to Meduzellar',
