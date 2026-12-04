@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 
@@ -12,7 +12,6 @@ const groups = [
     files: [
       'ecosystem-section.tsx',
       'page.tsx',
-      'welcome-experience.tsx',
       'welcome-intro.tsx',
       'welcome-theme.css',
       'welcome.module.css',
@@ -48,6 +47,22 @@ try {
       await mkdir(to, { recursive: true });
       await Promise.all(files.map((name) => copyFile(join(from, name), join(to, name))));
     }),
+  );
+  const source = await readFile(join(preLaunch, 'src/app/barev/welcome-experience.tsx'), 'utf8');
+  const getStarted = /<a className=\{styles\.cta\} href="#platform">(\s+Get Started[^\n]+\s+)<\/a>/;
+  if (!getStarted.test(source)) {
+    throw new Error('The Welcome preview source changed its Get Started link.');
+  }
+  const localExperience = source.replace(
+    getStarted,
+    '<TransitionLink className={styles.cta} href="/workspace/choose">$1</TransitionLink>',
+  );
+  await writeFile(
+    join(platformWeb, 'src/generated/welcome/welcome-experience.tsx'),
+    localExperience.replace(
+      /('use client';\r?\n)/,
+      "$1\nimport { TransitionLink } from '../../app/transition-coordinator';\n",
+    ),
   );
 } catch (error) {
   if (error?.code !== 'ENOENT') throw error;
