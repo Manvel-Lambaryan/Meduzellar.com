@@ -1,6 +1,6 @@
 # Meduzellar Pre-Launch
 
-The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`, Welcome at `/barev`, and the branded 404 for missing pages. The `apps/web` local preview uses generated copies of the Welcome and 404 sources and assets.
+The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`, Welcome at `/barev` and `/welcome`, workspace selection at `/workspace/choose`, and the branded 404 for missing pages. The `apps/web` local preview uses generated copies of the Welcome and 404 sources and assets.
 
 Run commands from this directory with the Node version in `.node-version`.
 
@@ -15,7 +15,7 @@ Database-backed tests use the isolated environment in [local implementation](doc
 
 ## Vercel settings
 
-Keep the project root at `apps/pre-launch`. The rule in `vercel.json` detects changes in this app, including changes to the shared Welcome and 404 sources and artwork.
+Keep the project root at `apps/pre-launch`. The project builds from the `main` branch. The workspace selection route and its assets live inside this application so the existing Vercel project can serve them. The build runs on each eligible `main` push.
 
 ## Migration provenance
 

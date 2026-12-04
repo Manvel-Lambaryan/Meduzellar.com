@@ -12,6 +12,7 @@ import {
 import { flushSync } from 'react-dom';
 import { DomainIcon, EcosystemSection } from './ecosystem-section';
 import { meduzaArtwork, WelcomeIntro } from './welcome-intro';
+import { TransitionLink } from '../transition-coordinator';
 import styles from './welcome.module.css';
 
 const brandAssets = '/brand/welcome';
@@ -257,9 +258,9 @@ export function WelcomeExperience() {
               together to build a greater future.
             </p>
             <div className={styles.actions}>
-              <a className={styles.cta} href="#platform">
+              <TransitionLink className={styles.cta} href="/workspace/choose">
                 Get Started <span aria-hidden="true">→</span>
-              </a>
+              </TransitionLink>
               <button
                 className={styles.featureAction}
                 type="button"
