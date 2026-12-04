@@ -6,9 +6,10 @@
   --edge: light-dark(#fdfeff, #89d6ff);
   --focus: light-dark(#124c9f, #91e8ff);
   --surface: light-dark(#ecf7ff, #0a2148);
-  --city-light: url('/brand/identity/city-desktop-light.webp');
-  --city-dark: url('/brand/identity/city-desktop-dark.webp');
+  --city-light: url('/brand/identity/waves-desktop-light.webp');
+  --city-dark: url('/brand/identity/waves-desktop-dark.webp');
   --city: var(--city-light);
+  --city-position: center;
   --gutter: clamp(0.625rem, 1.7vw, 1.5rem);
   min-block-size: 100svh;
   padding: var(--gutter);
@@ -34,6 +35,7 @@
   .page {
     --city-light: url('/brand/identity/city-mobile-light.webp');
     --city-dark: url('/brand/identity/city-mobile-dark.webp');
+    --city-position: center bottom;
   }
 }
 
@@ -51,7 +53,7 @@
       light-dark(#ecf7ff77, #04132d73) 36%,
       transparent 68%
     ),
-    var(--city) center bottom / cover no-repeat,
+    var(--city) var(--city-position) / cover no-repeat,
     var(--background);
   box-shadow:
     inset 0 0 0 3px light-dark(#f7fbffbd, #bce7ff29),
