@@ -1,6 +1,6 @@
 # Meduzellar page registry
 
-**Scoped previews:** The owner approved a [local Light and Dark Welcome preview](pages/01-welcome/SPECIFICATION.md) at `/barev`. The local Platform preview also serves `/welcome` for the transition to `/workspace/choose`. The [conditional authorization](../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) governs the remaining Welcome scope. The owner separately authorized the [DSG-02 local frontend](pages/02-user-office/SPECIFICATION.md) at `/workspace/choose`, with workspace onboarding unavailable and visual review pending standalone artwork.
+**Scoped previews:** The owner approved a [local Light and Dark Welcome preview](pages/01-welcome/SPECIFICATION.md) at `/barev`. The local preview uses `/barev` for the transition to `/workspace/choose`. The [conditional authorization](../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) governs the remaining Welcome scope. The owner separately authorized the [DSG-02 local frontend](pages/02-user-office/SPECIFICATION.md) at `/workspace/choose`, with workspace onboarding unavailable and visual review pending standalone artwork.
 
 The [Sapphire Debugging Universe V2](pages/404-not-found/SPECIFICATION.md) is the owner-authorized local Platform 404 design.
 
