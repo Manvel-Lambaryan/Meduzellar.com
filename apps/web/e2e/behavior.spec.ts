@@ -1,21 +1,53 @@
 import { expect, setColorScheme, test } from './fixtures';
 
 test.describe('Coming Soon', () => {
-  test('early-access registration is visibly unavailable and sends nothing', async ({ page }) => {
+  test('early-access form rejects an invalid email without sending', async ({ page }) => {
     const apiRequests: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.startsWith('/api')) apiRequests.push(request.url());
     });
     await page.goto('/');
     const form = page.getByRole('form', { name: 'Early access' });
-    await expect(form.locator('fieldset')).toHaveAttribute('disabled', '');
-    await expect(form.getByRole('textbox', { name: 'Email address' })).toBeDisabled();
-    await expect(form.getByRole('button', { name: 'Notify Me' })).toBeDisabled();
-    await expect(form).toContainText('Early-access registration opens soon.');
+    await expect(form.getByRole('status')).toHaveText(
+      'We’ll only use your email to notify you at launch.',
+    );
+    await form.getByRole('textbox', { name: 'Email address' }).fill('not-an-email');
+    await form.getByRole('button', { name: 'Notify Me' }).click();
+    await expect(form.getByRole('status')).toHaveText('Please enter a valid email address.');
     await expect(
       page.getByRole('list', { name: 'Coming capabilities' }).getByRole('listitem'),
     ).toHaveCount(3);
     expect(apiRequests).toEqual([]);
+  });
+
+  test('early-access form submits a valid email', async ({ page }) => {
+    let body: unknown;
+    await page.route('**/api/early-access', async (route) => {
+      body = route.request().postDataJSON();
+      await route.fulfill({ status: 202, json: { status: 'ok' } });
+    });
+    await page.goto('/');
+    const form = page.getByRole('form', { name: 'Early access' });
+    await form.getByRole('textbox', { name: 'Email address' }).fill(' person@example.com ');
+    await form.getByRole('button', { name: 'Notify Me' }).click();
+    await expect(form.getByRole('status')).toContainText('You’re on the list.');
+    await expect(form.getByRole('button', { name: 'Notify Me' })).toBeDisabled();
+    expect(body).toEqual({ email: 'person@example.com', consent: true, website: '' });
+  });
+
+  test('early-access endpoint refuses cross-origin and malformed requests', async ({ request }) => {
+    const foreign = await request.post('/api/early-access', {
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      data: { email: 'a@example.com', consent: true },
+    });
+    expect(foreign.status()).toBe(403);
+    const origin = new URL(foreign.url()).origin;
+    const invalid = await request.post('/api/early-access', {
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      data: { email: 'nope', consent: true },
+    });
+    expect(invalid.status()).toBe(400);
+    expect(await invalid.json()).toEqual({ error: 'invalid_email' });
   });
 
   test('does not link to the Welcome page', async ({ page }) => {

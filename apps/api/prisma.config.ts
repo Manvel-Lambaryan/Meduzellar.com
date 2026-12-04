@@ -5,7 +5,12 @@ if (connection) {
   try {
     const url = new URL(connection);
     if (
-      url.hostname !== 'ep-round-flower-bg25eo0d.c-9.eu-central-1.aws.neon.tech' ||
+      ![
+        // development branch br-spring-queen-bgwocfcj
+        'ep-round-flower-bg25eo0d.c-9.eu-central-1.aws.neon.tech',
+        // production branch br-rough-block-bg8crst9
+        'ep-cold-butterfly-bgonr70i.c-9.eu-central-1.aws.neon.tech',
+      ].includes(url.hostname) ||
       url.pathname !== '/neondb' ||
       url.username !== 'mdz_migrator' ||
       url.searchParams.getAll('sslmode').join() !== 'verify-full'

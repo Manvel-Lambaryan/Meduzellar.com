@@ -9,3 +9,15 @@ datasource db {
   provider = "postgresql"
   schemas = ["marketplace", "professional_network", "messenger", "custom_ai", "identity", "organizations", "authorization", "verification", "billing", "payments", "financial_ledger", "storage", "notifications", "ai_gateway", "search", "trust_safety", "audit", "admin_operations", "support", "platform_config"]
 }
+
+/// Early-access launch notification list collected on the public Coming Soon page.
+/// Owner: notifications. The web runtime role may only INSERT (no read access).
+model EarlyAccessSignup {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email       String   @unique(map: "early_access_signup_email_key") @db.VarChar(254)
+  consentedAt DateTime @map("consented_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("early_access_signup")
+  @@schema("notifications")
+}

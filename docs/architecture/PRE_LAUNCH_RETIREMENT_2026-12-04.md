@@ -19,6 +19,8 @@ The previous generated-copy mechanism (`apps/web/scripts/sync-welcome.mjs`, `src
 
 The Pre-Launch waitlist backend was not moved: JSON waitlist service, Vercel Blob storage, Turnstile challenge, Resend delivery, Clerk operator panel, campaign tooling, privacy and token pages, and the Pre-Launch Prisma schema. In the Platform these concerns belong to Identity (SC-01), Notifications (SC-09) and Admin Operations (SC-14). They are delivered only through their own authorized B-slices. Production waitlist storage had never been configured, so the live form always reported registration as unavailable.
 
+**Superseded the same day for early-access registration:** see [EARLY_ACCESS_WAITLIST_2026-12-04](EARLY_ACCESS_WAITLIST_2026-12-04.md).
+
 The Coming Soon page keeps its composition but presents early-access registration as disabled with the status “Early-access registration opens soon.” It collects no personal data and has no consent or privacy flow. Social links render only when `SOCIAL_INSTAGRAM`, `SOCIAL_LINKEDIN`, `SOCIAL_GITHUB`, `SOCIAL_YOUTUBE` or `SOCIAL_TELEGRAM` contain validated HTTPS profile URLs.
 
 ## Deployment boundary

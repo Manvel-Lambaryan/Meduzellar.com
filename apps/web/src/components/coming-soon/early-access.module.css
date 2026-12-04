@@ -94,6 +94,18 @@
 .status {
   text-shadow: 0 1px 5px #02091c;
 }
+.status[data-state='invalid'],
+.status[data-state='error'] {
+  color: #ffc9d2;
+}
+/* Honeypot for automated submissions: out of view and out of the tab order. */
+.trap {
+  position: absolute;
+  inset-inline-start: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
 @media (max-width: 560px) {
   .fields {
     --capsule-height: 52px;
