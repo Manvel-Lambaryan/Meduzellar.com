@@ -12,6 +12,7 @@ Domain event-ը նույն module-ի ավարտված փաստն է. integration
 | --- | --- | --- |
 | `identity.user_registered` / Identity | durable account creation `{accountId}` | Notifications, Audit / account / INTERNAL |
 | `identity.email_verified` / Identity | one-use challenge consumed `{accountId,verificationVersion}` | Authorization, Notifications, Audit / account / RESTRICTED |
+| `identity.phone_verified` / Identity | one-use phone code consumed `{accountId,verificationVersion}`; no phone number in payload | Authorization, Notifications, Audit / account / RESTRICTED |
 | `identity.session_revoked` / Identity | revoke `{accountId,sessionId}` | Authorization, Messenger / account / RESTRICTED |
 | `organizations.organization_created` / Organizations | create `{organizationId}` | Audit, Search / org / INTERNAL |
 | `organizations.organization_updated` / Organizations | profile change `{organizationId,version}` | Search, Audit / org / INTERNAL |

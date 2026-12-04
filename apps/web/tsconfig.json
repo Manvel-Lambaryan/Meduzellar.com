@@ -22,5 +22,5 @@
     "e2e/**/*.ts",
     "playwright.config.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "src/**/*.test.ts"]
 }

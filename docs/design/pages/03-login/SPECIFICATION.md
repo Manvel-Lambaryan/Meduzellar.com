@@ -1,7 +1,7 @@
 # Login — page specification
 
 - **Page ID:** DSG-03
-- **Status:** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (3/4), MISSING_REFERENCE (1/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation NOT_AUTHORIZED.
+- **Status:** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (3/4), MISSING_REFERENCE (1/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation UI_ONLY_AUTHORIZED 2026-12-04 ([record](../../../architecture/AUTH_UI_AUTHORIZATION_2026-12-04.md)); backend NOT_AUTHORIZED.
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / Identity
 - **Proposed route:** `/login` (not an approved public route).

@@ -52,6 +52,17 @@
   }
 }
 
+/* The root layout copies the saved theme to <html> before first paint; it wins over the OS. */
+:global(html[data-theme='dark']) .page[data-theme='system'] {
+  color-scheme: dark;
+  --scene-filter: brightness(0.62) contrast(1.62) saturate(1.65);
+}
+
+:global(html[data-theme='light']) .page[data-theme='system'] {
+  color-scheme: light;
+  --scene-filter: initial;
+}
+
 .welcomeOpening {
   display: none;
 }

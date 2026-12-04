@@ -76,6 +76,11 @@ export function WelcomeExperience() {
 
   useEffect(() => () => stopScroll.current?.(), []);
 
+  // Keep the early theme flag from the root layout in step with the applied theme.
+  useEffect(() => {
+    if (theme) document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
   function scrollToSection(event: MouseEvent<HTMLElement>) {
     if (
       event.defaultPrevented ||

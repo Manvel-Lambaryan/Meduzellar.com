@@ -80,8 +80,9 @@ Row fields: `operationId method path → request → response; action; effect/ev
 
 | Operation · method/path | Request → response / side effect | Action · rate · transaction/event |
 | --- | --- | --- |
-| `registerAccount` POST `/auth/register` | `{email,password,consentVersion}` → `{accountId,verificationPending}`; email challenge | A-ID-01 · A · identity.user_registered |
+| `registerAccount` POST `/auth/register` | `{email,phone,password,consentVersion}` → `{accountId,verificationPending}`; email and phone challenges | A-ID-01 · A · identity.user_registered |
 | `verifyEmail` POST `/auth/email-verifications` | `{challenge}` → 204; one-use challenge | A-ID-01 · A · identity.email_verified |
+| `startPhoneVerification` POST `/auth/phone-verifications`; `verifyPhone` POST `/auth/phone-verifications/confirm` | `{}` → `{expiresAt}`; `{code}` → 204; one-use code, rate limited (MA-DEC-016) | A-ID-01 · A · identity.phone_verified |
 | `createSession` POST `/auth/sessions` | `{email,password,mfaCode?}` → `{sessionId,expiresAt}` + secure cookie | A-ID-02 · A · audit only |
 | `listSessions` GET `/auth/sessions`; `revokeSession` DELETE `/auth/sessions/{id}` | cursor → `{items,nextCursor}`; own session revoke → 204 | A-ID-02 · R/W · identity.session_revoked |
 | `startRecovery` POST `/auth/recovery`; `completeRecovery` POST `/auth/recovery/complete` | `{email}` → 202 generic; `{challenge,newPassword}` → 204 and revoke sessions | A-ID-01 · A · identity.session_revoked after recovery |

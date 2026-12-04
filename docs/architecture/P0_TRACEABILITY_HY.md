@@ -4,7 +4,7 @@
 
 | Պահանջ / domain · use case | API operation · action · resource / owner | State → event → job | Audit / ապագա acceptance test / backlog |
 | --- | --- | --- | --- |
-| R-01 գրանցում / Shared · ստեղծել հաշիվ | `registerAccount`, `verifyEmail` · A-ID-01 · account / Identity | pending→verified · `identity.user_registered`, `identity.email_verified` · J-MAIL | challenge/consent; duplicate email և one-use token · B-01 |
+| R-01 գրանցում / Shared · ստեղծել հաշիվ | `registerAccount`, `verifyEmail`, `startPhoneVerification`, `verifyPhone` · A-ID-01 · account / Identity | pending→verified (email և phone, MA-DEC-016) · `identity.user_registered`, `identity.email_verified`, `identity.phone_verified` · J-MAIL, SMS (provider EV-13) | challenge/consent; duplicate email/phone, E.164 և one-use token/code · B-01 |
 | R-02 մուտք / Shared · ստեղծել session | `createSession` · A-ID-02 · session / Identity | absent→active · — · — | credential/MFA/rotation; enumeration և fixation denial · B-01 |
 | R-03 session revoke / Shared · փակել session | `revokeSession` · A-ID-02 · session / Identity | active→revoked · `identity.session_revoked` · J-OUT | actor/session; revoked refresh և socket denial · B-01 |
 | R-04 կազմակերպություն / Shared · ստեղծել workspace | `createOrganization` · A-ORG-01 · organization / Organizations | absent→active+owner · `organizations.organization_created` · J-OUT | creator/owner; atomic owner և foreign tenant denial · B-01 |

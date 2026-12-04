@@ -31,6 +31,22 @@ export const routes = [
     schemes: ['light', 'dark'],
   },
   {
+    name: 'login',
+    path: '/login',
+    status: 200,
+    robots: 'noindex, nofollow',
+    heading: /Sign in/,
+    schemes: ['light', 'dark'],
+  },
+  {
+    name: 'register',
+    path: '/register',
+    status: 200,
+    robots: 'noindex, nofollow',
+    heading: /Create Account/,
+    schemes: ['light', 'dark'],
+  },
+  {
     name: 'not-found',
     path: '/this-page-does-not-exist',
     status: 404,
