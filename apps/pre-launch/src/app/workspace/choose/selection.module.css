@@ -314,6 +314,18 @@
   border: 0;
 }
 
+@media (min-width: 42.001rem) {
+  .page {
+    --gutter: 0px;
+  }
+
+  .frame {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
 @media (min-width: 42.001rem) and (max-height: 52rem) {
   .main {
     row-gap: clamp(0.5rem, 1.5svh, 1rem);
