@@ -137,6 +137,13 @@
   text-align: center;
 }
 
+.hero h1,
+.hero p,
+.card h2,
+.card p {
+  margin: 0;
+}
+
 .meduza {
   position: relative;
   inline-size: min(100%, 31.6875rem, 57svh);
@@ -305,6 +312,31 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+@media (min-width: 42.001rem) {
+  .page {
+    --gutter: 0px;
+  }
+
+  .frame {
+    border-radius: 0;
+  }
+}
+
+@media (min-width: 42.001rem) and (max-height: 52rem) {
+  .main {
+    row-gap: clamp(0.5rem, 1.5svh, 1rem);
+    padding-block-end: 0.75rem;
+  }
+
+  .meduza {
+    inline-size: min(100%, 29rem, 50svh);
+  }
+
+  .choices {
+    padding-block-end: 0.75rem;
+  }
 }
 
 @media (max-width: 42rem) {
