@@ -50,19 +50,21 @@ try {
   );
   const source = await readFile(join(preLaunch, 'src/app/barev/welcome-experience.tsx'), 'utf8');
   const getStarted = /<a className=\{styles\.cta\} href="#platform">(\s+Get Started[^\n]+\s+)<\/a>/;
-  if (!getStarted.test(source)) {
+  const localLink = '<TransitionLink className={styles.cta} href="/workspace/choose">';
+  const localImport = "import { TransitionLink } from '../../app/transition-coordinator';";
+  const sourceWithLink = source.replace(getStarted, `${localLink}$1</TransitionLink>`);
+  if (!sourceWithLink.includes(localLink)) {
     throw new Error('The Welcome preview source changed its Get Started link.');
   }
-  const localExperience = source.replace(
-    getStarted,
-    '<TransitionLink className={styles.cta} href="/workspace/choose">$1</TransitionLink>',
+  const localExperience = sourceWithLink.replace(
+    "import { TransitionLink } from '../transition-coordinator';",
+    localImport,
   );
   await writeFile(
     join(platformWeb, 'src/generated/welcome/welcome-experience.tsx'),
-    localExperience.replace(
-      /('use client';\r?\n)/,
-      "$1\nimport { TransitionLink } from '../../app/transition-coordinator';\n",
-    ),
+    localExperience.includes(localImport)
+      ? localExperience
+      : localExperience.replace(/('use client';\r?\n)/, `$1\n${localImport}\n`),
   );
 } catch (error) {
   if (error?.code !== 'ENOENT') throw error;
