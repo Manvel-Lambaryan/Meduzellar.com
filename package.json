@@ -15,6 +15,7 @@
     "typecheck": "pnpm --filter @meduzellar/api typecheck && pnpm --filter @meduzellar/worker typecheck && pnpm --filter @meduzellar/web typecheck",
     "lint": "eslint apps/web apps/api apps/worker packages scripts/check-boundaries.mjs scripts/check-boundaries.test.mjs scripts/scaffold-b00-packages.mjs && node scripts/validate-agent-config.mjs",
     "test": "jest --runInBand && node --test scripts/check-boundaries.test.mjs",
+    "test:e2e": "pnpm --filter @meduzellar/web test:e2e",
     "boundaries": "node scripts/check-boundaries.mjs",
     "governance": "node scripts/validate-agent-config.mjs",
     "audit": "pnpm audit --audit-level critical",

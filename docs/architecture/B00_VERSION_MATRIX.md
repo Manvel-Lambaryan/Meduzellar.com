@@ -15,6 +15,7 @@
 | Jest / ts-jest | `30.5.2` / `29.4.15` | `ts-jest` peers admit Jest 30 and TypeScript `<7`; npm metadata checked. |
 | ESLint / typescript-eslint | `10.16.0` / `8.74.0` | ESLint 9 was deprecated at install; moved to supported 10. The TypeScript ESLint peer allows ESLint 10. |
 | Prettier | `3.10.1` | Scoped format gate for Platform foundation files. |
+| Playwright Test / axe-core Playwright | `1.65.2` / `4.14.1` | Added 2026-12-04 as `apps/web` dev dependencies for browser acceptance, WCAG and visual regression tests. Node `>=20` and `>=22.12.0` engines are met by Node 22.22. `@axe-core/playwright` peers `playwright-core >=1.0.0`. Neither package has an install script. Uses the locally installed Chromium revision 1255; no production bundle impact. |
 
 The first install halted because pnpm's strict build policy flagged the optional `@parcel/watcher` install script. The workspace explicitly denies that script; the JS fallback must be validated by build. Strict build checking stays enabled.
 

@@ -34,7 +34,9 @@ tsconfig.tsbuildinfo
 # *.swo
 .neon
 apps/api/src/generated/prisma/
-apps/web/src/generated/welcome/
-apps/web/src/generated/not-found/
-apps/web/public/welcome-preview-assets/
-apps/web/public/not-found-preview-assets/
+
+# Local engineering evidence and scratch outputs (never committed)
+.local/
+
+# Playwright reports and failure artifacts
+apps/web/.playwright/

@@ -20,17 +20,28 @@ phase_a:
   technical_validation: NOT_PERFORMED
   final_signoff: OWNER_APPROVED_2026_11_30
 phase_b:
-  authorization: NOT_GRANTED
-  implementation_started: false
+  # Phase A fields above are the 2026-11-30 baseline. Phase B and repository
+  # facts below are current as of status_updated.
+  status_updated: 2026-12-04
+  authorization: SCOPED_GRANTS
+  granted_scopes:
+    - B-00 engineering foundation (2026-12-01, complete)
+    - DSG-01 Welcome UI (2026-12-01, conditional; public preview 2026-12-04)
+    - Neon development integration (2026-12-02)
+    - Database foundation, ADR-013/014 Option C/015 (2026-12-02, complete in development)
+    - DSG-02 workspace choice UI (2026-12-03)
+    - Pre-Launch retirement and apps/web public pages (2026-12-04)
+  not_granted: B-01 to B-12
+  implementation_started: true
 phase_c:
   authorization: NOT_GRANTED
 paid_pilot: BLOCKED
 public_launch: NOT_READY
-application_scaffolding_created: false
-database_migrations_created: false
-dependencies_installed: false
+application_scaffolding_created: true
+database_migrations_created: true  # development branch only, no business tables
+dependencies_installed: true
 production_changes: false
-pre_existing_pre_launch_implementation: true
-pre_existing_pre_launch_is_separate_scope: true
+pre_existing_pre_launch_implementation: retired_2026_12_04
+pre_launch_retirement_record: PRE_LAUNCH_RETIREMENT_2026-12-04.md
 reconciliation_ledger: RECONCILIATION_LEDGER_HY.md
 validation_register: ROADMAP_AND_VALIDATION_HY.md

@@ -2,7 +2,7 @@
 
 > **2026-12-01 scoped implementation update:** The owner has [authorized B-00 Engineering Foundation and conditionally authorized DSG-01 Welcome UI](docs/architecture/PHASE_B_AUTHORIZATION_2026-12-01.md). Phase C, production and other Platform slices remain unauthorized.
 
-> **Platform Phase A architecture v1.0 (2026-11-30):** Չորս product domain-ների և 16 logical Shared Platform module-ների պատվիրակված պլանավորման baseline-ը գտնվում է [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md) և [Master Architecture](docs/architecture/MASTER_ARCHITECTURE_HY.md) փաստաթղթերում։ Սա իրականացված Platform չէ։ Pre-Launch հավելվածն ունի առանձին հաստատված սահման։ Phase B authorization՝ **NOT_GRANTED**։ Երկարաժամկետ slogan՝ **Engineering the Future**։ Ստորևի նախորդ tagline-ը պահպանված է որպես պատմական positioning։
+> **Platform Phase A architecture v1.0 (2026-11-30):** Չորս product domain-ների և 16 logical Shared Platform module-ների պատվիրակված պլանավորման baseline-ը գտնվում է [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md) և [Master Architecture](docs/architecture/MASTER_ARCHITECTURE_HY.md) փաստաթղթերում։ Սա իրականացված Platform չէ։ Առանձին Pre-Launch հավելվածը 2026-12-04-ին [դադարեցվել է](docs/architecture/PRE_LAUNCH_RETIREMENT_2026-12-04.md)։ Phase B authorization՝ **NOT_GRANTED**։ Երկարաժամկետ slogan՝ **Engineering the Future**։ Ստորևի նախորդ tagline-ը պահպանված է որպես պատմական positioning։
 
 **Meduzellar — Connecting People, Technology & Opportunities**
 
@@ -263,7 +263,7 @@ Meduzellar Platform-ի հիմնական առավելությունը տարբե�
 
 **Project Status: Concept & Planning**
 
-The [Coming Soon and waitlist module](apps/pre-launch/README.md) is maintained in this repository under its own [approved scope](docs/01-ARCHITECTURE.md).
+The temporary Coming Soon page at `/`, Welcome at `/barev` and workspace choice at `/workspace/choose` are served by the Platform web application `apps/web`. Early-access registration is not open yet. The former Pre-Launch application was [retired on 2026-12-04](docs/architecture/PRE_LAUNCH_RETIREMENT_2026-12-04.md).
 
 Meduzellar Platform-ը ներկայումս ներկայացվում է որպես նախագծային գաղափար և նախատեսվող ֆունկցիոնալ համակարգ։
 

@@ -9,6 +9,7 @@ export default [
       '**/node_modules/**',
       '**/next-env.d.ts',
       'apps/api/src/generated/prisma/**',
+      'apps/web/.playwright/**',
     ],
   },
   js.configs.recommended,

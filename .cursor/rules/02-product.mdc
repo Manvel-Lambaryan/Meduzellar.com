@@ -24,7 +24,7 @@ A listing is not a job. Communication does not own hiring. Translation does not 
 - Any later Meduzellar product beyond this platform.
 - Changing the [delegated Phase A technology direction](../../docs/TECH_CARD.md) without an authorized task; selecting or provisioning exact hosting, payments, storage, mail, realtime, or model vendors without their required validation and approval.
 - Scaffolding an application, schema, or public API.
-- Treating a template default or unselected vendor — including Neon, R2, Resend and Auth.js — as a Platform decision. Next.js, NestJS and Prisma are selected only by the scoped [Platform Technology Card](../../docs/TECH_CARD.md), not by this template rule or Pre-Launch approval.
+- Treating a template default or unselected vendor — including Neon, R2, Resend and Auth.js — as a Platform decision. Next.js, NestJS and Prisma are selected only by the scoped [Platform Technology Card](../../docs/TECH_CARD.md), not by this template rule or the retired Pre-Launch approval.
 
 ## Sensitive once built
 

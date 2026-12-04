@@ -1,6 +1,6 @@
 # Sapphire Debugging Universe V2
 
-The branded 404 source lives in `apps/pre-launch/src/app`, inside the existing Vercel project root. The `apps/web` local preview uses a generated copy of the same page and artwork. The header contains the Welcome wordmark. The wordmark and Go to Home open `/barev`. Explore Platform opens `/barev#platform`. The 404 uses the dark palette for all visitors.
+The branded 404 source lives in `apps/web/src/app` (`not-found.tsx`, `not-found-shell.tsx`, `not-found.module.css`) with artwork in `apps/web/public/brand/404`. The header contains the Welcome wordmark. The wordmark, Go to Home and Explore Platform open the site root `/` (2026-12-04). The 404 never links to `/barev`, which is reached only by entering the route. The 404 uses the dark palette for all visitors.
 
 | Asset                                                           | Source and treatment                                                                                                                                                                                                             |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

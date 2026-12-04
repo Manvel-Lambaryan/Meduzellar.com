@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Figma and UI
 
-For future Platform pages, first follow the mandatory discovery workflow in [`AGENTS.md`](../../AGENTS.md) using the [canonical design directory](../../docs/design/README.md). Its references and asset status are recorded per page. The design documents do not authorize Phase B or alter Pre-Launch scope.
+For future Platform pages, first follow the mandatory discovery workflow in [`AGENTS.md`](../../AGENTS.md) using the [canonical design directory](../../docs/design/README.md). Its references and asset status are recorded per page. The design documents do not authorize Phase B.
 
 For the complete design-analysis, implementation, and visual-verification workflow, use [`figma-to-production`](../../.agents/skills/figma-to-production/SKILL.md).
 
