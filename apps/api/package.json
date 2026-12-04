@@ -9,7 +9,8 @@
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
     "db:migrate:development": "node --env-file-if-exists=../../.env.platform-migration.local scripts/migrate-development.mjs",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "db:early-access": "node scripts/early-access-database.mjs"
   },
   "dependencies": {
     "@nestjs/common": "11.2.12",
