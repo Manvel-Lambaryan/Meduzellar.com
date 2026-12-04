@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 
-type WelcomeRoute = '/welcome' | '/barev';
+type WelcomeRoute = '/barev';
 type TransitionRoute = WelcomeRoute | '/workspace/choose';
 type TransitionDirection = 'forward' | 'reverse';
 
@@ -37,7 +37,7 @@ const motionQuery = '(prefers-reduced-motion: reduce), (forced-colors: active)';
 const mascotName = 'meduza-shared';
 
 function isWelcome(pathname: string): pathname is WelcomeRoute {
-  return pathname === '/welcome' || pathname === '/barev';
+  return pathname === '/barev';
 }
 
 function getMeduza(pathname: TransitionRoute) {

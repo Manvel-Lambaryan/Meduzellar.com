@@ -7,7 +7,7 @@
 - **Local preview route:** `/workspace/choose`.
 - **Implementation package:** `apps/web`.
 
-The preview reuses the approved Welcome MR wordmark and its color preference. The wordmark links to `/barev`. In the Platform preview, Get Started at `/welcome` or `/barev` opens this page. Where supported, the browser slides the pages and moves the supplied mascot illustrations between their rendered positions as a 2.5D transition. Navigation is immediate when reduced motion is requested. The choices report the onboarding availability for the selected workspace type. The preview has no registration destination.
+The preview reuses the approved Welcome MR wordmark and its color preference. The wordmark links to `/barev`. Get Started at `/barev` opens this page. Where supported, the browser slides the pages and moves the supplied mascot illustrations between their rendered positions as a 2.5D transition. Navigation is immediate when reduced motion is requested. The choices report the onboarding availability for the selected workspace type. The preview has no registration destination.
 
 Meduza (507×195) and the light city backgrounds are WebP derivatives of the supplied asset sheet. The dark city backgrounds use the [owner-supplied 1672×941 PNG](../01-welcome/47c8ad68-2720-47c8-84b2-ecf2f74c762e.png), exported at source dimensions for desktop and with a centered portrait crop for narrow screens. Full visual reproduction still requires high-resolution light artwork and the standalone podium.
 

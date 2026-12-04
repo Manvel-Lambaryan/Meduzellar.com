@@ -1,6 +1,6 @@
 # Meduzellar Pre-Launch
 
-The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`, Welcome at `/barev` and `/welcome`, workspace selection at `/workspace/choose`, and the branded 404 for missing pages. The `apps/web` local preview uses generated copies of the Welcome and 404 sources and assets.
+The `meduzellar` Vercel project serves Coming Soon and the verified email waitlist at `/`, Welcome at `/barev`, workspace selection at `/workspace/choose`, and the branded 404 for missing pages. The `apps/web` local preview uses generated copies of the Welcome and 404 sources and assets.
 
 Run commands from this directory with the Node version in `.node-version`.
 

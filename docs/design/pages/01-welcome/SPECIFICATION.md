@@ -22,7 +22,7 @@ The preview is reviewed in Chromium across both themes at 1920 × 1080, 1440 × 
 - **Status:** LIGHT_DARK_LOCAL_PREVIEW; dedicated theme artwork, complete responsive review and release validation pending.
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / public experience
-- **Route:** `/barev` and `/welcome`. Both local preview and the single Vercel application open `/workspace/choose` from Get Started. The platform overview remains available through the Welcome page's section links.
+- **Route:** `/barev` only. Both local preview and the single Vercel application open `/workspace/choose` from Get Started. The platform overview remains available through the Welcome page's section links.
 - **Implementation:** `apps/pre-launch/src/app/barev` for the single Vercel project. The local `apps/web` route uses a generated copy.
 
 ## Purpose and contractual boundary
