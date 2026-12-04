@@ -1,11 +1,17 @@
 # Personal / organization choice — page specification
 
 - **Page ID:** DSG-02
-- **Status:** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (4/4), MISSING_REFERENCE (0/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation NOT_AUTHORIZED.
+- **Status:** LOCAL_PREVIEW / VISUAL_PARTIAL. On 2026-12-03 the owner authorized the frontend and selected the four variants in the `01_17_44 PM` presentation sheet, including its compact horizontal mobile cards.
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / Identity & Organizations
-- **Proposed route:** `/workspace/choose` (not an approved public route).
-- **Proposed implementation package:** `apps/web` (future Phase B target; directory not created).
+- **Local preview route:** `/workspace/choose`.
+- **Implementation package:** `apps/web`.
+
+The preview reuses the approved Welcome MR wordmark and its color preference. The wordmark links to `/barev`. In the Platform preview, Get Started at `/welcome` or `/barev` opens this page. Where supported, the browser slides the pages and moves the supplied mascot illustrations between their rendered positions as a 2.5D transition. Navigation is immediate when reduced motion is requested. The choices report the onboarding availability for the selected workspace type. The preview has no registration destination.
+
+Meduza (507×195) and the light city backgrounds are WebP derivatives of the supplied asset sheet. The dark city backgrounds use the [owner-supplied 1672×941 PNG](../01-welcome/47c8ad68-2720-47c8-84b2-ecf2f74c762e.png), exported at source dimensions for desktop and with a centered portrait crop for narrow screens. Full visual reproduction still requires high-resolution light artwork and the standalone podium.
+
+The User card uses a 600×435 transparent WebP derivative of the owner-supplied [User icon PNG](c6ba1f5f-f14a-47f9-93ec-9c8ab22fe28a.png). The Office card uses a 600×420 transparent WebP derivative of the owner-supplied [Office icon PNG](c72b8d22-522c-4a72-b6ab-1769e040d548.png). Both source images are cropped to their visible bounds before export.
 
 ## Purpose and contractual boundary
 
@@ -27,7 +33,7 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 **Architecture reconciliation:** User/Office labels imply separate identities; approved model is one identity with personal and organization workspaces. Choice must never create separate authentication. The reference is illustrative; the linked API and authorization contracts govern any future controls.
 
-**Accessibility and unresolved details:** Validate contrast over glass and glow, semantic labels, keyboard focus, touch targets, text zoom and responsive reflow during authorized implementation. These small crops contain generated text artifacts. Missing variants, exact typography, component measurements, error/loading states, tablet behavior and the official brand source cannot be established from them. No rendered implementation has been compared.
+**Accessibility and unresolved details:** The local preview was compared in Chromium at desktop, tablet and mobile widths in both themes. Keyboard order and focus, 44 px controls, 200% text resizing on mobile, and contrast on the preview surfaces were checked. The low-resolution references contain generated text artifacts and lack exact typography, component measurements and approved tablet variants.
 
 ## Reference inventory
 
@@ -35,10 +41,10 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 | --- | --- | --- |
 | Desktop light | `desktop-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 | Desktop dark | `desktop-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile light | `mobile-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile dark | `mobile-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile light | `alternatives/mobile-light-01_17_44.png` | OWNER_SELECTED; REFERENCE_AVAILABLE; LOW_RESOLUTION |
+| Mobile dark | `alternatives/mobile-dark-01_17_44.png` | OWNER_SELECTED; REFERENCE_AVAILABLE; LOW_RESOLUTION |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
+Optional `tablet-light.png` and `tablet-dark.png` are absent. The tablet preview adapts the desktop layout.
 
 ## Source and crop provenance
 
@@ -46,5 +52,5 @@ Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and ext
 - `desktop-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_44 PM.png`; crop `[65, 55, 665, 445]`; 600x390 px. Classification confidence: HIGH.
 - `mobile-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[919, 69, 1135, 391]`; 216x322 px. Classification confidence: HIGH.
 - `mobile-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[692, 69, 907, 391]`; 215x322 px. Classification confidence: HIGH.
-- Alternative `alternatives/mobile-light-01_17_44.png` preserves an earlier composition; not owner-approved.
-- Alternative `alternatives/mobile-dark-01_17_44.png` preserves an earlier composition; not owner-approved.
+- `alternatives/mobile-light-01_17_44.png`: owner-selected mobile composition, 174×313 px.
+- `alternatives/mobile-dark-01_17_44.png`: owner-selected mobile composition, 173×313 px.
