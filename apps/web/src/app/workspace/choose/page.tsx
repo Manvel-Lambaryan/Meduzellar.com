@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
-import '../../../generated/welcome/welcome-theme.css';
+import '../../barev/welcome-theme.css';
 import { TransitionLink } from '../../transition-coordinator';
 import { ThemeFrame, ThemeSwitcher, WorkspaceChoices } from './controls';
 import { copy } from './copy';

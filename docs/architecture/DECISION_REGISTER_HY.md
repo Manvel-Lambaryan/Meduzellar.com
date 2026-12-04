@@ -28,6 +28,7 @@
 | MA-DEC-012 | Platform-ի 20 տրամաբանական owner-ի ֆիզիկական namespace | Մեկ PostgreSQL-ում 20 բացահայտ schema և առանձին NOLOGIN owner role՝ [ADR-013](ADR-013-PLATFORM-PHYSICAL-SCHEMA-OWNERSHIP_HY.md)։ | Grant/role validation EV-11-ում. business table դեռ չկա | OWNER_APPROVED՝ 2026-12-02 |
 | MA-DEC-013 | Runtime կապերի և DB-enforced owner isolation | [ADR-014](ADR-014-PLATFORM-DB-ROLES-AND-CROSS-DOMAIN_ENFORCEMENT_HY.md)-ի Option C՝ owner-scoped credential, lazy reusable bounded pool և կենտրոնական aggregate budget։ Նախկին մեկ pool/process պահանջը փոխարինված է։ | Runtime grants/EV-11 execution-ը սպասում է INC-DB-001-ին | OWNER_APPROVED՝ 2026-12-02 |
 | MA-DEC-014 | Prisma migration/shadow/test isolation | [ADR-015](ADR-015-PLATFORM-MIGRATION-SHADOW-TEST-ISOLATION_HY.md)-ի direct, reviewed SQL, disposable shadow/test policy։ | EV-11 և բաց credential incident. production apply արգելված | OWNER_APPROVED / EXECUTION_BLOCKED՝ 2026-12-02 |
+| MA-DEC-015 | Առանձին Pre-Launch հավելված կամ մեկ Platform web | Pre-Launch-ը դադարեցված է. `apps/web`-ը serve է անում `/` Coming Soon (գրանցումն անջատված), `/barev`, `/workspace/choose` և 404՝ [retirement record](PRE_LAUNCH_RETIREMENT_2026-12-04.md)։ | Waitlist backend-ը չի տեղափոխվել՝ Identity/Notifications B-slice-երին է սպասում. Vercel-ի կարգավորումը owner-ի dashboard-ում է | OWNER_APPROVED՝ 2026-12-04 |
 
 `SP-DEC-001–006`-ի անհատական owner approval-ը այս հանձնարարության հստակ պնդումն է. repository-ում այդ ID-ներով նախնական առանձին ADR-ների տեքստ չի գտնվել։ Ուստի ստորևի rule-երը **վերակառուցված պահանջներ** են, ոչ պատմական բառացի վերարտադրություն։ Եթե հետագայում սկզբնական արձանագրություն գտնվի, համեմատել և գրանցել տարբերությունը. չփոխել պատմությունը լուռ։
 
@@ -52,6 +53,6 @@
 - [Messenger ADR-010](../custom-telegram/ADR-010-CUSTOM-TELEGRAM-PLANNING-SIGN-OFF_HY.md)՝ P0 text/P1 calls և non-E2EE cloud chat։
 - [Network ADR-011](../professional-network/ADR-011-PROFESSIONAL-NETWORK-PLANNING-SIGN-OFF_HY.md)՝ private CV, GitHub consent, human hiring։
 - [AI ADR-012](../custom-ai/ADR-012-CUSTOM-AI-PLANNING-SIGN-OFF_HY.md)՝ domain chat P0, նախկին platform placement-ը բաց էր; նոր owner task-ը այդ placement-ը հստակեցնում է։
-- [Pre-Launch ADR-001–003](../pre-launch/phase-a/docs/decisions/README.md) և [PL-A](../pre-launch/PRE_LAUNCH_PHASE_A_APPROVAL_RECORD.md)՝ անկախ scope, չեն supersede արվում։
+- [Pre-Launch ADR-001–003](../archive/pre-launch/phase-a/docs/decisions/README.md) և [PL-A](../archive/pre-launch/PRE_LAUNCH_PHASE_A_APPROVAL_RECORD.md)՝ անկախ scope, չեն supersede արվում։
 
 Նոր `SP-DEC` ID-ները չեն կրկնօրինակում գոյություն ունեցող `ADR-009–012` համարները։ Ապագա առանձին ADR-ի numbering-ը ստուգել ամբողջ repository-ով նախքան հատկացնելը։

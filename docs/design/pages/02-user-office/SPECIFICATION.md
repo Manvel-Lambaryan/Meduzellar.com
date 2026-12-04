@@ -1,10 +1,10 @@
 # Personal / organization choice — page specification
 
 - **Page ID:** DSG-02
-- **Status:** LOCAL_PREVIEW / VISUAL_PARTIAL. On 2026-12-03 the owner authorized the frontend and selected the four variants in the `01_17_44 PM` presentation sheet, including its compact horizontal mobile cards.
+- **Status:** PUBLIC_PREVIEW / VISUAL_PARTIAL (2026-12-04, covered by the `apps/web` Playwright suite). On 2026-12-03 the owner authorized the frontend and selected the four variants in the `01_17_44 PM` presentation sheet, including its compact horizontal mobile cards.
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / Identity & Organizations
-- **Local preview route:** `/workspace/choose`.
+- **Route:** `/workspace/choose`.
 - **Implementation package:** `apps/web`.
 
 The preview reuses the approved Welcome MR wordmark and its color preference. The wordmark links to `/barev`. Get Started at `/barev` opens this page. Where supported, the browser slides the pages and moves the supplied mascot illustrations between their rendered positions as a 2.5D transition. Navigation is immediate when reduced motion is requested. The choices report the onboarding availability for the selected workspace type. The preview has no registration destination.

@@ -1,0 +1,41 @@
+# Meduzellar web (`apps/web`)
+
+Next.js presentation application of the Meduzellar Platform. It has no server persistence and calls no business API yet.
+
+## Routes
+
+| Route | Page | Indexing |
+| --- | --- | --- |
+| `/` | Temporary Coming Soon. Early-access registration is shown as not open yet. | `index, follow` |
+| `/barev` | DSG-01 Welcome, reached by entering the route | `noindex` |
+| `/workspace/choose` | DSG-02 workspace choice, opened by Welcome's Get Started | `noindex` |
+| any other path | Branded 404 | `noindex` |
+
+Design sources: [page registry](../../docs/design/PAGE_REGISTRY.md). Background: [Pre-Launch retirement record](../../docs/architecture/PRE_LAUNCH_RETIREMENT_2026-12-04.md).
+
+## Security
+
+`src/proxy.ts` sets a per-request nonce Content Security Policy for every page. The root layout renders at request time so Next.js can attach the nonce to its scripts. Do not add inline scripts without the nonce. `next.config.ts` adds the remaining security headers and a sandboxed policy for `/art` and `/brand` artwork.
+
+## Commands
+
+Run from the repository root with Node 22 and pnpm 11:
+
+```powershell
+pnpm.cmd dev:web                                        # development server (LAN address printed when available)
+pnpm.cmd --filter @meduzellar/web dev --local          # loopback-only development
+pnpm.cmd --filter @meduzellar/web build                 # production build
+pnpm.cmd test:e2e                                       # build, then Playwright browser tests
+pnpm.cmd --filter @meduzellar/web test:e2e:update       # build, then accept new visual baselines
+```
+
+## Browser tests
+
+`e2e/` contains the Playwright suite. It runs against a local production server on `127.0.0.1:3311`, in a 1440×900 desktop and a 390×844 mobile project:
+
+- `routes.spec.ts`: status, heading, robots directive, nonce CSP and security headers for every route.
+- `behavior.spec.ts`: disabled early-access form, theme toggle, Get Started, workspace choices and 404 navigation.
+- `accessibility.spec.ts`: axe WCAG 2.2 A/AA scan of every route in light and dark color schemes.
+- `visual.spec.ts`: screenshot baselines in `e2e/__screenshots__/`.
+
+Every test fails on a browser console error, uncaught exception or CSP violation. Baselines are Windows Chromium renderings. Update them only after an intended visual change, and review the diff in `.playwright/report` first. If Chromium is missing, run `pnpm.cmd --filter @meduzellar/web exec playwright install chromium`.

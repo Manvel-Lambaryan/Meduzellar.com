@@ -8,7 +8,7 @@
 | Transparent Meduza               | [PNG, 1343 × 1171](dc019649-36d3-4fd4-8d80-6c05eb872598.png) |
 | Transparent MR mark and wordmark | [PNG, 2172 × 724](f9b9a4f3-39d0-418f-91b7-5f86b1f14ab9.png)  |
 
-The runtime copies are optimized images in `apps/pre-launch/public/brand/welcome`. The `apps/web` local preview synchronizes them from this directory. The page links to its own platform overview, which describes planned capabilities. The color and size choices from the [proposed tokens](PROPOSED_SEMANTIC_TOKENS.md) are for preview review.
+The runtime copies are optimized images in `apps/web/public/brand/welcome`. The page links to its own platform overview, which describes planned capabilities. The color and size choices from the [proposed tokens](PROPOSED_SEMANTIC_TOKENS.md) are for preview review.
 
 The header has a compact wordmark and separate Light and Dark controls. Get Started links to the platform overview. Watch Demo is disabled and identified as unavailable. The three glass panels link to capability descriptions with no adoption metrics.
 
@@ -19,11 +19,11 @@ The Meduzellar Ecosystem section continues the hero's lighting into a glass show
 The preview is reviewed in Chromium across both themes at 1920 × 1080, 1440 × 900, 1366 × 768, 768 × 1024, 390 × 844 and 360 × 800. Smaller screens can scroll naturally to the complete capability panel.
 
 - **Page ID:** DSG-01
-- **Status:** LIGHT_DARK_LOCAL_PREVIEW; dedicated theme artwork, complete responsive review and release validation pending.
+- **Status:** PUBLIC_PREVIEW (2026-12-04). Served by `apps/web` at `/barev` and covered by the Playwright route, behavior, axe WCAG 2.2 AA and visual baseline tests in light and dark. Dedicated dark and mobile artwork and a complete responsive design review remain pending.
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / public experience
 - **Route:** `/barev` only. Both local preview and the single Vercel application open `/workspace/choose` from Get Started. The platform overview remains available through the Welcome page's section links.
-- **Implementation:** `apps/pre-launch/src/app/barev` for the single Vercel project. The local `apps/web` route uses a generated copy.
+- **Implementation:** `apps/web/src/app/barev`. The site root `/` shows the temporary Coming Soon page, so Welcome is reached only by entering `/barev`.
 
 ## Purpose and contractual boundary
 

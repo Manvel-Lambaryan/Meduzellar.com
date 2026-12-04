@@ -103,6 +103,8 @@ Armenian search benchmark specification՝ owner-approved 200+ query/expected-res
 
 **Later 2026-12-02 gate update:** [ADR-013/015](ADR-013-PLATFORM-PHYSICAL-SCHEMA-OWNERSHIP_HY.md) record delegated physical ownership and migration/test policy; [ADR-014](ADR-014-PLATFORM-DB-ROLES-AND-CROSS-DOMAIN_ENFORCEMENT_HY.md) requires an owner decision. [INC-DB-001](DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md) remains open for the exposed production credential. EV-11 and Database Foundation implementation are blocked; B-00/DSG-01 and B-01 gates remain independent.
 
+**2026-12-04 status:** the paragraph above is superseded. [INC-DB-001 is closed](DATABASE_CREDENTIAL_INCIDENT_2026-12-02_HY.md), [EV-11 passed](DATABASE_FOUNDATION_EV11_STATUS_2026-12-02_HY.md), ADR-014 Option C is owner-approved, and the [Database Foundation](DATABASE_FOUNDATION_NEXT_PACKAGE_HY.md) is complete in development. B-00 is complete. The Pre-Launch application is [retired](PRE_LAUNCH_RETIREMENT_2026-12-04.md). B-01–B-12 still require explicit owner authorization.
+
 ### B-00 owner authorization dossier — preparation only
 
 **Objective:** future Platform workspace and toolchain skeleton that demonstrates the frozen module boundaries, with no domain behavior. This is a proposed package, not Phase B authorization. A future owner grant must name B-00, the approved document revisions, and the writable target. It does not grant B-01–B-12.

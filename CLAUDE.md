@@ -2,8 +2,10 @@
 
 **Scoped status update (2026-12-01):** [B-00 is authorized; DSG-01 is conditional](docs/architecture/PHASE_B_AUTHORIZATION_2026-12-01.md). The Phase A-only paragraph below is historical for other Platform slices. Phase C and production are not authorized.
 
+**2026-12-04:** [Pre-Launch is retired](docs/architecture/PRE_LAUNCH_RETIREMENT_2026-12-04.md). `apps/web` serves `/` (Coming Soon), `/barev`, `/workspace/choose` and the 404.
+
 Read [AGENTS.md](AGENTS.md) first. It is the tool-independent governance source, including non-waivable security invariants and phase gates. Then read [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md), [docs/TECH_CARD.md](docs/TECH_CARD.md), the [decision register](docs/architecture/DECISION_REGISTER_HY.md), and affected domain documents. Inspect current Git state and the affected module before acting. Define data owner, public contract, authorization and acceptance tests. Report checks actually run and unresolved blockers.
 
-The future Platform is in Phase A planning. No Platform scaffolding, dependencies, schemas, executable CI or deployment without separate owner authorization. `apps/pre-launch` is a separately approved existing application; its local instructions and scoped decisions apply to work there. Never import its stack approval into the future Platform automatically. Do not expose secrets, weaken security, overwrite user work, or claim documentation is implemented behavior.
+The future Platform is in Phase A planning. No Platform scaffolding, dependencies, schemas, executable CI or deployment without separate owner authorization. The retired Pre-Launch stack approvals (archived in `docs/archive/pre-launch/`) never transfer to the Platform. Do not expose secrets, weaken security, overwrite user work, or claim documentation is implemented behavior.
 
 For future Platform frontend tasks, follow the mandatory design discovery and visual verification workflow in [AGENTS.md](AGENTS.md). Its canonical sources are [docs/design/DESIGN_MASTER.md](docs/design/DESIGN_MASTER.md), [DESIGN_TOKENS.md](docs/design/DESIGN_TOKENS.md), and [PAGE_REGISTRY.md](docs/design/PAGE_REGISTRY.md). Report missing references and assets accurately.
