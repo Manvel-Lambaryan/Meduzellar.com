@@ -33,9 +33,8 @@
 
 @media (max-width: 42rem), (max-width: 64rem) and (orientation: portrait) {
   .page {
-    --city-light: url('/brand/identity/city-mobile-light.webp');
-    --city-dark: url('/brand/identity/city-mobile-dark.webp');
-    --city-position: center bottom;
+    --city-light: url('/brand/identity/waves-mobile-light.webp');
+    --city-dark: url('/brand/identity/waves-mobile-dark.webp');
   }
 }
 
