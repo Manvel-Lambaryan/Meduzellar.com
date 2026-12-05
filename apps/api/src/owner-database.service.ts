@@ -26,10 +26,61 @@ function ownerCapacity(): number {
   return ownersPerApi;
 }
 
+/**
+ * Development and tests may use a loopback PostgreSQL (MDZ_DATABASE_LOCAL=1). It is refused
+ * when NODE_ENV is production, so production keeps the Neon pooler and verify-full rules.
+ */
+export function localDatabaseAllowed(env: Record<string, string | undefined>): boolean {
+  if (env.MDZ_DATABASE_LOCAL !== '1') return false;
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Local database mode is not available in production');
+  }
+  return true;
+}
+
+function localConnection(url: URL, owner: DatabaseOwner): string {
+  if (
+    !['postgres:', 'postgresql:'].includes(url.protocol) ||
+    !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+    url.username !== `mdz_api_${owner}` ||
+    url.pathname.length < 2 ||
+    url.hash ||
+    [...url.searchParams.keys()].length > 0
+  ) {
+    throw new Error();
+  }
+  return url.href;
+}
+
+/** Base class for decisions a domain raises inside `withOwner`; they are not database failures. */
+export class DomainError extends Error {}
+
+/** Database failures callers may act on; never carries SQL, values or connection details. */
+export class OwnerDatabaseError extends Error {
+  constructor(readonly kind: 'CONFLICT' | 'RETRYABLE' | 'UNAVAILABLE' | 'FAILED') {
+    super('Owner database operation failed');
+  }
+}
+
+function classify(error: unknown): OwnerDatabaseError {
+  if (error instanceof OwnerDatabaseError) return error;
+  const code = (error as { code?: unknown })?.code;
+  const cause = (error as { cause?: { code?: unknown; originalCode?: unknown } })?.cause;
+  const sqlState = [cause?.originalCode, cause?.code, code].find(
+    (value): value is string => typeof value === 'string' && /^[0-9A-Z]{5}$/.test(value),
+  );
+  if (code === 'P2002' || sqlState === '23505') return new OwnerDatabaseError('CONFLICT');
+  if (code === 'P2034' || sqlState === '40001' || sqlState === '40P01') {
+    return new OwnerDatabaseError('RETRYABLE');
+  }
+  return new OwnerDatabaseError('FAILED');
+}
+
 function connectionFor(owner: DatabaseOwner): string {
   try {
     const raw = process.env[`MDZ_DATABASE_${owner.toUpperCase()}_URL`] ?? '';
     const url = new URL(raw);
+    if (localDatabaseAllowed(process.env)) return localConnection(url, owner);
     if (
       !['postgres:', 'postgresql:'].includes(url.protocol) ||
       !/-pooler\..+\.neon\.tech$/.test(url.hostname) ||
@@ -65,25 +116,33 @@ export class OwnerDatabaseService implements OnModuleDestroy {
     operation: (client: PrismaClient) => Promise<T>,
   ): Promise<T> {
     if (this.stopping || !databaseOwners.includes(owner)) {
-      throw new Error('Owner database unavailable');
+      throw new OwnerDatabaseError('UNAVAILABLE');
     }
     let current = this.active.get(owner);
     if (!current) {
       if (this.active.size >= ownerCapacity()) {
-        throw new Error('Database connection budget unavailable');
+        throw new OwnerDatabaseError('UNAVAILABLE');
       }
       const url = connectionFor(owner);
       current = this.start(url).catch(() => {
         this.active.delete(owner);
-        throw new Error('Owner database unavailable');
+        throw new OwnerDatabaseError('UNAVAILABLE');
       });
       this.active.set(owner, current);
     }
 
+    let client: PrismaClient;
     try {
-      return await operation((await current).client);
+      client = (await current).client;
     } catch {
-      throw new Error('Owner database operation failed');
+      throw new OwnerDatabaseError('UNAVAILABLE');
+    }
+    try {
+      return await operation(client);
+    } catch (error) {
+      // Domain decisions raised inside the operation pass through unchanged.
+      if (error instanceof DomainError) throw error;
+      throw classify(error);
     }
   }
 

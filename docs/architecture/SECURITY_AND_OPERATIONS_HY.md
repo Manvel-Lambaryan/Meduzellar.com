@@ -11,6 +11,8 @@
 | Boundary / asset | Սպառնալիք | Վերահսկողություն | Վավերացում |
 | --- | --- | --- | --- |
 | Browser → API/session | credential stuffing, CSRF, token theft | Argon2id, revocable HttpOnly Secure cookies, SameSite, CSRF, rate/bot, MFA | recovery abuse, session revoke, origin tests |
+| OAuth/OIDC provider → callback | account takeover by linking, code/state replay, mix-up, open redirect | Authorization Code + PKCE, one-use `state`/`nonce`, ID token validation (`iss`, `aud`, `exp`, signature), identity key = `sub`, no auto-link on email match, proof of ownership, allowlisted returnPath (MA-DEC-017) | state/nonce replay, wrong `aud`, linked-elsewhere, email-match takeover tests |
+| Email/SMS code → account | code guessing, enumeration, SMS pumping and cost abuse | 6-digit CSPRNG code, keyed hash, short expiry, attempt limit, cooldown, per account/destination/IP/country limits, spend cap, bot check, provider-independent port (MA-DEC-018) | brute force, resend flood, toll-fraud country, timing and response-equality tests |
 | Workspace → resource | cross-tenant read/write, stale role | deny default, membership/resource checks, versioned revocation | revoked member + concurrent request tests |
 | Product/order/payment | forged callback, duplicate charge, release tampering | hosted checkout, signed webhook, inbox, idempotency, immutable release, reconciliation | duplicate/delayed webhook, timeout, crash |
 | File upload → storage | malware, archive bomb/path traversal, public executable | size/type/content checks, quarantine, isolated scan, private object, authorized short TTL delivery | scanner outage, malicious archive, expired grant |

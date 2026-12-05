@@ -15,7 +15,11 @@ describe('API foundation security', () => {
     const json = jest.fn();
     const status = jest.fn().mockReturnValue({ json });
     const next = jest.fn();
-    rejectUnsafeMethods({ method: 'POST' } as never, { status } as never, next);
+    rejectUnsafeMethods(
+      { method: 'POST' } as never,
+      { status, getHeader: () => 'id' } as never,
+      next,
+    );
     expect(status).toHaveBeenCalledWith(403);
     expect(next).not.toHaveBeenCalled();
   });

@@ -9,8 +9,8 @@ Likelihood/impact `L/M/H`՝ նախնական qualitative գնահատում։ Bl
 | ID · asset / trust boundary · scenario | L/I | Mitigation; validation; blocking scope |
 | --- | --- | --- |
 | TH-01 identity / browser→API · credential stuffing, session theft | H/H | Argon2id, revocable secure cookies, rate limits, MFA; abuse/revoke tests; auth release |
-| TH-02 OAuth / provider→callback · account linking takeover | M/H | state, nonce, PKCE, verified provider subject and local re-auth; replay/link tests; OAuth release |
-| TH-03 recovery / email→account · challenge guessing | H/H | generic response, hashed short-lived single-use token, session revoke; enumeration/race tests; recovery release |
+| TH-02 OAuth / provider→callback · account linking takeover | M/H | state, nonce, PKCE, verified provider subject, no auto-link on email match, proof of ownership (fresh sign-in or email code) before linking (MA-DEC-017); replay/link tests; OAuth release |
+| TH-03 recovery / email→account · challenge guessing | H/H | generic response, hashed short-lived single-use code with attempt limit, session revoke (MA-DEC-018); enumeration/race tests; recovery release |
 | TH-04 browser / origin→API · CORS/CSRF/XSS | H/H | exact origin allowlist, CSRF token, CSP, output encoding/sanitization; adversarial browser tests; web release |
 | TH-05 DB / input→query · injection | M/H | schema validation, parameterized Prisma/raw query review; injection tests; DB feature release |
 | TH-06 tenant / workspace→resource · IDOR, stale membership | H/H | server resource checks, versioned membership at commit; cross-tenant/concurrent revoke tests; all protected features |
@@ -26,6 +26,7 @@ Likelihood/impact `L/M/H`՝ նախնական qualitative գնահատում։ Bl
 | TH-16 dependencies/CI / registry→build · supply-chain compromise | M/H | pinned versions, audit, provenance, least privilege, reviewed updates; SBOM/scan; Phase B bootstrap |
 | TH-17 secrets/backup / ops→cloud · exposure or lost restore | M/H | secret manager, encryption, restricted access, restore drill; access/restore tests; pilot |
 | TH-18 admin/log / operator→private data · insider abuse, PII leak | M/H | task-scoped roles, MFA, redacted logs, immutable audit; access/log review; admin release |
+| TH-19 verification messaging / attacker→SMS/email provider · SMS pumping, toll fraud, code flooding | H/M | country allowlist, per account/phone/IP limits, cooldown, daily spend cap, bot check, provider fraud controls (MA-DEC-018, EV-13); cost-abuse tests; phone verification release |
 
 ## Data governance և privacy
 

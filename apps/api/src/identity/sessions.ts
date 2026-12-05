@@ -1,0 +1,155 @@
+import type { Redis } from 'ioredis';
+import type { SessionKind } from '../generated/prisma/client.js';
+import { b64, newToken, sha256, uuidv7 } from './crypto.js';
+import type { IdentityStore, Tx } from './store.js';
+
+const hour = 60 * 60 * 1000;
+const day = 24 * hour;
+
+/** Reviewed session design (G-3): idle and absolute lifetimes per kind. */
+export const lifetimes: Record<SessionKind, { idle: number; absolute: number }> = {
+  FULL: { idle: 30 * day, absolute: 90 * day },
+  RESTRICTED: { idle: hour, absolute: day },
+};
+
+export type ActiveSession = {
+  decoy: false;
+  id: string;
+  accountId: string;
+  kind: SessionKind;
+  authenticatedAt: Date;
+  createdAt: Date;
+};
+export type DecoySession = { decoy: true; id: string; accountId: string };
+export type ResolvedSession = ActiveSession | DecoySession;
+
+export type IssuedSession = {
+  token: string;
+  id: string;
+  /** Current idle expiry (sliding on the server). */
+  expiresAt: Date;
+  /** When the cookie itself should expire: the absolute lifetime. */
+  cookieExpiresAt: Date;
+};
+
+export class Sessions {
+  constructor(
+    private readonly store: IdentityStore,
+    private readonly redis: Pick<Redis, 'get' | 'set' | 'del'> | undefined,
+  ) {}
+
+  /** Creates a session inside the caller's transaction; returns the only copy of the token. */
+  async issue(
+    tx: Tx,
+    accountId: string,
+    kind: SessionKind,
+    deviceLabel?: string,
+  ): Promise<IssuedSession> {
+    const token = newToken();
+    const now = new Date();
+    const life = lifetimes[kind];
+    const session = await tx.session.create({
+      data: {
+        id: uuidv7(),
+        tokenHash: sha256(token),
+        accountId,
+        kind,
+        createdAt: now,
+        lastUsedAt: now,
+        authenticatedAt: now,
+        idleExpiresAt: new Date(now.getTime() + life.idle),
+        absoluteExpiresAt: new Date(now.getTime() + life.absolute),
+        deviceLabel: deviceLabel?.slice(0, 64) ?? null,
+      },
+    });
+    return {
+      token,
+      id: session.id,
+      expiresAt: session.idleExpiresAt,
+      cookieExpiresAt: session.absoluteExpiresAt,
+    };
+  }
+
+  /**
+   * A session for a registration that collided with an existing email: behaves like a fresh
+   * pending account to the browser, grants nothing and never touches the database.
+   */
+  async issueDecoy(): Promise<IssuedSession> {
+    if (!this.redis) throw new Error('Decoy sessions need Redis');
+    const token = newToken();
+    const id = uuidv7();
+    const accountId = uuidv7();
+    await this.redis.set(
+      `mz:decoy:${b64(sha256(token))}`,
+      JSON.stringify({ id, accountId, attempts: 0 }),
+      'EX',
+      24 * 60 * 60,
+    );
+    return {
+      token,
+      id,
+      expiresAt: new Date(Date.now() + lifetimes.RESTRICTED.idle),
+      cookieExpiresAt: new Date(Date.now() + lifetimes.RESTRICTED.absolute),
+    };
+  }
+
+  async decoyAttempt(token: string): Promise<number> {
+    const key = `mz:decoy:${b64(sha256(token))}`;
+    const raw = await this.redis?.get(key);
+    if (!raw) return 0;
+    const state = JSON.parse(raw) as { id: string; accountId: string; attempts: number };
+    state.attempts += 1;
+    await this.redis!.set(key, JSON.stringify(state), 'EX', 24 * 60 * 60);
+    return Math.max(0, 5 - state.attempts);
+  }
+
+  /** Validates a cookie token. Expired, revoked or unknown tokens resolve to null. */
+  async resolve(token: string | undefined): Promise<ResolvedSession | null> {
+    if (!token || token.length !== 43) return null;
+    const hash = sha256(token);
+    const now = new Date();
+    const session = await this.store.read((client) =>
+      client.session.findUnique({ where: { tokenHash: hash } }),
+    );
+    if (!session) {
+      const raw = await this.redis?.get(`mz:decoy:${b64(hash)}`);
+      if (!raw) return null;
+      const decoy = JSON.parse(raw) as { id: string; accountId: string };
+      return { decoy: true, id: decoy.id, accountId: decoy.accountId };
+    }
+    if (session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now)
+      return null;
+    // Sliding idle expiry, written at most once an hour.
+    if (now.getTime() - session.lastUsedAt.getTime() > hour) {
+      const idle = new Date(
+        Math.min(now.getTime() + lifetimes[session.kind].idle, session.absoluteExpiresAt.getTime()),
+      );
+      await this.store.read((client) =>
+        client.session.updateMany({
+          where: { id: session.id, revokedAt: null },
+          data: { lastUsedAt: now, idleExpiresAt: idle },
+        }),
+      );
+    }
+    return {
+      decoy: false,
+      id: session.id,
+      accountId: session.accountId,
+      kind: session.kind,
+      authenticatedAt: session.authenticatedAt,
+      createdAt: session.createdAt,
+    };
+  }
+
+  async revoke(tx: Tx, where: { id?: string; accountId: string }, reason: string): Promise<number> {
+    const result = await tx.session.updateMany({
+      where: { ...where, revokedAt: null },
+      data: { revokedAt: new Date(), revokeReason: reason },
+    });
+    return result.count;
+  }
+
+  async forgetDecoy(token: string | undefined): Promise<void> {
+    if (token) await this.redis?.del(`mz:decoy:${b64(sha256(token))}`);
+  }
+}

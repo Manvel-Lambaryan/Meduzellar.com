@@ -31,11 +31,21 @@
   }
 }
 
+/* The root layout copies the saved theme to <html> before first paint; it wins over the OS. */
+:global(html[data-theme='dark']) .page[data-theme='system'] {
+  color-scheme: dark;
+  --city: var(--city-dark);
+}
+
+:global(html[data-theme='light']) .page[data-theme='system'] {
+  color-scheme: light;
+  --city: var(--city-light);
+}
+
 @media (max-width: 42rem), (max-width: 64rem) and (orientation: portrait) {
   .page {
-    --city-light: url('/brand/identity/city-mobile-light.webp');
-    --city-dark: url('/brand/identity/city-mobile-dark.webp');
-    --city-position: center bottom;
+    --city-light: url('/brand/identity/waves-mobile-light.webp');
+    --city-dark: url('/brand/identity/waves-mobile-dark.webp');
   }
 }
 
@@ -302,18 +312,6 @@
 
 .action:active {
   background: #06387e;
-}
-
-.status {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
 }
 
 @media (min-width: 42.001rem) {

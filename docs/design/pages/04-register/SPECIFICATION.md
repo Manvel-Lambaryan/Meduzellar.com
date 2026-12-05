@@ -1,7 +1,7 @@
 # Registration — page specification
 
 - **Page ID:** DSG-04
-- **Status:** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (3/4), MISSING_REFERENCE (1/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation NOT_AUTHORIZED.
+- **Status:** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (3/4), MISSING_REFERENCE (1/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation UI_ONLY_AUTHORIZED 2026-12-04 ([record](../../../architecture/AUTH_UI_AUTHORIZATION_2026-12-04.md)); backend NOT_AUTHORIZED.
 - **Priority:** P0
 - **Responsible domain:** Shared Platform / Identity
 - **Proposed route:** `/register` (not an approved public route).
@@ -25,7 +25,7 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 **Directly observed from cropped source images:** Dark desktop registration uses mascot-led left content and a right form; mobile light/dark use stacked fields and consent above the primary action. Across the available variants, rounded sans-serif typography, sapphire/electric-blue actions, cyan glow, glass panels and icy light or deep-navy dark surfaces recur. Exact font, colors and spacing have not been measured or approved. The mascot appears as embedded illustration where visible, not as an extracted runtime asset. Available themes: dark, light.
 
-**Architecture reconciliation:** Full name, username and confirm-password fields must be reconciled with the approved registerAccount contract. Social sign-in options are unsupported. The reference is illustrative; the linked API and authorization contracts govern any future controls.
+**Architecture reconciliation:** Required fields follow the [registerAccount contract](../../../architecture/P0_API_FIELD_CONTRACTS_HY.md): email, phone (international country code, E.164, unique, verified before full access per [MA-DEC-016](../../../architecture/DECISION_REGISTER_HY.md)), password and consent. First and last name are optional UI fields not in the contract; username is not used. Confirm-password is a client-side check only. Social sign-in is not implemented. Google sign-up ([MA-DEC-017](../../../architecture/DECISION_REGISTER_HY.md)) and future GitHub and Apple flows continue to [Complete your account](../28-complete-account/SPECIFICATION.md) (DSG-28) for phone, consent and verification. After submission, both paths verify the email with a 6-digit code ([MA-DEC-018](../../../architecture/DECISION_REGISTER_HY.md)).
 
 **Accessibility and unresolved details:** Validate contrast over glass and glow, semantic labels, keyboard focus, touch targets, text zoom and responsive reflow during authorized implementation. These small crops contain generated text artifacts. Missing variants, exact typography, component measurements, error/loading states, tablet behavior and the official brand source cannot be established from them. No rendered implementation has been compared.
 
@@ -38,7 +38,7 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 | Mobile light | `mobile-light.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 | Mobile dark | `mobile-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 
-Optional `tablet-light.webp` and `tablet-dark.webp` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
+Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected. The UI-only implementation (2026-12-04) was checked with rendered screenshots, functional and accessibility tests; visual baselines are pending a standardized environment ([record](../../../architecture/AUTH_UI_AUTHORIZATION_2026-12-04.md)). Since 2026-12-05 the form calls the Identity API under the [B-01 development grant](../../../architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md); its visual appearance is unchanged.
 
 ## Source and crop provenance
 

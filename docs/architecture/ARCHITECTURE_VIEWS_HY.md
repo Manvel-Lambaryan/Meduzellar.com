@@ -147,4 +147,4 @@ packages/testing         test utilities — future
 infrastructure           executable resources only after separate authorization
 ```
 
-Target-ը current repository structure չէ։ `apps/pre-launch`-ը արդեն գոյություն ունի և իր սեփական npm/Next/Prisma lifecycle-ն ունի։
+Target-ը current repository structure չէ։ `apps/pre-launch`-ը 2026-12-04-ին դադարեցվել և հեռացվել է ([retirement record](PRE_LAUNCH_RETIREMENT_2026-12-04.md))։ `apps/web`, `apps/api` և `apps/worker`-ը B-00-ի հաստատված composition root-երն են։

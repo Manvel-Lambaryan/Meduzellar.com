@@ -22,10 +22,33 @@ if (connection) {
   }
 }
 
+/**
+ * Local development and test databases (B-01 infra decision: Homebrew PostgreSQL on loopback).
+ * Only `scripts/local-database.mjs` sets this; never in production, never with the Neon target.
+ */
+const local = process.env.MDZ_PRISMA_LOCAL_TARGET;
+if (local) {
+  try {
+    const url = new URL(local);
+    if (
+      connection ||
+      process.env.NODE_ENV === 'production' ||
+      !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+      !/^\/meduzellar_(dev|test)$/.test(url.pathname) ||
+      url.username !== 'mdz_migrator' ||
+      url.search
+    ) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error('Invalid local Prisma target');
+  }
+}
+
 export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: { path: 'prisma/migrations' },
   datasource: {
-    url: connection,
+    url: connection ?? local,
   },
 });

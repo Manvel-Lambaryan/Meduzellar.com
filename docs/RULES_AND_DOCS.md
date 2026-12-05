@@ -356,7 +356,7 @@ Cursor-ի օգտատիրոջ կանոնների նախատիպ. պատասխան
 
 Այս ուղեցույցը չի դարձնում որոշում հետևյալը.
 
-- Նույնականացման մատակարար, մուտքի եղանակ, RBAC, email, հեռախոս, Google, GitHub կամ Apple։
+- Նույնականացման մատակարար, մուտքի եղանակ, RBAC, email, Google, GitHub կամ Apple։ Որոշվածներն են միայն [MA-DEC-016](architecture/DECISION_REGISTER_HY.md)-ը (phone՝ required, E.164, unique, verification մինչև full access), MA-DEC-017-ը (Google sign-in/sign-up OIDC-ով, password չպահանջող social հաշիվ, email-ով ինքնաշխատ linking-ի արգելք, GitHub/Apple՝ ապագա) և MA-DEC-018-ը (6-նիշ email code, provider-independent email/SMS)։ Email և SMS provider-ները ընտրված չեն, B-01-ը լիազորված չէ։
 - User և Office մոդելը. առանձին հաշիվներ են, թե մեկ ինքնության տակ պրոֆիլներ։
 - TypeScript, NestJS, Express, Prisma, PostgreSQL, Redis, BullMQ կամ worker-ներ։
 - Վճարման ճարտարապետությունը։

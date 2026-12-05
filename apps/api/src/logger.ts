@@ -1,13 +1,38 @@
 import type { LoggerService } from '@nestjs/common';
 import pino from 'pino';
 
-const base = pino({
-  level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
-  redact: {
-    paths: ['req.headers.authorization', 'req.headers.cookie', 'password', 'token', 'email'],
-    censor: '[REDACTED]',
-  },
-});
+/** Fields that must never reach logs, at the top level and one or two levels deep (RA-09). */
+const sensitive = [
+  'password',
+  'newPassword',
+  'token',
+  'code',
+  'challenge',
+  'email',
+  'phone',
+  'cookie',
+  'authorization',
+];
+export const redactPaths = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'res.headers["set-cookie"]',
+  ...sensitive,
+  ...sensitive.map((key) => `*.${key}`),
+  ...sensitive.map((key) => `*.*.${key}`),
+];
+
+export function createLogger(destination?: pino.DestinationStream) {
+  return pino(
+    {
+      level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
+      redact: { paths: redactPaths, censor: '[REDACTED]' },
+    },
+    destination,
+  );
+}
+
+const base = createLogger();
 
 export class SafeLogger implements LoggerService {
   log(message: unknown, context?: string): void {

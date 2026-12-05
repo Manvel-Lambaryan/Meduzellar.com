@@ -10,14 +10,222 @@ datasource db {
   schemas = ["marketplace", "professional_network", "messenger", "custom_ai", "identity", "organizations", "authorization", "verification", "billing", "payments", "financial_ledger", "storage", "notifications", "ai_gateway", "search", "trust_safety", "audit", "admin_operations", "support", "platform_config"]
 }
 
-/// Early-access launch notification list collected on the public Coming Soon page.
-/// Owner: notifications. The web runtime role may only INSERT (no read access).
-model EarlyAccessSignup {
-  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email       String   @unique(map: "early_access_signup_email_key") @db.VarChar(254)
-  consentedAt DateTime @map("consented_at") @db.Timestamptz(3)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+// ─── Identity (B-01, MA-DEC-016/017/018). Written only by the Identity module. ───
 
-  @@map("early_access_signup")
-  @@schema("notifications")
+enum AccountState {
+  PENDING
+  ACTIVE
+  LOCKED
+  SUSPENDED
+
+  @@schema("identity")
+}
+
+enum SessionKind {
+  RESTRICTED
+  FULL
+
+  @@schema("identity")
+}
+
+enum ChallengePurpose {
+  EMAIL_VERIFY
+  PHONE_VERIFY
+  RECOVERY
+  LINK_PROOF
+
+  @@schema("identity")
+}
+
+model Account {
+  id               String       @id @db.Uuid
+  state            AccountState @default(PENDING)
+  emailCanonical   String       @unique @map("email_canonical") @db.VarChar(254)
+  emailDisplay     String       @map("email_display") @db.VarChar(254)
+  emailVerifiedAt  DateTime?    @map("email_verified_at") @db.Timestamptz(3)
+  /// Phone the person claims; unique only once verified (VerifiedPhone).
+  phoneE164        String?      @map("phone_e164") @db.VarChar(16)
+  phoneVerifiedAt  DateTime?    @map("phone_verified_at") @db.Timestamptz(3)
+  consentVersion   Int?         @map("consent_version")
+  consentAt        DateTime?    @map("consent_at") @db.Timestamptz(3)
+  givenName        String?      @map("given_name") @db.VarChar(100)
+  familyName       String?      @map("family_name") @db.VarChar(100)
+  /// Onboarding preference only (USER or OFFICE); never an authorization role.
+  onboardingIntent String?      @map("onboarding_intent") @db.VarChar(6)
+  version          Int          @default(1)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  activatedAt      DateTime?    @map("activated_at") @db.Timestamptz(3)
+
+  password      PasswordCredential?
+  verifiedPhone VerifiedPhone?
+  identities    ExternalIdentity[]
+  sessions      Session[]
+  challenges    VerificationChallenge[]
+  consents      ConsentRecord[]
+  pendingLinks  PendingLink[]
+
+  @@map("account")
+  @@schema("identity")
+}
+
+model PasswordCredential {
+  accountId String   @id @map("account_id") @db.Uuid
+  /// Argon2id PHC string.
+  hash      String   @db.VarChar(255)
+  changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(3)
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("password_credential")
+  @@schema("identity")
+}
+
+/// One personal identity per verified E.164 number (MA-DEC-016).
+model VerifiedPhone {
+  phoneE164  String   @id @map("phone_e164") @db.VarChar(16)
+  accountId  String   @unique @map("account_id") @db.Uuid
+  verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamptz(3)
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("verified_phone")
+  @@schema("identity")
+}
+
+model ExternalIdentity {
+  id                      String    @id @db.Uuid
+  accountId               String    @map("account_id") @db.Uuid
+  provider                String    @db.VarChar(16)
+  /// Immutable provider subject (`sub`); the identity key, never the email.
+  subject                 String    @db.VarChar(255)
+  emailVerifiedByProvider Boolean   @map("email_verified_by_provider")
+  linkedAt                DateTime  @default(now()) @map("linked_at") @db.Timestamptz(3)
+  lastUsedAt              DateTime? @map("last_used_at") @db.Timestamptz(3)
+  account                 Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, subject])
+  @@unique([accountId, provider])
+  @@map("external_identity")
+  @@schema("identity")
+}
+
+model Session {
+  id                String      @id @db.Uuid
+  /// SHA-256 of the cookie value; the value itself is never stored.
+  tokenHash         Bytes       @unique @map("token_hash")
+  accountId         String      @map("account_id") @db.Uuid
+  kind              SessionKind
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt        DateTime    @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  idleExpiresAt     DateTime    @map("idle_expires_at") @db.Timestamptz(3)
+  absoluteExpiresAt DateTime    @map("absolute_expires_at") @db.Timestamptz(3)
+  authenticatedAt   DateTime    @map("authenticated_at") @db.Timestamptz(3)
+  revokedAt         DateTime?   @map("revoked_at") @db.Timestamptz(3)
+  revokeReason      String?     @map("revoke_reason") @db.VarChar(32)
+  deviceLabel       String?     @map("device_label") @db.VarChar(64)
+  account           Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, revokedAt])
+  @@map("session")
+  @@schema("identity")
+}
+
+model VerificationChallenge {
+  id              String           @id @db.Uuid
+  accountId       String           @map("account_id") @db.Uuid
+  purpose         ChallengePurpose
+  /// HMAC of the destination (email or phone) the code was sent to.
+  destinationHash Bytes            @map("destination_hash")
+  /// HMAC of purpose, account and code; the code itself is never stored.
+  codeHash        Bytes            @map("code_hash")
+  /// Hash of the browser cookie for flows bound to a browser (recovery, link proof).
+  bindingHash     Bytes?           @map("binding_hash")
+  sentAt          DateTime         @default(now()) @map("sent_at") @db.Timestamptz(3)
+  expiresAt       DateTime         @map("expires_at") @db.Timestamptz(3)
+  attempts        Int              @default(0)
+  maxAttempts     Int              @default(5) @map("max_attempts")
+  consumedAt      DateTime?        @map("consumed_at") @db.Timestamptz(3)
+  invalidatedAt   DateTime?        @map("invalidated_at") @db.Timestamptz(3)
+  account         Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, purpose])
+  @@index([bindingHash])
+  @@map("verification_challenge")
+  @@schema("identity")
+}
+
+model OAuthTransaction {
+  id              String    @id @db.Uuid
+  bindingHash     Bytes     @map("binding_hash")
+  provider        String    @db.VarChar(16)
+  state           String    @unique @db.VarChar(64)
+  nonce           String    @db.VarChar(64)
+  /// PKCE verifier, AES-256-GCM encrypted with IDENTITY_DATA_KEY.
+  pkceVerifierEnc Bytes     @map("pkce_verifier_enc")
+  returnPath      String    @map("return_path") @db.VarChar(200)
+  intent          String?   @db.VarChar(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt      DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  @@map("oauth_transaction")
+  @@schema("identity")
+}
+
+/// A provider identity whose email matches an existing account; never linked without proof.
+model PendingLink {
+  id                      String    @id @db.Uuid
+  bindingHash             Bytes     @map("binding_hash")
+  provider                String    @db.VarChar(16)
+  subject                 String    @db.VarChar(255)
+  targetAccountId         String    @map("target_account_id") @db.Uuid
+  emailVerifiedByProvider Boolean   @map("email_verified_by_provider")
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt               DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt              DateTime? @map("consumed_at") @db.Timestamptz(3)
+  account                 Account   @relation(fields: [targetAccountId], references: [id], onDelete: Cascade)
+
+  @@index([bindingHash])
+  @@map("pending_link")
+  @@schema("identity")
+}
+
+model ConsentRecord {
+  id         String   @id @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  version    Int
+  acceptedAt DateTime @default(now()) @map("accepted_at") @db.Timestamptz(3)
+  source     String   @db.VarChar(16)
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("consent_record")
+  @@schema("identity")
+}
+
+/// Identity-owned security log; holds no email, phone, code or token.
+model SecurityEvent {
+  id        String   @id @db.Uuid
+  accountId String?  @map("account_id") @db.Uuid
+  type      String   @db.VarChar(48)
+  ipHash    Bytes?   @map("ip_hash")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([accountId, createdAt])
+  @@map("security_event")
+  @@schema("identity")
+}
+
+/// Transactional outbox for identity.* integration events (dispatcher is J-OUT, not in B-01).
+model OutboxEvent {
+  id            String    @id @db.Uuid
+  type          String    @db.VarChar(64)
+  version       Int       @default(1)
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  occurredAt    DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  correlationId String?   @map("correlation_id") @db.VarChar(64)
+  payload       Json
+  dispatchedAt  DateTime? @map("dispatched_at") @db.Timestamptz(3)
+
+  @@index([dispatchedAt, occurredAt])
+  @@map("outbox_event")
+  @@schema("identity")
 }
