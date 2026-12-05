@@ -2,29 +2,18 @@
 
 import Image from 'next/image';
 import { flushSync } from 'react-dom';
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { saveThemePreference, useThemePreference, type Theme } from '../../theme-preference';
 import { copy, workspaceChoices } from './copy';
 import styles from './selection.module.css';
 
-type Theme = 'light' | 'dark';
 type WorkspaceIntent = keyof typeof workspaceChoices;
 
 const choiceArtwork = {
-  personal: { src: '/brand/identity/user.webp', width: 600, height: 435 },
-  organization: { src: '/brand/identity/office.webp', width: 600, height: 420 },
+  personal: { src: '/brand/identity/user.webp', width: 400, height: 290 },
+  organization: { src: '/brand/identity/office.webp', width: 400, height: 280 },
 } as const;
 
-// Welcome reads and writes this same preference on the Platform origin.
-const themeKey = 'welcome-theme';
-const systemQuery = '(prefers-color-scheme: dark)';
 const ThemeContext = createContext<{
   theme: Theme;
   selectTheme: (theme: Theme, button: HTMLButtonElement) => void;
@@ -33,30 +22,11 @@ const ThemeContext = createContext<{
   selectTheme: () => {},
 });
 
-function subscribeToTheme(onChange: () => void) {
-  const systemTheme = window.matchMedia(systemQuery);
-  systemTheme.addEventListener('change', onChange);
-  window.addEventListener('storage', onChange);
-  return () => {
-    systemTheme.removeEventListener('change', onChange);
-    window.removeEventListener('storage', onChange);
-  };
-}
-
-function readTheme(): Theme | null {
-  try {
-    const value = window.localStorage.getItem(themeKey);
-    if (value === 'light' || value === 'dark') return value;
-  } catch {
-    // A blocked storage setting still allows session-local theme changes.
-  }
-  return window.matchMedia(systemQuery).matches ? 'dark' : 'light';
-}
-
 export function ThemeFrame({ children }: { children: ReactNode }) {
-  const savedTheme = useSyncExternalStore(subscribeToTheme, readTheme, () => null);
+  const { savedTheme, systemDark } = useThemePreference();
   const [temporaryTheme, setTemporaryTheme] = useState<Theme | null>(null);
   const theme = temporaryTheme ?? savedTheme;
+  const resolvedTheme = theme ?? (systemDark ? 'dark' : 'light');
   const themeTransition = useRef<ViewTransition | null>(null);
 
   function clearReveal() {
@@ -80,7 +50,7 @@ export function ThemeFrame({ children }: { children: ReactNode }) {
     const previousTransition = themeTransition.current;
     previousTransition?.skipTransition();
 
-    const alreadySelected = nextTheme === (theme ?? readTheme());
+    const alreadySelected = nextTheme === resolvedTheme;
     const canAnimate =
       !alreadySelected &&
       !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches &&
@@ -88,15 +58,6 @@ export function ThemeFrame({ children }: { children: ReactNode }) {
       typeof document.startViewTransition === 'function';
 
     if (previousTransition) clearReveal();
-
-    function saveTheme() {
-      try {
-        window.localStorage.setItem(themeKey, nextTheme);
-        window.dispatchEvent(new Event('storage'));
-      } catch {
-        // The selected theme remains available for this page session.
-      }
-    }
 
     if (canAnimate) {
       const { left, top, width, height } = button.getBoundingClientRect();
@@ -112,7 +73,7 @@ export function ThemeFrame({ children }: { children: ReactNode }) {
       const transition = document.startViewTransition(() => {
         if (themeTransition.current === transition) {
           flushSync(() => setTemporaryTheme(nextTheme));
-          saveTheme();
+          saveThemePreference(nextTheme);
         }
       });
       themeTransition.current = transition;
@@ -123,12 +84,12 @@ export function ThemeFrame({ children }: { children: ReactNode }) {
       void transition.finished.then(cleanup, cleanup);
     } else {
       setTemporaryTheme(nextTheme);
-      saveTheme();
+      saveThemePreference(nextTheme);
     }
   }
 
   return (
-    <ThemeContext.Provider value={{ theme: theme ?? 'light', selectTheme }}>
+    <ThemeContext.Provider value={{ theme: resolvedTheme, selectTheme }}>
       <div className={styles.page} data-theme={theme ?? 'system'}>
         <div className={styles.frame}>{children}</div>
       </div>

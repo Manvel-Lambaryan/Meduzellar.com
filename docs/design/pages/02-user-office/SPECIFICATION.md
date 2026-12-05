@@ -9,9 +9,9 @@
 
 The preview reuses the approved Welcome MR wordmark and its color preference. The wordmark links to `/barev`. Get Started at `/barev` opens this page. Where supported, the browser slides the pages and moves the supplied mascot illustrations between their rendered positions as a 2.5D transition. Navigation is immediate when reduced motion is requested. The choices report the onboarding availability for the selected workspace type. The preview has no registration destination.
 
-Meduza (507×195) and the light city backgrounds are WebP derivatives of the supplied asset sheet. The dark city backgrounds use the [owner-supplied 1672×941 image (stored as lossless WebP)](../01-welcome/47c8ad68-2720-47c8-84b2-ecf2f74c762e.webp), exported at source dimensions for desktop and with a centered portrait crop for narrow screens. Full visual reproduction still requires high-resolution light artwork and the standalone podium.
+Meduza uses 640 and 1014 px WebP derivatives of the supplied artwork. Desktop uses the [light wave](waves-desktop-light.webp) and [dark wave](waves-desktop-dark.webp) backgrounds. Narrow screens use the light portrait city image and a centered portrait crop from the [owner-supplied dark city image](../01-welcome/47c8ad68-2720-47c8-84b2-ecf2f74c762e.webp). Full visual reproduction still requires high-resolution light artwork and the standalone podium.
 
-The User card uses a 600×435 transparent WebP derivative of the owner-supplied [User icon image](c6ba1f5f-f14a-47f9-93ec-9c8ab22fe28a.webp). The Office card uses a 600×420 transparent WebP derivative of the owner-supplied [Office icon PNG](c72b8d22-522c-4a72-b6ab-1769e040d548.webp). Both source images are cropped to their visible bounds before export.
+The User card uses a 400×290 transparent WebP derivative of the owner-supplied [User icon image](c6ba1f5f-f14a-47f9-93ec-9c8ab22fe28a.webp). The Office card uses a 400×280 transparent WebP derivative of the owner-supplied [Office icon image](c72b8d22-522c-4a72-b6ab-1769e040d548.webp). Both source images are cropped to their visible bounds before export.
 
 ## Purpose and contractual boundary
 

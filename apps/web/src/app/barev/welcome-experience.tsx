@@ -1,44 +1,15 @@
 'use client';
 
 import Image from 'next/image';
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type MouseEvent,
-  type RefObject,
-} from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { DomainIcon, EcosystemSection } from './ecosystem-section';
 import { meduzaArtwork, WelcomeIntro } from './welcome-intro';
+import { saveThemePreference, useThemePreference, type Theme } from '../theme-preference';
 import { TransitionLink } from '../transition-coordinator';
 import styles from './welcome.module.css';
 
 const brandAssets = '/brand/welcome';
-const themeStorageKey = 'welcome-theme';
-const systemThemeQuery = '(prefers-color-scheme: dark)';
-type Theme = 'light' | 'dark';
-
-function subscribeToSystemTheme(onChange: () => void) {
-  const preference = window.matchMedia(systemThemeQuery);
-  preference.addEventListener('change', onChange);
-  return () => preference.removeEventListener('change', onChange);
-}
-
-function subscribeToStoredTheme(onChange: () => void) {
-  window.addEventListener('storage', onChange);
-  return () => window.removeEventListener('storage', onChange);
-}
-
-function readStoredTheme(): Theme | null {
-  try {
-    const theme = window.localStorage.getItem(themeStorageKey);
-    return theme === 'light' || theme === 'dark' ? theme : null;
-  } catch {
-    return null;
-  }
-}
 const capabilities = [
   { domain: 'marketplace', title: 'Marketplace', detail: 'Digital projects' },
   { domain: 'network', title: 'Network', detail: 'Professional connections' },
@@ -48,11 +19,12 @@ const capabilities = [
 function MeduzaStage({ artwork }: { artwork: RefObject<HTMLImageElement | null> }) {
   return (
     <div className={styles.art} aria-hidden="true">
-      <Image
+      <img
         {...meduzaArtwork}
         alt=""
         ref={artwork}
         className={styles.meduza}
+        data-transition-meduza="/barev"
         loading="eager"
         fetchPriority="high"
       />
@@ -65,13 +37,8 @@ export function WelcomeExperience() {
   const themeTransition = useRef<ViewTransition | null>(null);
   const stopScroll = useRef<(() => void) | null>(null);
   const [selectedTheme, setTheme] = useState<Theme | null>(null);
-  const storedTheme = useSyncExternalStore(subscribeToStoredTheme, readStoredTheme, () => null);
-  const systemDark = useSyncExternalStore(
-    subscribeToSystemTheme,
-    () => window.matchMedia(systemThemeQuery).matches,
-    () => false,
-  );
-  const theme = selectedTheme ?? storedTheme;
+  const { savedTheme, systemDark } = useThemePreference();
+  const theme = selectedTheme ?? savedTheme;
   const isDark = theme ? theme === 'dark' : systemDark;
 
   useEffect(() => () => stopScroll.current?.(), []);
@@ -136,11 +103,7 @@ export function WelcomeExperience() {
   }
 
   function selectTheme(nextTheme: Theme, button: HTMLButtonElement) {
-    try {
-      window.localStorage.setItem(themeStorageKey, nextTheme);
-    } catch {
-      // The current page can still switch themes when storage is unavailable.
-    }
+    saveThemePreference(nextTheme);
 
     const previousTransition = themeTransition.current;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

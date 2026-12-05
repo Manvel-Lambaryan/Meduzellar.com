@@ -36,7 +36,7 @@ function MeduzaFigure({ className, sizes }: { className: string | undefined; siz
         <img
           className={styles.meduzaArt}
           src="/brand/404/meduza.webp"
-          srcSet="/brand/404/meduza-560.webp 560w, /brand/404/meduza.webp 1000w"
+          srcSet="/brand/404/meduza-560.webp 560w, /brand/404/meduza-820.webp 820w, /brand/404/meduza.webp 1000w"
           sizes={sizes}
           alt=""
           width={1000}
@@ -104,7 +104,7 @@ export default function NotFound() {
           </div>
         </div>
         {/* Narrow screens: Meduza sits above the copy. */}
-        <MeduzaFigure className={styles.stage} sizes="min(78vw, 24rem)" />
+        <MeduzaFigure className={styles.stage} sizes="min(calc(78vw - 0.75rem), 24rem)" />
         <div className={styles.copy}>
           <Image
             src="/brand/404/crystalline-404.webp"

@@ -76,6 +76,27 @@ test.describe('Welcome', () => {
     await expect(page).toHaveURL(/\/workspace\/choose$/);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   });
+
+  test('carries theme selections between Welcome and workspace choice', async ({ page }) => {
+    await setColorScheme(page, 'light');
+    await page.goto('/barev');
+    await page.getByRole('button', { name: 'Dark mode' }).click();
+    await page.getByRole('link', { name: /Get Started/ }).click();
+    await expect(page).toHaveURL(/\/workspace\/choose$/);
+    await expect(page.locator('[data-theme]')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByRole('button', { name: 'Dark mode' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.getByRole('button', { name: 'Light mode' }).click();
+    await page.getByRole('link', { name: 'Meduzellar home' }).click();
+    await expect(page).toHaveURL(/\/barev$/);
+    await expect(page.locator('[data-theme]')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByRole('button', { name: 'Light mode' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
 });
 
 test.describe('Workspace choice', () => {
