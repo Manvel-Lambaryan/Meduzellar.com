@@ -92,7 +92,6 @@
 }
 
 .hero {
-  position: relative;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
@@ -165,90 +164,195 @@
   width: 1.2em;
 }
 
+/*
+ * Desktop scene. The box has the backdrop's 1591 × 863 ratio and covers the
+ * frame from its bottom centre (like SVG "xMidYMax slice"), so every layer
+ * placed in box percentages stays registered to the backdrop.
+ */
 .scene {
   position: absolute;
-  inset: auto 0 0;
-  width: 100%;
-  aspect-ratio: 1412 / 734;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  container-type: size;
   pointer-events: none;
 }
 
-.scene::before {
-  content: '';
+.sceneBox {
   position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: max(100cqw, 100cqh * 1591 / 863);
+  aspect-ratio: 1591 / 863;
+  translate: -50% 0;
+  container-type: inline-size;
+}
+
+/* Text typed into the backdrop's floating terminal (x 490, y 116 of 1591 x 863). */
+.termPatch {
+  position: absolute;
+  left: 30.42%;
+  top: 12.75%;
+  width: 3.14%;
+  height: 4.4%;
+  background: #011a44;
+  mask: radial-gradient(closest-side, #000 62%, transparent);
+}
+
+.terminal {
+  position: absolute;
+  left: 30.8%;
+  top: 13.44%;
+  width: 14.33%;
+  height: 8.57%;
+  overflow: hidden;
+  transform: skewY(7.5deg);
+  transform-origin: 0 0;
+  color: #d8f1ff;
+  font:
+    500 0.8cqw / 1.16cqw ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    Menlo,
+    monospace;
+  text-shadow: 0 0 0.35cqw currentColor;
+}
+
+.termLine {
+  display: block;
+  width: fit-content;
+  overflow: hidden;
+  white-space: nowrap;
+  border-right: 0.55ch solid transparent;
+}
+
+.termErr {
+  color: #ff8fb4;
+}
+
+.termOk {
+  color: #7ff6ff;
+}
+
+.backdrop {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.copyShade,
+.podiumLight {
+  position: absolute;
+}
+
+.copyShade {
   inset: 0;
-  background: url('/brand/404/lab-environment.svg') center / contain no-repeat;
-  opacity: light-dark(0.3, 1);
-  mask-image: linear-gradient(to bottom, transparent, #000 13% 93%, transparent);
+  background: radial-gradient(ellipse 26.4% 48.7% at 20.7% 54.5%, #020a249e, transparent);
+}
+
+/* Light from Meduza pooling on the backdrop podium. */
+.podiumLight {
+  left: 46.39%;
+  top: 81.58%;
+  width: 31.43%;
+  height: 7.88%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #bff6ffd9, #38c8ff66 45%, transparent);
+  mix-blend-mode: screen;
+}
+
+.meduza {
+  container-type: inline-size;
+}
+
+.sceneMeduza {
+  position: absolute;
+  left: 45.63%;
+  top: 11.12%;
+  width: 41.48%;
 }
 
 .stage {
-  position: absolute;
-  inset: auto 0 0 auto;
-  width: 58.29%;
+  display: none;
 }
 
-.stage img {
+.meduzaFloat {
+  position: relative;
+  filter: drop-shadow(0 0 1.1cqw #1aa7ff66);
+}
+
+.meduzaArt {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 823 / 734;
-  mask-image:
-    radial-gradient(ellipse 16% 23% at 0 13%, transparent 61%, #000 100%),
-    linear-gradient(to bottom, transparent, #000 13% 98%, transparent), var(--stage-edge),
-    linear-gradient(to bottom, transparent 69%, #000 88%);
-  mask-composite: intersect, intersect, add;
 }
 
-.foreground {
+/* The sign's light bar, registered to the 1216 × 1168 source frame. */
+.signNeon {
   position: absolute;
-  inset: auto auto 0 0;
-  width: 49.29%;
+  left: 56.743%;
+  top: 8.99%;
+  width: 43.257%;
   height: auto;
-  pointer-events: none;
-  mask-image:
-    light-dark(
-      radial-gradient(ellipse 11% 43% at 0 53%, #0009, transparent 100%),
-      linear-gradient(#000, #000)
-    ),
-    linear-gradient(to bottom, transparent 43%, #0002 55%, #0007 65%, #000c 77%, #000 88%);
+  mix-blend-mode: screen;
+  filter: brightness(1.35) drop-shadow(0 0 0.7cqw #7ff6ff) drop-shadow(0 0 2.4cqw #1fb8ff);
+  opacity: 0;
 }
 
-.laboratory {
+/* Two comets of light chase around the bar, clipped to the neon tube. */
+@property --nf-chase-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.signDim,
+.signChase {
   position: absolute;
-  display: flex;
-  gap: 1.5rem;
-  align-items: flex-start;
-  inset: clamp(1.25rem, 4vh, 3.25rem) auto auto 15%;
-  color: light-dark(#103c74, #a9edff);
-  pointer-events: none;
+  left: 56.743%;
+  top: 8.99%;
+  width: 43.257%;
+  aspect-ratio: 433 / 445;
+  opacity: 0;
 }
 
-.code,
-.terminal {
-  border: 1px solid var(--accent);
-  border-radius: 0.7rem;
-  background: var(--glass);
-  box-shadow:
-    inset 0 0 0.7rem #009ffd4a,
-    0 0 0.75rem #009ffd40;
+/* Dims the tube everywhere except right behind each comet, so the lit run reads. */
+.signDim {
+  background: conic-gradient(
+    from var(--nf-chase-angle) at 50% 47%,
+    #fff 0deg,
+    #4570b4 14deg 105deg,
+    #fff 172deg 180deg,
+    #4570b4 194deg 285deg,
+    #fff 352deg 360deg
+  );
+  mask: url('/brand/404/meduza-sign-neon.webp') center / 100% 100% no-repeat;
+  mix-blend-mode: multiply;
 }
 
-.code {
-  padding: 0.38rem 0.65rem;
-  font: 750 clamp(1rem, 2.1vw, 2.4rem) / 1.25 monospace;
-  transform: rotate(9deg);
+.signChase {
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 0.5cqw #fff) drop-shadow(0 0 1.2cqw #8ff4ff)
+    drop-shadow(0 0 2.6cqw #22c8ff) drop-shadow(0 0 5cqw #1a7dff);
 }
 
-.terminal {
-  display: grid;
-  padding: 0.45rem 0.65rem;
-  font: 550 clamp(0.62rem, 0.87vw, 0.9rem) / 1.35 monospace;
-  transform: rotate(7deg);
-}
-
-.terminal strong {
-  color: light-dark(#125090, #5eefff);
+/* Masked on the pseudo-element so the parent's glow is not clipped. */
+.signChase::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(
+    from var(--nf-chase-angle) at 50% 47%,
+    transparent 0deg 95deg,
+    #1fb8ff66 140deg,
+    #7ff0ff 168deg,
+    #fff 176deg 180deg,
+    transparent 181deg 275deg,
+    #1fb8ff66 320deg,
+    #7ff0ff 348deg,
+    #fff 356deg 360deg
+  );
+  mask: url('/brand/404/meduza-sign-neon.webp') center / 100% 100% no-repeat;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -272,27 +376,13 @@
   }
 
   .scene {
-    position: relative;
-    inset: auto;
-    width: min(100%, 39rem);
-    aspect-ratio: auto;
-  }
-
-  .scene::before {
     display: none;
   }
 
   .stage {
-    position: static;
     display: block;
-    width: 100%;
-  }
-
-  .stage img {
-    mask-image:
-      radial-gradient(ellipse 16% 23% at 0 13%, transparent 61%, #000 100%),
-      linear-gradient(to bottom, transparent, #0003 8%, #000 22% 87%, transparent);
-    mask-composite: intersect;
+    width: min(78%, 24rem);
+    margin-block: 0.5rem 1rem;
   }
 
   .copy {
@@ -304,9 +394,15 @@
     width: min(100%, 23rem);
   }
 
-  .foreground,
-  .laboratory {
-    display: none;
+  .frame {
+    background:
+      linear-gradient(#02071dcc, #02071d99 45%, #02071de6),
+      image-set(
+          url('/brand/404/lab-backdrop-900.avif') type('image/avif'),
+          url('/brand/404/lab-backdrop.webp') type('image/webp')
+        )
+        center bottom / cover no-repeat,
+      #02071d;
   }
 }
 
@@ -317,5 +413,449 @@
   .status {
     position: static;
     clip-path: none;
+  }
+}
+
+/* ---------- Motion: render-time entrance + calm ambient life ---------- */
+
+.motes {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.motes span {
+  position: absolute;
+  bottom: -1rem;
+  left: var(--mote-left);
+  width: var(--mote-size);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #e9fdff, #61ddff 45%, transparent 72%);
+  box-shadow: 0 0 0.6rem #4fd8ff;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  /* Light sweep across the glass frame once on render. */
+  .frame::before {
+    position: absolute;
+    z-index: 4;
+    inset: 0;
+    content: '';
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 35%,
+      #9cf1ff26 45%,
+      #e6fdff40 50%,
+      #9cf1ff26 55%,
+      transparent 65%
+    );
+    background-size: 260% 100%;
+    opacity: 0;
+    animation: nfSweep 1.6s 0.35s cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
+
+  .frame {
+    animation: nfFrameIn 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .frame::after {
+    animation: nfRimGlow 5s 1.2s ease-in-out infinite;
+  }
+
+  .header {
+    animation: nfRiseIn 0.7s 0.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .backdrop {
+    animation: nfFadeIn 1.2s 0.1s ease-out both;
+  }
+
+  /* The wrapper rises in, its contents float: no property clashes. */
+  .meduza {
+    animation: nfStageIn 1.3s 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .meduzaFloat {
+    animation: nfHover 6s 1.6s ease-in-out infinite;
+  }
+
+  .signNeon {
+    animation: nfNeonBreathe 3.2s 1.6s ease-in-out infinite;
+  }
+
+  .termLine:nth-child(1) {
+    animation:
+      nfTermType1 12s 2s infinite both,
+      nfTermCaret1 12s 2s infinite both;
+  }
+
+  .termLine:nth-child(2) {
+    animation: nfTermType2 12s 2s infinite both;
+  }
+
+  .termLine:nth-child(3) {
+    animation:
+      nfTermType3 12s 2s infinite both,
+      nfTermCaret3 12s 2s infinite both;
+  }
+
+  .termLine:nth-child(4) {
+    animation:
+      nfTermType4 12s 2s infinite both,
+      nfTermCaret4 12s 2s infinite both;
+  }
+
+  .signDim,
+  .signChase {
+    opacity: 1;
+  }
+
+  .signDim,
+  .signChase::before {
+    animation: nfChase 3.2s 1.6s linear infinite;
+  }
+
+  .podiumLight {
+    animation:
+      nfFadeIn 1.2s 0.6s ease-out both,
+      nfPodiumPulse 6s 1.6s ease-in-out infinite;
+  }
+
+  .crystal {
+    animation:
+      nfCrystalIn 1.1s 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both,
+      nfCrystalGlow 4s 1.8s ease-in-out infinite;
+  }
+
+  .copy h1 {
+    animation: nfRiseIn 0.8s 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .copy p {
+    animation: nfRiseIn 0.8s 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .actions a {
+    animation: nfRiseIn 0.75s 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .actions a + a {
+    animation-delay: 1.27s;
+  }
+
+  .actions .primary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 30%, #ffffff3d 50%, transparent 70%);
+    background-size: 250% 100%;
+    background-position: 130% 0;
+    opacity: 0;
+    animation: nfShine 5s 2.4s ease-in-out infinite;
+  }
+
+  .actions .primary {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .actions a svg {
+    transition: translate 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .actions .primary:hover svg {
+    translate: -0.2rem 0;
+  }
+
+  .motes span {
+    animation: nfMote var(--mote-duration) var(--mote-delay) linear infinite;
+  }
+}
+
+@keyframes nfFrameIn {
+  from {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+
+@keyframes nfSweep {
+  0% {
+    opacity: 1;
+    background-position: 100% 0;
+  }
+  100% {
+    opacity: 1;
+    background-position: 0 0;
+  }
+}
+
+@keyframes nfRimGlow {
+  50% {
+    box-shadow:
+      inset 0 0 1rem #109fffc0,
+      0 0 0.95rem #07bfff;
+  }
+}
+
+@keyframes nfFadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes nfRiseIn {
+  from {
+    opacity: 0;
+    translate: 0 1.1rem;
+    filter: blur(6px);
+  }
+}
+
+@keyframes nfStageIn {
+  from {
+    opacity: 0;
+    translate: 0 2rem;
+    filter: blur(10px) brightness(1.6);
+  }
+}
+
+/* Meduza no longer carries its own podium, so it may float freely. */
+@keyframes nfHover {
+  50% {
+    translate: 0 -14px;
+  }
+}
+
+/* Gas-tube flicker: mostly lit, with irregular stutters and one near-blackout. */
+@keyframes nfNeonBreathe {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes nfTermType1 {
+  0%,
+  3% {
+    max-width: 0;
+    animation-timing-function: steps(16, end);
+  }
+  15%,
+  94% {
+    max-width: 17ch;
+  }
+  95%,
+  100% {
+    max-width: 0;
+  }
+}
+
+@keyframes nfTermType2 {
+  0%,
+  19% {
+    max-width: 0;
+    animation-timing-function: steps(19, end);
+  }
+  21%,
+  94% {
+    max-width: 20ch;
+  }
+  95%,
+  100% {
+    max-width: 0;
+  }
+}
+
+@keyframes nfTermType3 {
+  0%,
+  28% {
+    max-width: 0;
+    animation-timing-function: steps(18, end);
+  }
+  42%,
+  94% {
+    max-width: 19ch;
+  }
+  95%,
+  100% {
+    max-width: 0;
+  }
+}
+
+@keyframes nfTermType4 {
+  0%,
+  47% {
+    max-width: 0;
+    animation-timing-function: steps(19, end);
+  }
+  49%,
+  94% {
+    max-width: 20ch;
+  }
+  95%,
+  100% {
+    max-width: 0;
+  }
+}
+
+@keyframes nfTermCaret1 {
+  0%,
+  100% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  1% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  17% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+}
+
+@keyframes nfTermCaret3 {
+  0%,
+  100% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  25% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  44% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+}
+
+@keyframes nfTermCaret4 {
+  0%,
+  100% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  49% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  53% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  57% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  61% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  65% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  69% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  73% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  77% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  81% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  85% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  89% {
+    border-right-color: #7ff6ff;
+    animation-timing-function: step-end;
+  }
+  93% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+  94% {
+    border-right-color: transparent;
+    animation-timing-function: step-end;
+  }
+}
+
+@keyframes nfChase {
+  to {
+    --nf-chase-angle: 360deg;
+  }
+}
+
+@keyframes nfPodiumPulse {
+  50% {
+    opacity: 0.6;
+    scale: 0.92 1;
+  }
+}
+
+@keyframes nfCrystalIn {
+  0% {
+    opacity: 0;
+    translate: 0 -2rem;
+    scale: 0.7;
+  }
+  60% {
+    opacity: 1;
+  }
+}
+
+@keyframes nfCrystalGlow {
+  50% {
+    filter: drop-shadow(0 0 0.9rem #4fdcffb3) brightness(1.12);
+  }
+}
+
+@keyframes nfShine {
+  0% {
+    opacity: 1;
+    background-position: 130% 0;
+  }
+  35%,
+  100% {
+    opacity: 1;
+    background-position: -30% 0;
+  }
+}
+
+@keyframes nfMote {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  70% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    translate: 1.5rem -70vh;
   }
 }
