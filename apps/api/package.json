@@ -11,6 +11,7 @@
     "db:migrate:development": "node --env-file-if-exists=../../.env.platform-migration.local scripts/migrate-development.mjs",
     "start": "node dist/main.js",
     "db:local": "node scripts/local-database.mjs",
+    "db:identity": "node scripts/identity-database.mjs",
     "test:oidc": "tsc -p tsconfig.json && node --test test/oidc.test.mjs",
     "test:integration": "tsc -p tsconfig.json && node --test --test-concurrency=1 test/identity.integration.test.mjs"
   },

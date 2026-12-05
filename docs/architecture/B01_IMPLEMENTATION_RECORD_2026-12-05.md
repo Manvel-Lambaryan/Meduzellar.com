@@ -89,3 +89,15 @@ Not covered: sign-in has no bot check (rate limits only); adding one after repea
 
 **Verification:** API unit tests 52/52 (Turnstile check with a fake `fetch`: no secret, token length, request body, failed and spent tokens, service errors, production hostname/action); `siteverify` called for real with Cloudflare's test secrets: the passing secret is accepted in development and refused in production mode (it reports `example.com`), the failing and spent-token secrets are refused; the real Cloudflare widget with the visible and invisible test site keys loaded under the page CSP with no violation and delivered the dummy token in `X-Turnstile-Token`; web e2e 100/102 including five Turnstile tests on desktop and mobile (the two failures are the pre-existing Welcome theme test); Identity integration 38/38; typecheck and ESLint clean.
 
+
+## 7. Local run on the Neon development branch (owner direction, 2026-12-05)
+
+The owner chose to run the whole flow locally before production, with Identity data on the Neon **development** branch (`br-spring-queen-bgwocfcj`). Hosting and email/SMS providers stay unselected until production (G-5, G-11); production is not touched.
+
+| Part | Behavior | Where |
+| --- | --- | --- |
+| Provisioning | `pnpm --filter @meduzellar/api db:identity` (development only, idempotent): verifies the Neon branch, reads the branch owner credential from the Neon CLI into memory, creates or re-keys `mdz_api_identity` (`LOGIN NOINHERIT`, connection limit 20, `statement_timeout 15s`), applies `prisma migrate deploy` as `mdz_migrator`, then checks the role can SELECT/INSERT/UPDATE all 11 `identity` tables, cannot DELETE or TRUNCATE (G-8) and cannot reach any other owner schema. The pooled URL goes to the ignored `.local/database/development.env` and `.env.local`; no secret is printed | `scripts/identity-database.mjs` |
+| Local settings | Identity variables live in the ignored root `.env.local`, which `run-local.mjs` reads after `.env`: Neon pooled URL, generated pepper and data key, file email/SMS adapters, Cloudflare's test Turnstile keys | `.env.local` (not committed) |
+| Redis | Redis 7 in WSL Ubuntu (systemd service, loopback only). On Windows, `run-local.mjs` holds one WSL session open while the API runs, because WSL stops its VM when no session is open | `scripts/run-local.mjs` |
+
+**Verification (real Neon development branch, real Redis, real Turnstile test secret):** register without a bot token is refused (403 `BOT_CHECK_FAILED`); register → PENDING → email code → phone code → ACTIVE; sign out; wrong password 401; sign in; list sessions; recovery code → new password → signed in; old password 401, new password signs in. Repeated after 90 s with no other WSL session open. Test accounts `flowcheck-*@example.com` remain on the development branch, because the runtime role has no DELETE (G-8).
