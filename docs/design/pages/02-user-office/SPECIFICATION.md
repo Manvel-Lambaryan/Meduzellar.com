@@ -9,9 +9,9 @@
 
 The preview reuses the approved Welcome MR wordmark and its color preference. The wordmark links to `/barev`. Get Started at `/barev` opens this page. Where supported, the browser slides the pages and moves the supplied mascot illustrations between their rendered positions as a 2.5D transition. Navigation is immediate when reduced motion is requested. The choices report the onboarding availability for the selected workspace type. The preview has no registration destination.
 
-Meduza (507×195) and the light city backgrounds are WebP derivatives of the supplied asset sheet. The dark city backgrounds use the [owner-supplied 1672×941 PNG](../01-welcome/47c8ad68-2720-47c8-84b2-ecf2f74c762e.png), exported at source dimensions for desktop and with a centered portrait crop for narrow screens. Full visual reproduction still requires high-resolution light artwork and the standalone podium.
+Meduza (507×195) and the light city backgrounds are WebP derivatives of the supplied asset sheet. The dark city backgrounds use the [owner-supplied 1672×941 image (stored as lossless WebP)](../01-welcome/47c8ad68-2720-47c8-84b2-ecf2f74c762e.webp), exported at source dimensions for desktop and with a centered portrait crop for narrow screens. Full visual reproduction still requires high-resolution light artwork and the standalone podium.
 
-The User card uses a 600×435 transparent WebP derivative of the owner-supplied [User icon PNG](c6ba1f5f-f14a-47f9-93ec-9c8ab22fe28a.png). The Office card uses a 600×420 transparent WebP derivative of the owner-supplied [Office icon PNG](c72b8d22-522c-4a72-b6ab-1769e040d548.png). Both source images are cropped to their visible bounds before export.
+The User card uses a 600×435 transparent WebP derivative of the owner-supplied [User icon image](c6ba1f5f-f14a-47f9-93ec-9c8ab22fe28a.webp). The Office card uses a 600×420 transparent WebP derivative of the owner-supplied [Office icon PNG](c72b8d22-522c-4a72-b6ab-1769e040d548.webp). Both source images are cropped to their visible bounds before export.
 
 ## Purpose and contractual boundary
 
@@ -39,18 +39,18 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 | View | Path | Status |
 | --- | --- | --- |
-| Desktop light | `desktop-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Desktop dark | `desktop-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile light | `alternatives/mobile-light-01_17_44.png` | OWNER_SELECTED; REFERENCE_AVAILABLE; LOW_RESOLUTION |
-| Mobile dark | `alternatives/mobile-dark-01_17_44.png` | OWNER_SELECTED; REFERENCE_AVAILABLE; LOW_RESOLUTION |
+| Desktop light | `desktop-light.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop dark | `desktop-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile light | `alternatives/mobile-light-01_17_44.webp` | OWNER_SELECTED; REFERENCE_AVAILABLE; LOW_RESOLUTION |
+| Mobile dark | `alternatives/mobile-dark-01_17_44.webp` | OWNER_SELECTED; REFERENCE_AVAILABLE; LOW_RESOLUTION |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. The tablet preview adapts the desktop layout.
+Optional `tablet-light.webp` and `tablet-dark.webp` are absent. The tablet preview adapts the desktop layout.
 
 ## Source and crop provenance
 
-- `desktop-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_44 PM.png`; crop `[704, 55, 1307, 445]`; 603x390 px. Classification confidence: HIGH.
-- `desktop-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_44 PM.png`; crop `[65, 55, 665, 445]`; 600x390 px. Classification confidence: HIGH.
-- `mobile-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[919, 69, 1135, 391]`; 216x322 px. Classification confidence: HIGH.
-- `mobile-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[692, 69, 907, 391]`; 215x322 px. Classification confidence: HIGH.
-- `alternatives/mobile-light-01_17_44.png`: owner-selected mobile composition, 174×313 px.
-- `alternatives/mobile-dark-01_17_44.png`: owner-selected mobile composition, 173×313 px.
+- `desktop-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_44 PM.webp`; crop `[704, 55, 1307, 445]`; 603x390 px. Classification confidence: HIGH.
+- `desktop-light.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_44 PM.webp`; crop `[65, 55, 665, 445]`; 600x390 px. Classification confidence: HIGH.
+- `mobile-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.webp`; crop `[919, 69, 1135, 391]`; 216x322 px. Classification confidence: HIGH.
+- `mobile-light.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.webp`; crop `[692, 69, 907, 391]`; 215x322 px. Classification confidence: HIGH.
+- `alternatives/mobile-light-01_17_44.webp`: owner-selected mobile composition, 174×313 px.
+- `alternatives/mobile-dark-01_17_44.webp`: owner-selected mobile composition, 173×313 px.

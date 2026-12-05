@@ -397,10 +397,7 @@
   .frame {
     background:
       linear-gradient(#02071dcc, #02071d99 45%, #02071de6),
-      image-set(
-          url('/brand/404/lab-backdrop-900.avif') type('image/avif'),
-          url('/brand/404/lab-backdrop.webp') type('image/webp')
-        )
+      image-set(url('/brand/404/lab-backdrop-900.webp') 1x, url('/brand/404/lab-backdrop.webp') 2x)
         center bottom / cover no-repeat,
       #02071d;
   }

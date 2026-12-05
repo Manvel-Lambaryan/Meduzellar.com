@@ -33,22 +33,17 @@ function MeduzaFigure({ className, sizes }: { className: string | undefined; siz
   return (
     <div className={[styles.meduza, className].filter(Boolean).join(' ')} aria-hidden="true">
       <div className={styles.meduzaFloat}>
-        <picture>
-          <source
-            type="image/avif"
-            srcSet="/brand/404/meduza-560.avif 560w, /brand/404/meduza-1000.avif 1000w"
-            sizes={sizes}
-          />
-          <Image
-            className={styles.meduzaArt}
-            src="/brand/404/meduza.webp"
-            alt=""
-            width={1000}
-            height={961}
-            loading="lazy"
-            unoptimized
-          />
-        </picture>
+        <img
+          className={styles.meduzaArt}
+          src="/brand/404/meduza.webp"
+          srcSet="/brand/404/meduza-560.webp 560w, /brand/404/meduza.webp 1000w"
+          sizes={sizes}
+          alt=""
+          width={1000}
+          height={961}
+          loading="lazy"
+          decoding="async"
+        />
         <Image
           className={styles.signNeon}
           src="/brand/404/meduza-sign-neon.webp"

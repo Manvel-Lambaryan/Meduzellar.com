@@ -4,9 +4,9 @@
 
 | Preview asset                    | Owner-supplied source                                        |
 | -------------------------------- | ------------------------------------------------------------ |
-| Light environment                | [PNG, 1672 × 941](1c3a1ebf-6381-4510-9707-23229763463f.png)  |
-| Transparent Meduza               | [PNG, 1343 × 1171](dc019649-36d3-4fd4-8d80-6c05eb872598.png) |
-| Transparent MR mark and wordmark | [PNG, 2172 × 724](f9b9a4f3-39d0-418f-91b7-5f86b1f14ab9.png)  |
+| Light environment                | [WebP, 1672 × 941](1c3a1ebf-6381-4510-9707-23229763463f.webp)  |
+| Transparent Meduza               | [WebP, 1343 × 1171](dc019649-36d3-4fd4-8d80-6c05eb872598.webp) |
+| Transparent MR mark and wordmark | [WebP, 2172 × 724](f9b9a4f3-39d0-418f-91b7-5f86b1f14ab9.webp)  |
 
 The runtime copies are optimized images in `apps/web/public/brand/welcome`. The page links to its own platform overview, which describes planned capabilities. The color and size choices from the [proposed tokens](PROPOSED_SEMANTIC_TOKENS.md) are for preview review.
 
@@ -51,18 +51,18 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 | View          | Path                | Status                                               |
 | ------------- | ------------------- | ---------------------------------------------------- |
-| Desktop light | `desktop-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Desktop dark  | `desktop-dark.png`  | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile light  | `mobile-light.png`  | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile dark   | `mobile-dark.png`   | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop light | `desktop-light.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop dark  | `desktop-dark.webp`  | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile light  | `mobile-light.webp`  | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile dark   | `mobile-dark.webp`   | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. The low-resolution references preserve the original composition for comparison with the preview.
+Optional `tablet-light.webp` and `tablet-dark.webp` are absent. The low-resolution references preserve the original composition for comparison with the preview.
 
 ## Source and crop provenance
 
-- `desktop-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_19 PM.png`; crop `[796, 25, 1353, 378]`; 557x353 px. Classification confidence: HIGH.
-- `desktop-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_19 PM.png`; crop `[242, 25, 787, 378]`; 545x353 px. Classification confidence: HIGH.
-- `mobile-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[463, 69, 677, 391]`; 214x322 px. Classification confidence: HIGH.
-- `mobile-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[230, 69, 440, 391]`; 210x322 px. Classification confidence: HIGH.
-- Alternative `alternatives/mobile-light-01_17_19.png` preserves an earlier composition; not owner-approved.
-- Alternative `alternatives/mobile-dark-01_17_19.png` preserves an earlier composition; not owner-approved.
+- `desktop-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_19 PM.webp`; crop `[796, 25, 1353, 378]`; 557x353 px. Classification confidence: HIGH.
+- `desktop-light.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_19 PM.webp`; crop `[242, 25, 787, 378]`; 545x353 px. Classification confidence: HIGH.
+- `mobile-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.webp`; crop `[463, 69, 677, 391]`; 214x322 px. Classification confidence: HIGH.
+- `mobile-light.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.webp`; crop `[230, 69, 440, 391]`; 210x322 px. Classification confidence: HIGH.
+- Alternative `alternatives/mobile-light-01_17_19.webp` preserves an earlier composition; not owner-approved.
+- Alternative `alternatives/mobile-dark-01_17_19.webp` preserves an earlier composition; not owner-approved.
