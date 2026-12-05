@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CodeField } from './account-parts';
-import { api, codeMessage, generalMessage } from './api';
+import { api, codeMessage, fieldMessages, generalMessage } from './api';
 import { AuthSwitchLink } from './auth-shell';
 import styles from './auth.module.css';
 import {
@@ -126,6 +126,8 @@ export function SignInForm() {
       if (result.status === 401) {
         setStatus('Email or password is incorrect.');
         form.ownerDocument.getElementById(emailId)?.focus();
+      } else if (result.error.fields?.some((problem) => problem.code === 'ACCOUNT_UNAVAILABLE')) {
+        setStatus(fieldMessages.ACCOUNT_UNAVAILABLE!);
       } else {
         setStatus(generalMessage(result.error));
       }

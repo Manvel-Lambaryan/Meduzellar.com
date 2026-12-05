@@ -42,7 +42,8 @@ const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
  * `/api/v1/`, from the exact public origin, and as JSON (or without a body). Cross-site forms
  * cannot send `application/json` without a CORS preflight, which this API never grants.
  */
-export function guardUnsafeMethods(publicOrigin: string) {
+export function guardUnsafeMethods(trustedOrigins: string | readonly string[]) {
+  const trusted = new Set(typeof trustedOrigins === 'string' ? [trustedOrigins] : trustedOrigins);
   return (req: Request, res: Response, next: NextFunction): void => {
     if (safeMethods.has(req.method)) return next();
     const type = String(req.headers['content-type'] ?? '')
@@ -54,7 +55,8 @@ export function guardUnsafeMethods(publicOrigin: string) {
       req.headers['transfer-encoding'] !== undefined;
     if (
       req.path.startsWith('/api/v1/') &&
-      req.headers.origin === publicOrigin &&
+      typeof req.headers.origin === 'string' &&
+      trusted.has(req.headers.origin) &&
       (hasBody
         ? type === 'application/json'
         : req.method === 'DELETE' || type === 'application/json')
@@ -63,6 +65,30 @@ export function guardUnsafeMethods(publicOrigin: string) {
     }
     res.status(403).json(errorBody(403, res.getHeader('X-Request-Id')));
   };
+}
+
+/**
+ * Error handler for the JSON body parser: malformed JSON, a body over the size limit or a bad
+ * encoding answers with the contract envelope (400), never Express's HTML error page.
+ */
+export function jsonBodyErrors(
+  error: unknown,
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  const type = (error as { type?: unknown } | null)?.type;
+  if (
+    typeof type !== 'string' ||
+    (!type.startsWith('entity.') &&
+      type !== 'charset.unsupported' &&
+      type !== 'encoding.unsupported')
+  ) {
+    next(error);
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(400).json(errorBody(400, res.getHeader('X-Request-Id')));
 }
 
 export function setSecurityHeaders(_req: Request, res: Response, next: NextFunction): void {

@@ -31,6 +31,6 @@ The web process holds only this insert-only credential. This is a deliberate exc
 
 ## Owner actions still required
 
-1. In the Vercel project, add `EARLY_ACCESS_DATABASE_URL` for Production from `.local/database/production.env` (only that key), then redeploy. Until then the live form shows the error message and the endpoint returns 503.
+1. **Done 2026-12-05.** The owner added `EARLY_ACCESS_DATABASE_URL` for Production in the Vercel project from `.local/database/production.env` (only that key) and redeployed. The owner then submitted the live form and confirmed it succeeds. Before that, the live form showed the error message and the endpoint returned 503.
 2. Before collecting real addresses, confirm a privacy notice and retention period with legal review. The current consent notice is a single sentence.
 3. Consider rate limiting at the edge (Vercel Firewall) if abuse appears; it was not selected for this change.

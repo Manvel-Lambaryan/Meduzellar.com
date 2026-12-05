@@ -76,7 +76,11 @@ export class IdentityModule {
               store,
               sessions,
               limits,
-              new TurnstileCheck(config.turnstileSecret),
+              new TurnstileCheck({
+                secret: config.turnstileSecret,
+                hostname: new URL(config.publicOrigin).hostname,
+                strict: config.production,
+              }),
               new PwnedPasswordsRange(),
               email,
               sender(config.smsAdapter, `${config.mailboxDirectory}/sms`),
@@ -84,18 +88,17 @@ export class IdentityModule {
         },
         {
           provide: OAUTH_SERVICE,
-          inject: [IdentityStore, SESSIONS, RateLimits, IDENTITY_SERVICE, 'EMAIL_SENDER'],
+          inject: [IdentityStore, SESSIONS, RateLimits, 'EMAIL_SENDER'],
           useFactory: (
             store: IdentityStore,
             sessions: Sessions,
             limits: RateLimits,
-            identity: IdentityService,
             email: MessageSender,
           ) => {
             const providers = new Map<string, OidcProvider>();
             if (config.google)
               providers.set('google', new GoogleOidc(config.google, config.production));
-            return new OAuthService(config, store, sessions, limits, identity, email, providers);
+            return new OAuthService(config, store, sessions, limits, email, providers);
           },
         },
       ],

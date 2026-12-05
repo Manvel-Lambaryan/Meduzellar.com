@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, mockApi, pendingAccount, setColorScheme, test } from './fixtures';
 
 test.describe('Coming Soon', () => {
@@ -174,6 +175,52 @@ test.describe('Authentication UI', () => {
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   });
 
+  test('a suspended account is told why after the right password', async ({ page }) => {
+    await mockApi(page, {
+      'POST sessions': {
+        status: 403,
+        json: {
+          error: {
+            code: 'FORBIDDEN',
+            fields: [{ field: 'account', code: 'ACCOUNT_UNAVAILABLE' }],
+          },
+        },
+      },
+    });
+    await page.goto('/login');
+    await page.getByRole('textbox', { name: 'Email' }).fill('person@example.com');
+    await page.getByLabel('Password', { exact: true }).fill('the-right-password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'This account can’t be used right now. Contact support for help.',
+    );
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('registration accepts the Terms version the API currently requires', async ({ page }) => {
+    let body: unknown;
+    await mockApi(page, {
+      'GET config': { json: { consentVersion: 2, providers: [] } },
+      'POST register': (request) => {
+        body = request.postDataJSON();
+        return {
+          status: 201,
+          json: { accountId: pendingAccount.accountId, verificationPending: true },
+        };
+      },
+      'GET account': { json: pendingAccount },
+    });
+    await page.goto('/register');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByLabel('Phone number').fill('091 23 45 67');
+    await page.getByLabel('Password', { exact: true }).fill('a-long-enough-password');
+    await page.getByLabel('Confirm password').fill('a-long-enough-password');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    await expect(page).toHaveURL(/\/account\/complete$/);
+    expect(body).toMatchObject({ consentVersion: 2 });
+  });
+
   test('registration enforces the account contract, then registers through the API', async ({
     page,
   }) => {
@@ -253,7 +300,7 @@ test.describe('Authentication UI', () => {
   test('Google starts an OIDC redirect when the API enables it', async ({ page }) => {
     let body: unknown;
     await mockApi(page, {
-      'GET providers': { json: { providers: ['google'] } },
+      'GET config': { json: { consentVersion: 1, providers: ['google'] } },
       'POST oauth/google/start': (request) => {
         body = request.postDataJSON();
         return {
@@ -547,6 +594,152 @@ test.describe('Password recovery (DSG-19)', () => {
     ]);
     await page.getByRole('link', { name: 'Back to Sign in' }).click();
     await expect(page).toHaveURL(/\/login$/);
+  });
+});
+
+test.describe('Bot check (Cloudflare Turnstile)', () => {
+  const siteKey = '1x00000000000000000000AA';
+  /** Stands in for Cloudflare's api.js: renders nothing and issues a token per action. */
+  async function fakeTurnstile(page: Page, behavior: 'pass' | 'error' = 'pass') {
+    const rendered: Array<Record<string, unknown>> = [];
+    await page.exposeFunction('reportTurnstileRender', (options: Record<string, unknown>) =>
+      rendered.push(options),
+    );
+    await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: `window.turnstile = {
+          render(el, o) {
+            window.reportTurnstileRender({ sitekey: o.sitekey, action: o.action, appearance: o.appearance });
+            setTimeout(() => ${behavior === 'pass' ? "o.callback('token-' + o.action)" : "o['error-callback']('300030')"}, 10);
+            return 'widget-1';
+          },
+          reset() {},
+          remove() {},
+        };`,
+      }),
+    );
+    return rendered;
+  }
+
+  test('registration sends a Turnstile token for the register action', async ({ page }) => {
+    const rendered = await fakeTurnstile(page);
+    let token: string | undefined;
+    await mockApi(page, {
+      'GET config': { json: { consentVersion: 1, providers: [], turnstileSiteKey: siteKey } },
+      'POST register': (request) => {
+        token = request.headers()['x-turnstile-token'];
+        return {
+          status: 201,
+          json: { accountId: pendingAccount.accountId, verificationPending: true },
+        };
+      },
+      'GET account': { json: pendingAccount },
+    });
+    await page.goto('/register');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByLabel('Phone number').fill('091 23 45 67');
+    await page.getByLabel('Password', { exact: true }).fill('a-long-enough-password');
+    await page.getByLabel('Confirm password').fill('a-long-enough-password');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    await expect(page).toHaveURL(/\/account\/complete$/);
+    expect(token).toBe('token-register');
+    expect(rendered).toEqual([
+      { sitekey: siteKey, action: 'register', appearance: 'interaction-only' },
+    ]);
+  });
+
+  test('recovery sends a token for the recovery action', async ({ page }) => {
+    await fakeTurnstile(page);
+    let token: string | undefined;
+    await mockApi(page, {
+      'GET config': { json: { consentVersion: 1, providers: [], turnstileSiteKey: siteKey } },
+      'POST recovery': (request) => {
+        token = request.headers()['x-turnstile-token'];
+        return { status: 202 };
+      },
+    });
+    await page.goto('/account/recovery');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Choose a new password');
+    expect(token).toBe('token-recovery');
+  });
+
+  test('a failed check stops the request and says what to do', async ({ page }) => {
+    await fakeTurnstile(page, 'error');
+    let called = false;
+    await mockApi(page, {
+      'GET config': { json: { consentVersion: 1, providers: [], turnstileSiteKey: siteKey } },
+      'POST recovery': () => {
+        called = true;
+        return { status: 202 };
+      },
+    });
+    await page.goto('/account/recovery');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'We couldn’t confirm you’re human. Reload the page and try again.',
+    );
+    expect(called).toBe(false);
+  });
+
+  test('without a site key no script loads and no token is sent', async ({ page }) => {
+    let scriptRequested = false;
+    await page.route('https://challenges.cloudflare.com/**', (route) => {
+      scriptRequested = true;
+      return route.abort();
+    });
+    let token: string | undefined = 'unset';
+    await mockApi(page, {
+      'POST recovery': (request) => {
+        token = request.headers()['x-turnstile-token'];
+        return { status: 202 };
+      },
+    });
+    await page.goto('/account/recovery');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Choose a new password');
+    expect(token).toBeUndefined();
+    expect(scriptRequested).toBe(false);
+  });
+
+  test('the page CSP allows only Cloudflare Turnstile as an extra script and frame host', async ({
+    page,
+  }) => {
+    const response = await page.goto('/register');
+    const csp = response?.headers()['content-security-policy'] ?? '';
+    const directive = (name: string) =>
+      csp
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(`${name} `));
+    expect(directive('frame-src')).toBe('frame-src https://challenges.cloudflare.com');
+    expect(directive('script-src')).toMatch(
+      /^script-src 'self' 'nonce-[^']+' 'strict-dynamic' https:\/\/challenges\.cloudflare\.com$/,
+    );
+  });
+});
+
+test.describe('Password recovery sign-in', () => {
+  test('a completed reset signs this browser in', async ({ page }) => {
+    await mockApi(page, {
+      'POST recovery': { status: 202 },
+      'POST recovery/complete': { json: { signedIn: true } },
+      'GET account': { json: { ...pendingAccount, state: 'ACTIVE', requirements: [] } },
+    });
+    await page.goto('/account/recovery');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await page.getByLabel('Code from your email').fill('123456');
+    await page.getByLabel('New password', { exact: true }).fill('another-long-password');
+    await page.getByLabel('Confirm new password').fill('another-long-password');
+    await page.getByRole('button', { name: 'Reset password' }).click();
+    await expect(page).toHaveURL(/\/account\/complete$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('You’re all set');
   });
 });
 

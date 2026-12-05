@@ -8,7 +8,12 @@ import { readApiConfig } from './config.js';
 import { readIdentityConfig } from './identity/identity.config.js';
 import { SafeLogger } from './logger.js';
 import { SafeExceptionFilter } from './safe-exception.filter.js';
-import { guardUnsafeMethods, rejectUnsafeMethods, setSecurityHeaders } from './security.js';
+import {
+  guardUnsafeMethods,
+  jsonBodyErrors,
+  rejectUnsafeMethods,
+  setSecurityHeaders,
+} from './security.js';
 
 async function bootstrap(): Promise<void> {
   const config = readApiConfig(process.env);
@@ -25,8 +30,9 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', 'loopback');
   app.use(setSecurityHeaders);
   if (identity) {
-    app.use(guardUnsafeMethods(identity.publicOrigin));
+    app.use(guardUnsafeMethods(identity.trustedOrigins));
     app.use('/api/v1', express.json({ limit: '16kb', type: 'application/json', strict: true }));
+    app.use('/api/v1', jsonBodyErrors);
   } else {
     app.use(rejectUnsafeMethods);
   }

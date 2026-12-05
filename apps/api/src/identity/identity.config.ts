@@ -15,6 +15,11 @@ export interface GoogleConfig {
 export interface IdentityConfig {
   readonly production: boolean;
   readonly publicOrigin: string;
+  /**
+   * Origins accepted on unsafe requests (CSRF guard): the public origin, plus outside
+   * production its loopback twin (`localhost` and `127.0.0.1` name the same local server).
+   */
+  readonly trustedOrigins: readonly string[];
   readonly cookieSecure: boolean;
   readonly codePepper: Buffer;
   readonly dataKey: Buffer;
@@ -26,6 +31,8 @@ export interface IdentityConfig {
   readonly smsCountryAllowlist: ReadonlySet<string>;
   readonly smsDailyLimit: number;
   readonly turnstileSecret: string | undefined;
+  /** Public Turnstile site key, given to the web app by `GET /auth/config`. */
+  readonly turnstileSiteKey: string | undefined;
   readonly breachedPasswordCheck: boolean;
   readonly google: GoogleConfig | undefined;
 }
@@ -73,8 +80,17 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
   }
 
   const turnstileSecret = env.TURNSTILE_SECRET_KEY || undefined;
+  const turnstileSiteKey = env.TURNSTILE_SITE_KEY || undefined;
   if (production && !turnstileSecret)
     throw new Error('TURNSTILE_SECRET_KEY is required in production');
+  // Both or neither: a secret without a site key would refuse every form, a site key without a
+  // secret would show a widget whose answer nobody checks.
+  if (Boolean(turnstileSecret) !== Boolean(turnstileSiteKey))
+    throw new Error('TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must be set together');
+  if (turnstileSiteKey && !/^[A-Za-z0-9_-]{10,100}$/.test(turnstileSiteKey))
+    throw new Error('Invalid TURNSTILE_SITE_KEY');
+  if (turnstileSecret && !/^[A-Za-z0-9_-]{10,200}$/.test(turnstileSecret))
+    throw new Error('Invalid TURNSTILE_SECRET_KEY');
 
   const countries = (env.SMS_COUNTRY_ALLOWLIST ?? 'AM')
     .split(',')
@@ -107,9 +123,18 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     google = { clientId, clientSecret, redirectUri, issuer };
   }
 
+  const trustedOrigins = [publicOrigin.origin];
+  const loopbackTwin = { localhost: '127.0.0.1', '127.0.0.1': 'localhost' }[publicOrigin.hostname];
+  if (!production && loopbackTwin) {
+    const twin = new URL(publicOrigin.origin);
+    twin.hostname = loopbackTwin;
+    trustedOrigins.push(twin.origin);
+  }
+
   return {
     production,
     publicOrigin: publicOrigin.origin,
+    trustedOrigins,
     cookieSecure: production || env.IDENTITY_COOKIE_SECURE === '1',
     codePepper: secret(env, 'IDENTITY_CODE_PEPPER'),
     dataKey: secret(env, 'IDENTITY_DATA_KEY').subarray(0, 32),
@@ -121,6 +146,7 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     smsCountryAllowlist: new Set(countries),
     smsDailyLimit,
     turnstileSecret,
+    turnstileSiteKey,
     breachedPasswordCheck: env.BREACHED_PASSWORD_CHECK !== '0',
     google,
   };

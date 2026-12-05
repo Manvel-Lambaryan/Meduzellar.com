@@ -1,25 +1,27 @@
 import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
-import type { Account, ChallengePurpose, Prisma } from '../generated/prisma/client.js';
+import type { Account } from '../generated/prisma/client.js';
 import type { MessageSender } from '../notifications/messaging.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
-import { type Bytes, keyedHash, newCode, newToken, sameHash, sha256, uuidv7 } from './crypto.js';
+import { IdentityAudit } from './audit.js';
+import { codeLifetime, VerificationCodes } from './challenges.js';
+import { newToken, sha256, uuidv7 } from './crypto.js';
+import { deliver } from './delivery.js';
 import { IdentityError } from './errors.js';
 import type { IdentityConfig } from './identity.config.js';
 import type { BotCheck, BreachedPasswords, RateLimits } from './protection.js';
-import { canonicalEmail, normalizePhone, passwordProblem } from './rules.js';
-import type { ActiveSession, IssuedSession, ResolvedSession, Sessions } from './sessions.js';
+import { canonicalEmail, normalizePhone, passwordProblem, type PhoneResult } from './rules.js';
+import {
+  blockedStates,
+  type ActiveSession,
+  type IssuedSession,
+  type ResolvedSession,
+  type Sessions,
+} from './sessions.js';
 import { lockAccount, type IdentityStore, type Tx } from './store.js';
 
 /** Argon2id parameters (OWASP minimum m=19 MiB, t=2, p=1); retune on production hardware. */
 const argon = { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
 
-const minute = 60 * 1000;
-const codeLifetime: Record<ChallengePurpose, number> = {
-  EMAIL_VERIFY: 15 * minute,
-  PHONE_VERIFY: 10 * minute,
-  RECOVERY: 15 * minute,
-  LINK_PROOF: 15 * minute,
-};
 const resendCooldownSeconds = 60;
 
 export type Requirement = 'email_verification' | 'phone' | 'phone_verification' | 'consent';
@@ -44,6 +46,8 @@ export type BindingName = 'recovery' | 'oauth' | 'link';
 export class IdentityService {
   /** A real Argon2id hash used when no account matches, so sign-in timing does not reveal accounts. */
   private readonly dummyHash: Promise<string>;
+  private readonly codes: VerificationCodes;
+  private readonly audit: IdentityAudit;
 
   constructor(
     private readonly config: IdentityConfig,
@@ -56,16 +60,15 @@ export class IdentityService {
     private readonly sms: MessageSender,
   ) {
     this.dummyHash = argonHash(newToken(), argon);
+    this.codes = new VerificationCodes(config.codePepper);
+    this.audit = new IdentityAudit(config.codePepper);
   }
 
   // ─── helpers ───────────────────────────────────────────────────────────────
 
-  private hashDestination(value: string): Bytes {
-    return keyedHash(this.config.codePepper, 'destination', value);
-  }
-
-  private hashCode(purpose: ChallengePurpose, accountId: string, code: string): Bytes {
-    return keyedHash(this.config.codePepper, 'code', purpose, accountId, code);
+  /** A number we can send a verification SMS to: mobile and in the country allowlist. */
+  private smsCapable(phone: PhoneResult): boolean {
+    return phone.mobile && this.config.smsCountryAllowlist.has(phone.country);
   }
 
   requirements(account: Account): Requirement[] {
@@ -77,130 +80,11 @@ export class IdentityService {
     return missing;
   }
 
-  /** @internal shared with OAuthService */
-  async event(tx: Tx, accountId: string | null, type: string, ip?: string): Promise<void> {
-    await tx.securityEvent.create({
-      data: {
-        id: uuidv7(),
-        accountId,
-        type,
-        ipHash: ip ? keyedHash(this.config.codePepper, 'ip', ip) : null,
-      },
-    });
-  }
-
-  /** @internal shared with OAuthService */
-  async outbox(
-    tx: Tx,
-    type: string,
-    accountId: string,
-    payload: Prisma.InputJsonValue,
-    correlationId?: string,
-  ) {
-    await tx.outboxEvent.create({
-      data: {
-        id: uuidv7(),
-        type,
-        aggregateId: accountId,
-        payload,
-        correlationId: correlationId ?? null,
-      },
-    });
-  }
-
-  /** Replaces any live challenge of this purpose and returns the new code (sent after commit). */
-  /** @internal shared with OAuthService */
-  async newChallenge(
-    tx: Tx,
-    accountId: string,
-    purpose: ChallengePurpose,
-    destination: string,
-    bindingHash?: Bytes,
-  ): Promise<{ code: string; expiresAt: Date }> {
-    await tx.verificationChallenge.updateMany({
-      where: { accountId, purpose, consumedAt: null, invalidatedAt: null },
-      data: { invalidatedAt: new Date() },
-    });
-    const code = newCode();
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + codeLifetime[purpose]);
-    await tx.verificationChallenge.create({
-      data: {
-        id: uuidv7(),
-        accountId,
-        purpose,
-        destinationHash: this.hashDestination(destination),
-        codeHash: this.hashCode(purpose, accountId, code),
-        bindingHash: bindingHash ?? null,
-        sentAt: now,
-        expiresAt,
-      },
-    });
-    return { code, expiresAt };
-  }
-
-  /**
-   * Checks a code atomically under the account lock. Wrong attempts are committed even though
-   * the request fails, so the attempt limit holds under concurrency and replays.
-   */
-  /** @internal shared with OAuthService */
-  async checkCode(
-    tx: Tx,
-    accountId: string,
-    purpose: ChallengePurpose,
-    code: string,
-    bindingHash?: Bytes,
-  ): Promise<{ ok: true } | { ok: false; attemptsLeft: number }> {
-    const challenge = await tx.verificationChallenge.findFirst({
-      where: {
-        accountId,
-        purpose,
-        consumedAt: null,
-        invalidatedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { sentAt: 'desc' },
-    });
-    if (
-      !challenge ||
-      (bindingHash && (!challenge.bindingHash || !sameHash(challenge.bindingHash, bindingHash)))
-    ) {
-      return { ok: false, attemptsLeft: 0 };
-    }
-    if (sameHash(challenge.codeHash, this.hashCode(purpose, accountId, code))) {
-      await tx.verificationChallenge.update({
-        where: { id: challenge.id },
-        data: { consumedAt: new Date() },
-      });
-      return { ok: true };
-    }
-    const attempts = challenge.attempts + 1;
-    await tx.verificationChallenge.update({
-      where: { id: challenge.id },
-      data: { attempts, invalidatedAt: attempts >= challenge.maxAttempts ? new Date() : null },
-    });
-    return { ok: false, attemptsLeft: Math.max(0, challenge.maxAttempts - attempts) };
-  }
-
-  /** @internal shared with OAuthService */
-  codeFailure(attemptsLeft: number): IdentityError {
-    return attemptsLeft > 0
-      ? new IdentityError('VALIDATION_FAILED', {
-          fields: [{ field: 'code', code: 'CODE_INCORRECT' }],
-          attemptsLeft,
-        })
-      : new IdentityError('STATE_CONFLICT', {
-          fields: [{ field: 'code', code: 'CODE_EXPIRED' }],
-          attemptsLeft: 0,
-        });
-  }
-
   /**
    * Activates the account when every requirement is met (MA-DEC-016) and rotates the
    * restricted session to a full one. Must run under the account lock.
    */
-  /** @internal shared with OAuthService */
-  async activateIfReady(
+  private async activateIfReady(
     tx: Tx,
     accountId: string,
     current: ResolvedSession | null,
@@ -212,27 +96,25 @@ export class IdentityService {
       where: { id: accountId },
       data: { state: 'ACTIVE', activatedAt: new Date(), version: { increment: 1 } },
     });
-    await this.outbox(
+    await this.audit.outbox(
       tx,
       'identity.account_activated',
       accountId,
       { accountId, activationVersion: account.version + 1 },
       ctx.correlationId,
     );
-    await this.event(tx, accountId, 'account_activated', ctx.ip);
+    await this.audit.event(tx, accountId, 'account_activated', ctx.ip);
     if (current && !current.decoy)
       await this.sessions.revoke(tx, { id: current.id, accountId }, 'rotated');
     return this.sessions.issue(tx, accountId, 'FULL', ctx.userAgent);
   }
 
-  /** @internal shared with OAuthService */
-  requireSession(session: ResolvedSession | null): ResolvedSession {
+  private requireSession(session: ResolvedSession | null): ResolvedSession {
     if (!session) throw new IdentityError('UNAUTHENTICATED');
     return session;
   }
 
-  /** @internal shared with OAuthService */
-  requireReal(session: ResolvedSession | null): ActiveSession {
+  private requireReal(session: ResolvedSession | null): ActiveSession {
     const resolved = this.requireSession(session);
     if (resolved.decoy) throw new IdentityError('STATE_CONFLICT');
     return resolved;
@@ -268,6 +150,8 @@ export class IdentityService {
     if (!email) fields.push({ field: 'email', code: 'EMAIL_INVALID' });
     const phone = normalizePhone(input.phone);
     if (!phone) fields.push({ field: 'phone', code: 'PHONE_INVALID' });
+    // Refuse a number we could never verify now, not after the email step.
+    else if (!this.smsCapable(phone)) fields.push({ field: 'phone', code: 'PHONE_NOT_SUPPORTED' });
     if (input.consentVersion !== this.config.consentVersion)
       fields.push({ field: 'consentVersion', code: 'CONSENT_OUTDATED' });
     const problem = passwordProblem(input.password);
@@ -275,7 +159,7 @@ export class IdentityService {
     if (fields.length || !email || !phone) throw new IdentityError('VALIDATION_FAILED', { fields });
 
     await this.limits.consume('anonymousIp', `register:${ctx.ip}`);
-    await this.bots.verify(ctx.botToken, ctx.ip);
+    await this.bots.verify(ctx.botToken, ctx.ip, 'register');
     await this.checkPassword(input.password);
     // Hash before the transaction, for new and duplicate addresses alike (equal timing).
     const passwordHash = await argonHash(input.password, argon);
@@ -301,15 +185,15 @@ export class IdentityService {
         await tx.consentRecord.create({
           data: { id: uuidv7(), accountId, version: input.consentVersion, source: 'register' },
         });
-        const challenge = await this.newChallenge(tx, accountId, 'EMAIL_VERIFY', email);
-        await this.outbox(
+        const challenge = await this.codes.newChallenge(tx, accountId, 'EMAIL_VERIFY', email);
+        await this.audit.outbox(
           tx,
           'identity.user_registered',
           accountId,
           { accountId },
           ctx.correlationId,
         );
-        await this.event(tx, accountId, 'registered', ctx.ip);
+        await this.audit.event(tx, accountId, 'registered', ctx.ip);
         const session = await this.sessions.issue(tx, accountId, 'RESTRICTED', ctx.userAgent);
         return { session, code: challenge.code };
       });
@@ -318,7 +202,8 @@ export class IdentityService {
     }
 
     if (created) {
-      await this.email.send({
+      // The account exists either way; if this send fails, the person resends from the next step.
+      await deliver(this.email, {
         channel: 'email',
         to: email,
         purpose: 'EMAIL_VERIFY',
@@ -331,18 +216,18 @@ export class IdentityService {
     // The address already has an account. Answer exactly as for a new one and tell the owner.
     try {
       await this.limits.consume('sendDestination', `email:${email}`);
-      await this.email.send({
+      await deliver(this.email, {
         channel: 'email',
         to: email,
         purpose: 'DUPLICATE_REGISTRATION',
         subject: 'Someone tried to create a Meduzellar account with your email',
-        text: 'Someone tried to create a Meduzellar account with this email address. If it was you, sign in or reset your password. Otherwise you can ignore this email.',
+        text: 'Someone tried to create a Meduzellar account with this email address. If it was you, sign in, or choose "Forgot password?" on the sign-in page: the reset code also confirms this email. Otherwise you can ignore this email.',
       });
     } catch (error) {
       if (!(error instanceof IdentityError && error.code === 'RATE_LIMITED')) throw error;
     }
     const decoy = await this.sessions.issueDecoy();
-    return { body: { accountId: uuidv7(), verificationPending: true }, session: decoy };
+    return { body: { accountId: decoy.accountId, verificationPending: true }, session: decoy };
   }
 
   async status(session: ResolvedSession | null) {
@@ -377,35 +262,34 @@ export class IdentityService {
   async verifyEmail(
     session: ResolvedSession | null,
     code: string,
-    token: string | undefined,
     ctx: RequestContext,
   ): Promise<Outcome<null>> {
     const resolved = this.requireSession(session);
     await this.limits.consume('codeChecks', `account:${resolved.accountId}`);
-    if (resolved.decoy) throw this.codeFailure(await this.sessions.decoyAttempt(token ?? ''));
+    if (resolved.decoy) throw this.codes.codeFailure(await this.sessions.decoyAttempt(resolved));
 
     const result = await this.store.tx(async (tx) => {
       await lockAccount(tx, resolved.accountId);
       const account = await tx.account.findUniqueOrThrow({ where: { id: resolved.accountId } });
       if (account.emailVerifiedAt) return { conflict: true as const };
-      const check = await this.checkCode(tx, account.id, 'EMAIL_VERIFY', code);
+      const check = await this.codes.checkCode(tx, account.id, 'EMAIL_VERIFY', code);
       if (!check.ok) return { check };
       await tx.account.update({
         where: { id: account.id },
         data: { emailVerifiedAt: new Date(), version: { increment: 1 } },
       });
-      await this.outbox(
+      await this.audit.outbox(
         tx,
         'identity.email_verified',
         account.id,
         { accountId: account.id, verificationVersion: account.version + 1 },
         ctx.correlationId,
       );
-      await this.event(tx, account.id, 'email_verified', ctx.ip);
+      await this.audit.event(tx, account.id, 'email_verified', ctx.ip);
       return { session: await this.activateIfReady(tx, account.id, resolved, ctx) };
     });
     if ('conflict' in result) throw new IdentityError('STATE_CONFLICT');
-    if ('check' in result) throw this.codeFailure(result.check.attemptsLeft);
+    if ('check' in result) throw this.codes.codeFailure(result.check.attemptsLeft);
     return { body: null, ...(result.session ? { session: result.session } : {}) };
   }
 
@@ -429,6 +313,7 @@ export class IdentityService {
     const nextAllowed = () => new Date(Date.now() + resendCooldownSeconds * 1000);
     if (resolved.decoy) {
       await this.sendAllowance(resolved.accountId, 'email', resolved.accountId, ctx.ip);
+      await this.sessions.resetDecoyAttempts(resolved);
       return {
         expiresAt: new Date(Date.now() + codeLifetime.EMAIL_VERIFY),
         resendAvailableAt: nextAllowed(),
@@ -441,15 +326,17 @@ export class IdentityService {
     await this.sendAllowance(account.id, 'email', account.emailCanonical, ctx.ip);
     const challenge = await this.store.tx(async (tx) => {
       await lockAccount(tx, account.id);
-      return this.newChallenge(tx, account.id, 'EMAIL_VERIFY', account.emailCanonical);
+      return this.codes.newChallenge(tx, account.id, 'EMAIL_VERIFY', account.emailCanonical);
     });
-    await this.email.send({
+    const sent = await deliver(this.email, {
       channel: 'email',
       to: account.emailCanonical,
       purpose: 'EMAIL_VERIFY',
       subject: 'Your Meduzellar verification code',
       text: `Your Meduzellar verification code is ${challenge.code}. It expires in 15 minutes.`,
     });
+    // An explicit resend that did not go out is a retryable outage, not a silent success.
+    if (!sent) throw new IdentityError('DEPENDENCY_UNAVAILABLE');
     return { expiresAt: challenge.expiresAt, resendAvailableAt: nextAllowed() };
   }
 
@@ -477,13 +364,19 @@ export class IdentityService {
       throw new IdentityError('VALIDATION_FAILED', {
         fields: [{ field: 'phone', code: 'PHONE_INVALID' }],
       });
+    if (phone && !this.smsCapable(phone))
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
+      });
     if (resolved.decoy)
       return { body: { requirements: ['email_verification', 'phone_verification'] } };
 
     const result = await this.store.tx(async (tx) => {
       await lockAccount(tx, resolved.accountId);
       const account = await tx.account.findUniqueOrThrow({ where: { id: resolved.accountId } });
-      if (account.state !== 'PENDING') return { conflict: true as const };
+      // ACTIVE accounts come here only to accept a new Terms version (or edit their names);
+      // a verified phone cannot change below, so activation rules still hold.
+      if (blockedStates.has(account.state)) return { conflict: true as const };
       if (!account.phoneE164 && !phone) return { missingPhone: true as const };
       const phoneChanged = phone && phone.e164 !== account.phoneE164;
       if (phoneChanged && account.phoneVerifiedAt) return { conflict: true as const };
@@ -560,12 +453,13 @@ export class IdentityService {
       });
     if (account.phoneVerifiedAt) throw new IdentityError('STATE_CONFLICT');
     const phone = normalizePhone(account.phoneE164);
-    if (!phone?.mobile || !this.config.smsCountryAllowlist.has(phone.country)) {
+    // Still checked here: the allowlist may have changed since registration.
+    if (!phone || !this.smsCapable(phone)) {
       throw new IdentityError('VALIDATION_FAILED', {
         fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
       });
     }
-    await this.bots.verify(ctx.botToken, ctx.ip);
+    await this.bots.verify(ctx.botToken, ctx.ip, 'phone');
     await this.sendAllowance(account.id, 'phone', phone.e164, ctx.ip);
     await this.limits.consume('phoneDaily', `phone:${phone.e164}`);
     await this.limits.consume('smsGlobalDaily', 'global');
@@ -574,19 +468,30 @@ export class IdentityService {
       await lockAccount(tx, account.id);
       const owner = await tx.verifiedPhone.findUnique({ where: { phoneE164: phone.e164 } });
       return {
-        challenge: await this.newChallenge(tx, account.id, 'PHONE_VERIFY', phone.e164),
+        challenge: await this.codes.newChallenge(tx, account.id, 'PHONE_VERIFY', phone.e164),
         taken: Boolean(owner && owner.accountId !== account.id),
       };
     });
-    // A number verified by another identity gets no SMS, and the answer is identical (no enumeration, no cost).
-    if (!taken) {
-      await this.sms.send({
-        channel: 'sms',
-        to: phone.e164,
-        purpose: 'PHONE_VERIFY',
-        text: `Meduzellar code: ${challenge.code}. Expires in 10 minutes. Do not share it.`,
-      });
-    }
+    // The API answer is identical either way (no enumeration). Whoever holds the phone learns
+    // why no code came: a number verified by another account gets a notice instead of a code,
+    // under the same per-number, daily and global SMS limits as a code.
+    const sent = await deliver(
+      this.sms,
+      taken
+        ? {
+            channel: 'sms',
+            to: phone.e164,
+            purpose: 'PHONE_TAKEN_NOTICE',
+            text: 'This number is already confirmed on another Meduzellar account, so it cannot be added again. Use a different number, or sign in to the account that has it.',
+          }
+        : {
+            channel: 'sms',
+            to: phone.e164,
+            purpose: 'PHONE_VERIFY',
+            text: `Meduzellar code: ${challenge.code}. Expires in 10 minutes. Do not share it.`,
+          },
+    );
+    if (!sent) throw new IdentityError('DEPENDENCY_UNAVAILABLE');
     return response();
   }
 
@@ -602,7 +507,7 @@ export class IdentityService {
         await lockAccount(tx, resolved.accountId);
         const account = await tx.account.findUniqueOrThrow({ where: { id: resolved.accountId } });
         if (!account.phoneE164 || account.phoneVerifiedAt) return { conflict: true as const };
-        const check = await this.checkCode(tx, account.id, 'PHONE_VERIFY', code);
+        const check = await this.codes.checkCode(tx, account.id, 'PHONE_VERIFY', code);
         if (!check.ok) return { check };
         const owner = await tx.verifiedPhone.findUnique({
           where: { phoneE164: account.phoneE164 },
@@ -615,14 +520,14 @@ export class IdentityService {
           where: { id: account.id },
           data: { phoneVerifiedAt: new Date(), version: { increment: 1 } },
         });
-        await this.outbox(
+        await this.audit.outbox(
           tx,
           'identity.phone_verified',
           account.id,
           { accountId: account.id, verificationVersion: account.version + 1 },
           ctx.correlationId,
         );
-        await this.event(tx, account.id, 'phone_verified', ctx.ip);
+        await this.audit.event(tx, account.id, 'phone_verified', ctx.ip);
         return { session: await this.activateIfReady(tx, account.id, resolved, ctx) };
       })
       .catch((error) => {
@@ -636,7 +541,7 @@ export class IdentityService {
       throw new IdentityError('STATE_CONFLICT', {
         fields: [{ field: 'phone', code: 'PHONE_UNAVAILABLE' }],
       });
-    if ('check' in result) throw this.codeFailure(result.check.attemptsLeft);
+    if ('check' in result) throw this.codes.codeFailure(result.check.attemptsLeft);
     return { body: null, ...(result.session ? { session: result.session } : {}) };
   }
 
@@ -647,9 +552,14 @@ export class IdentityService {
     current: ResolvedSession | null,
     ctx: RequestContext,
   ): Promise<Outcome<{ sessionId: string; expiresAt: Date }>> {
-    await this.limits.consume('signInIp', `signin:${ctx.ip}`);
     const email = canonicalEmail(input.email) ?? `invalid:${input.email.slice(0, 64)}`;
-    await this.limits.consume('signInAccount', `signin:${email}`);
+    const ipKey = `signin:${ctx.ip}`;
+    const pairKey = `signin:${email}:${ctx.ip}`;
+    const accountKey = `signin:${email}`;
+    // Points are taken before the (expensive) hash check, so parallel guesses are counted too.
+    await this.limits.consume('signInIp', ipKey);
+    await this.limits.consume('signInAccountIp', pairKey);
+    await this.limits.consume('signInAccount', accountKey);
 
     const account = await this.store.read((client) =>
       client.account.findUnique({ where: { emailCanonical: email }, include: { password: true } }),
@@ -657,19 +567,28 @@ export class IdentityService {
     const stored = account?.password?.hash ?? (await this.dummyHash);
     const valid =
       (await argonVerify(stored, input.password.slice(0, 512))) && Boolean(account?.password);
-    if (!account || !valid || account.state === 'LOCKED' || account.state === 'SUSPENDED') {
+    if (!account || !valid) {
       if (account)
-        await this.store.tx((tx) => this.event(tx, account.id, 'sign_in_failed', ctx.ip));
+        await this.store.tx((tx) => this.audit.event(tx, account.id, 'sign_in_failed', ctx.ip));
       throw new IdentityError('UNAUTHENTICATED', {
         fields: [{ field: 'credentials', code: 'INVALID_CREDENTIALS' }],
       });
     }
-    await this.limits.reset('signInAccount', `signin:${email}`);
+    // The password is proven, so saying why access is refused reveals nothing new.
+    if (blockedStates.has(account.state)) {
+      await this.store.tx((tx) => this.audit.event(tx, account.id, 'sign_in_blocked', ctx.ip));
+      throw new IdentityError('FORBIDDEN', {
+        fields: [{ field: 'account', code: 'ACCOUNT_UNAVAILABLE' }],
+      });
+    }
+    await this.limits.reward('signInIp', ipKey);
+    await this.limits.reset('signInAccountIp', pairKey);
+    await this.limits.reset('signInAccount', accountKey);
     const session = await this.store.tx(async (tx) => {
       // Rotation: whatever session the browser presented is replaced (fixation defence).
       if (current && !current.decoy)
         await this.sessions.revoke(tx, { id: current.id, accountId: current.accountId }, 'rotated');
-      await this.event(tx, account.id, 'signed_in', ctx.ip);
+      await this.audit.event(tx, account.id, 'signed_in', ctx.ip);
       return this.sessions.issue(
         tx,
         account.id,
@@ -722,7 +641,7 @@ export class IdentityService {
         'signed_out',
       );
       if (count) {
-        await this.outbox(
+        await this.audit.outbox(
           tx,
           'identity.session_revoked',
           resolved.accountId,
@@ -739,7 +658,7 @@ export class IdentityService {
   /** Always 202 and always a fresh browser binding, whether or not the address has an account. */
   async startRecovery(input: { email: string }, ctx: RequestContext): Promise<Outcome<null>> {
     await this.limits.consume('anonymousIp', `recovery:${ctx.ip}`);
-    await this.bots.verify(ctx.botToken, ctx.ip);
+    await this.bots.verify(ctx.botToken, ctx.ip, 'recovery');
     const binding = newToken();
     const email = canonicalEmail(input.email);
     const account = email
@@ -752,8 +671,8 @@ export class IdentityService {
         await this.limits.consume('sendDestination', `recovery:${account.emailCanonical}`);
         const challenge = await this.store.tx(async (tx) => {
           await lockAccount(tx, account.id);
-          await this.event(tx, account.id, 'recovery_requested', ctx.ip);
-          return this.newChallenge(
+          await this.audit.event(tx, account.id, 'recovery_requested', ctx.ip);
+          return this.codes.newChallenge(
             tx,
             account.id,
             'RECOVERY',
@@ -761,7 +680,7 @@ export class IdentityService {
             sha256(binding),
           );
         });
-        await this.email.send({
+        await deliver(this.email, {
           channel: 'email',
           to: account.emailCanonical,
           purpose: 'RECOVERY',
@@ -780,7 +699,7 @@ export class IdentityService {
     input: { challenge: string; newPassword: string },
     bindingToken: string | undefined,
     ctx: RequestContext,
-  ): Promise<Outcome<null>> {
+  ): Promise<Outcome<{ signedIn: boolean }>> {
     if (!bindingToken || bindingToken.length !== 43)
       throw new IdentityError('STATE_CONFLICT', {
         fields: [{ field: 'challenge', code: 'CODE_EXPIRED' }],
@@ -800,11 +719,11 @@ export class IdentityService {
         select: { accountId: true },
       }),
     );
-    if (!target) throw this.codeFailure(0);
+    if (!target) throw this.codes.codeFailure(0);
     const passwordHash = await argonHash(input.newPassword, argon);
     const result = await this.store.tx(async (tx) => {
       await lockAccount(tx, target.accountId);
-      const check = await this.checkCode(
+      const check = await this.codes.checkCode(
         tx,
         target.accountId,
         'RECOVERY',
@@ -821,34 +740,66 @@ export class IdentityService {
         update: { hash: passwordHash, changedAt: new Date() },
       });
       await this.sessions.revoke(tx, { accountId: target.accountId }, 'password_reset');
-      await this.outbox(
+      await this.audit.outbox(
         tx,
         'identity.credential_changed',
         target.accountId,
         { accountId: target.accountId, kind: existed ? 'password_reset' : 'password_set' },
         ctx.correlationId,
       );
-      await this.outbox(
+      await this.audit.outbox(
         tx,
         'identity.session_revoked',
         target.accountId,
         { accountId: target.accountId, sessionId: null },
         ctx.correlationId,
       );
-      await this.event(tx, target.accountId, 'password_reset', ctx.ip);
-      return {
-        email: (await tx.account.findUniqueOrThrow({ where: { id: target.accountId } }))
-          .emailCanonical,
-      };
+      await this.audit.event(tx, target.accountId, 'password_reset', ctx.ip);
+      const account = await tx.account.findUniqueOrThrow({ where: { id: target.accountId } });
+      // The code reached this inbox, which proves the address: a pending account no longer
+      // needs a separate email verification (this is also how an address's real owner takes
+      // back an account someone else registered with it but never verified).
+      if (!account.emailVerifiedAt) {
+        await tx.account.update({
+          where: { id: account.id },
+          data: { emailVerifiedAt: new Date(), version: { increment: 1 } },
+        });
+        await this.audit.outbox(
+          tx,
+          'identity.email_verified',
+          account.id,
+          { accountId: account.id, verificationVersion: account.version + 1 },
+          ctx.correlationId,
+        );
+        await this.audit.event(tx, account.id, 'email_verified', ctx.ip);
+      }
+      // Sign this browser in (it holds the binding and the code): every other device was
+      // signed out above. A blocked account gets no session.
+      const activated = await this.activateIfReady(tx, account.id, null, ctx);
+      const session =
+        activated ??
+        (blockedStates.has(account.state)
+          ? null
+          : await this.sessions.issue(
+              tx,
+              account.id,
+              account.state === 'ACTIVE' ? 'FULL' : 'RESTRICTED',
+              ctx.userAgent,
+            ));
+      return { email: account.emailCanonical, session };
     });
-    if ('check' in result) throw this.codeFailure(result.check.attemptsLeft);
-    await this.email.send({
+    if ('check' in result) throw this.codes.codeFailure(result.check.attemptsLeft);
+    await deliver(this.email, {
       channel: 'email',
       to: result.email,
       purpose: 'SECURITY_NOTICE',
       subject: 'Your Meduzellar password was changed',
-      text: 'Your Meduzellar password was just changed and all devices were signed out. If this was not you, reset your password now.',
+      text: 'Your Meduzellar password was just changed and all other devices were signed out. If this was not you, reset your password now.',
     });
-    return { body: null, session: null, bindings: [{ name: 'recovery', token: null }] };
+    return {
+      body: { signedIn: Boolean(result.session) },
+      session: result.session,
+      bindings: [{ name: 'recovery', token: null }],
+    };
   }
 }

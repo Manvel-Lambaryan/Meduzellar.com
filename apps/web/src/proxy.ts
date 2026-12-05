@@ -10,15 +10,20 @@ import { NextResponse, type NextRequest } from 'next/server';
  */
 export function proxy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
+  // Cloudflare Turnstile (bot check on registration, recovery and phone codes). Allowed on
+  // every page because the auth pages are reached by client-side navigation, which keeps the
+  // first page's CSP. In CSP3 browsers `strict-dynamic` ignores the script host and trusts
+  // the script our nonced code inserts; the host covers older browsers and the frame.
+  const turnstile = 'https://challenges.cloudflare.com';
   const development = process.env.NODE_ENV === 'development';
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${turnstile}${development ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
     "connect-src 'self'",
-    "frame-src 'none'",
+    `frame-src ${turnstile}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
