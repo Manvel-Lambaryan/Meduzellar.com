@@ -200,11 +200,19 @@ export class PwnedPasswordsRange implements BreachedPasswords {
   }
 }
 
+/**
+ * Hosted on Vercel the API starts on the first request, and Nest's start-up keeps the CPU busy
+ * while the TLS connection to Redis is still being made; a suspended instance can also wake with
+ * a dropped socket. So a command waits briefly for the connection instead of failing at once.
+ * It is still bounded: a command that cannot run fails, and the caller answers 503 (fail closed).
+ */
 export function connectRedis(url: string): Redis {
   return new Redis(url, {
     lazyConnect: false,
-    enableOfflineQueue: false,
+    enableOfflineQueue: true,
     maxRetriesPerRequest: 1,
-    connectTimeout: 2000,
+    connectTimeout: 10_000,
+    commandTimeout: 5_000,
+    keepAlive: 30_000,
   });
 }
