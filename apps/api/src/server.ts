@@ -14,7 +14,7 @@ import {
   rejectUnsafeMethods,
   setSecurityHeaders,
 } from './security.js';
-import { readProxySecret, requireWebProxy } from './web-proxy.js';
+import { readIngress, requireWebProxy, trustVercelEdge } from './web-proxy.js';
 
 /**
  * Builds and initializes the API without listening: `main.ts` listens on loopback locally,
@@ -24,7 +24,7 @@ export async function createApi(
   env: Record<string, string | undefined> = process.env,
 ): Promise<{ app: NestExpressApplication; config: ApiConfig }> {
   const config = readApiConfig(env);
-  const proxySecret = readProxySecret(env);
+  const ingress = readIngress(env);
   // Identity is opt-in; without it the API keeps its read-only infrastructure surface.
   const identity = env.IDENTITY_ENABLED === '1' ? readIdentityConfig(env) : undefined;
   const app = await NestFactory.create<NestExpressApplication>(AppModule.create(identity), {
@@ -36,8 +36,9 @@ export async function createApi(
   // Locally the web app's same-origin `/api` proxy runs on loopback and sets X-Forwarded-For.
   app.set('trust proxy', 'loopback');
   app.use(setSecurityHeaders);
-  // Hosted, only the web proxy may call; it passes the visitor's address (web-proxy.ts).
-  if (proxySecret) app.use(requireWebProxy(proxySecret));
+  // Hosted, the visitor's address comes from Vercel's edge or the web proxy (web-proxy.ts).
+  if (ingress.kind === 'vercel') app.use(trustVercelEdge());
+  if (ingress.kind === 'proxy') app.use(requireWebProxy(ingress.secret));
   if (identity) {
     app.use(guardUnsafeMethods(identity.trustedOrigins));
     app.use('/api/v1', express.json({ limit: '16kb', type: 'application/json', strict: true }));

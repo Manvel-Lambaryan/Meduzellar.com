@@ -23,6 +23,43 @@ export function readProxySecret(env: Record<string, string | undefined>): string
   return raw;
 }
 
+/**
+ * How requests reach the API (owner 2026-12-05: one Vercel project):
+ * - `vercel`: a Vercel Service of the web project. Vercel's edge routes `/api/v1/*` here and
+ *   is the only way in, so no shared secret is needed; the visitor's address is the
+ *   `x-real-ip` header Vercel sets (a visitor cannot choose it).
+ * - `proxy`: a separate host behind the web app's proxy, which proves itself with the secret.
+ * - `local`: loopback development, behind the Next.js dev proxy.
+ * On Vercel (`VERCEL=1`) one of the first two is required, whatever NODE_ENV says.
+ */
+export type Ingress = { kind: 'local' } | { kind: 'proxy'; secret: string } | { kind: 'vercel' };
+
+export function readIngress(env: Record<string, string | undefined>): Ingress {
+  const mode = env.MDZ_API_INGRESS;
+  if (mode === 'vercel-services') {
+    if (env.VERCEL !== '1') {
+      throw new Error('MDZ_API_INGRESS=vercel-services is valid only on Vercel');
+    }
+    return { kind: 'vercel' };
+  }
+  if (mode !== undefined && mode !== '') throw new Error('Invalid MDZ_API_INGRESS');
+  const secret = readProxySecret(env);
+  if (secret) return { kind: 'proxy', secret };
+  if (env.VERCEL === '1') {
+    throw new Error('On Vercel set MDZ_API_INGRESS=vercel-services or MDZ_PROXY_SECRET');
+  }
+  return { kind: 'local' };
+}
+
+/** Express middleware for the `vercel` ingress: the visitor address from Vercel's edge. */
+export function trustVercelEdge() {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const ip = req.headers['x-real-ip'];
+    if (typeof ip === 'string' && isIP(ip)) res.locals.clientIp = ip;
+    next();
+  };
+}
+
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
 /** Express middleware: unknown callers get the API's ordinary 404; the health check stays open. */

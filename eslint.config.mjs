@@ -19,6 +19,15 @@ export default [
     languageOptions: { globals: { process: 'readonly' } },
   },
   {
+    // The Vercel entry is CommonJS like the API's tsc output (see the file's comment).
+    files: ['apps/api/api/*.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: { require: 'readonly', module: 'writable', process: 'readonly' },
+    },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     files: ['**/*.ts', '**/*.tsx'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
