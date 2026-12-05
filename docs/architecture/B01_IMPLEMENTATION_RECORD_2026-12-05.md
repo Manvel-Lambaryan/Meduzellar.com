@@ -101,3 +101,81 @@ The owner chose to run the whole flow locally before production, with Identity d
 | Redis | Redis 7 in WSL Ubuntu (systemd service, loopback only). On Windows, `run-local.mjs` holds one WSL session open while the API runs, because WSL stops its VM when no session is open | `scripts/run-local.mjs` |
 
 **Verification (real Neon development branch, real Redis, real Turnstile test secret):** register without a bot token is refused (403 `BOT_CHECK_FAILED`); register → PENDING → email code → phone code → ACTIVE; sign out; wrong password 401; sign in; list sessions; recovery code → new password → signed in; old password 401, new password signs in. Repeated after 90 s with no other WSL session open. Test accounts `flowcheck-*@example.com` remain on the development branch, because the runtime role has no DELETE (G-8).
+
+## 8. Real email in development through Resend (owner direction, 2026-12-05)
+
+The owner asked for real verification emails during local work at no cost. Resend's free tier is used through its HTTP API, with no new dependency. This is a development choice only: production start-up still refuses every email adapter until G-5 is decided.
+
+| Part | Behavior | Where |
+| --- | --- | --- |
+| Adapter | `EMAIL_ADAPTER=resend` with `RESEND_API_KEY` (`re_…`, format-checked). It sends plain text with an `Idempotency-Key` and a 10 s timeout. Refusals are reported only as the status and Resend's fixed error name, because Resend's error message can quote the recipient | `notifications/resend.ts` |
+| Sender | `EMAIL_FROM` is optional and defaults to Resend's test sender `onboarding@resend.dev`. Without a verified domain, that sender delivers only to the Resend account's own address. A custom sender is format-checked: no line breaks, quotes or stray angle brackets, so the header cannot be split | `identity.config.ts` |
+| Branded HTML | Every Identity email has a subject, a plain-text version and branded HTML, all defined in one module. The layout is table-based with inline styles and loads nothing external: no images, links or scripts. The wordmark is text, because Gmail drops SVG and Outlook drops WebP. Colors are the Sapphire light values from DESIGN_TOKENS (still PROPOSED there). The one-time code is shown large; notices carry no code. All text is escaped, codes must be exactly 6 digits, and links must be http(s) on the public origin. The local mailbox keeps an `.html` file beside each `.json` for preview | `notifications/email-template.ts`, `identity/emails.ts` |
+| Local copy | Every email is first written to the local mailbox. If Resend refuses it (for example, a recipient other than the account owner), the API logs only the purpose and reason, and the request still succeeds. SMS keeps the file adapter | `notifications/messaging.ts` (`LocalCopySender`), `identity.module.ts` |
+
+**Verification:**
+- API unit tests 68/68, including 7 for the template: escaping, code and link checks, no external resources, codes only in code emails.
+- The end-to-end flow passed again on Neon. The HTML was rendered at 800 px and 390 px widths and checked visually.
+- Earlier pass, before the HTML template: API unit tests 61/61. Nine are new: request shape, refusal without the provider message, network failure, SMS refused, the local copy kept on refusal, failure when the copy cannot be written, configuration defaults, malformed key and sender, refused in production.
+- One real test email was sent to the owner's Resend account address and accepted.
+
+## 9. Real providers: Gmail SMTP and Twilio SMS (owner direction, 2026-12-05)
+
+The owner wants people to register on the Vercel address, with no own domain, and receive codes by email and SMS. For SMS the owner chose a paid provider (option A), keeping the phone requirement of MA-DEC-016. For email, Gmail SMTP with an app password is used, because it reaches any address without an own domain. This decides the providers of G-5. **G-11 (production) is still closed:** this pass adds and tests the adapters and deploys nothing.
+
+| Part | Behavior | Where |
+| --- | --- | --- |
+| Email over SMTP | `EMAIL_ADAPTER=smtp`, `SMTP_USER`, `SMTP_PASSWORD` (spaces in Gmail's app password are ignored). Host defaults to `smtp.gmail.com`, port to 465. Only ports 465 (TLS) and 587 (STARTTLS) are accepted; TLS 1.2+ with a verified certificate is required on both. A pool of 2 connections and timeouts of 10/10/20 s apply. Failures keep only the nodemailer code and the SMTP reply code | `notifications/smtp.ts`, `nodemailer` 10.6.1 (exact pin, no dependencies) |
+| SMS over Twilio | `SMS_ADAPTER=twilio`, `TWILIO_ACCOUNT_SID` (`AC…`), `TWILIO_AUTH_TOKEN`, and exactly one sender: `TWILIO_FROM` (an E.164 number, or an alphanumeric ID of up to 11 characters with a letter) or `TWILIO_MESSAGING_SERVICE_SID` (`MG…`). REST call with basic auth and a 10 s timeout. Failures keep only the HTTP status and Twilio's numeric code | `notifications/twilio.ts` |
+| Production | `file` and `memory` are still refused in production. `smtp`, `twilio`, and `resend` with an `EMAIL_FROM` on a verified domain are accepted. Production sends directly, and failures reach `deliver()`. Outside production every message is also kept in the local mailbox | `identity.config.ts`, `identity.module.ts` |
+
+**Verification:**
+- API unit tests 78/78. Ten are new for SMTP, Twilio and production adapter rules.
+- A TLS connection to `smtp.gmail.com:465` was made with throwaway credentials. Gmail answered `EAUTH 535`, which shows that the connection, TLS and login path work up to authentication.
+
+**Still needed before people can register on the Vercel address (G-11):**
+- An owner-approved production authorization.
+- API hosting, and Redis with TLS.
+- Identity provisioning on the Neon production branch.
+- A Turnstile widget for the Vercel hostname.
+- A Gmail app password, and a Twilio account with a sender allowed for Armenia.
+- Terms of Service and Privacy Policy pages. The registration form asks for consent to them, but no such pages exist.
+- A retention decision (G-8).
+
+## 10. Phone optional, email-only sign-up (owner decision, 2026-12-05; changes MA-DEC-016)
+
+Twilio trials are unavailable in Armenia, and the owner wants sign-up to cost nothing. The owner therefore chose **email only, phone optional** (option B). This replaces the phone requirement of MA-DEC-016, and the change also applies to the social flow of MA-DEC-017. §9 stays valid for the SMTP adapter. The Twilio adapter is kept but is not needed.
+
+| Part | Behavior | Where |
+| --- | --- | --- |
+| Switch | `SMS_ADAPTER=none` sets `phoneVerification: false`, which `GET /auth/config` also reports. Every SMS send is refused, and production accepts `none` | `identity.config.ts`, `identity.module.ts`, `identity.controller.ts` |
+| Registration | `phone` is optional. If a phone is sent while `phoneVerification` is off, the answer is `PHONE_NOT_SUPPORTED`. A phone that is invalid or cannot receive SMS still gets the existing field errors | `rules.ts`, `identity.service.ts` |
+| Requirements | `email_verification` and `consent` only. `phone_verification` is asked only when SMS is on and a phone is stored, and only after the email is verified. `phone` / `PHONE_REQUIRED` are never asked | `identity.service.ts` |
+| Database | Migration `20261205000200_identity_phone_optional`: an ACTIVE account needs a verified email and accepted terms. `account_phone_verified_has_phone` is unchanged. The migration runs as `mdz_owner_identity`. It has been applied to the local test database and to the Neon development branch | `prisma/migrations/` |
+| Web | The phone field appears on the register form only when `phoneVerification` is on, and is then marked optional. The finished step reads "Your account is verified." | `register-form.tsx`, `phone-field.tsx`, `api.ts`, `complete-account.tsx` |
+
+**Verification:**
+- Root unit tests 119/119.
+- Identity integration tests 39/39 against local Postgres 16. One new test covers registration without a phone, which activates with the email code alone and stores `phone_e164` as null.
+- API and web typecheck and lint pass.
+
+**Anti-enumeration still applies:** registering again with an address that already has an account sends that owner a "Someone tried to create a Meduzellar account" notice, not a code. The form shows the same answer either way. To finish such an account, sign in and request a new code on the next step.
+
+## 11. Hosting on Vercel (G-11, owner authorization 2026-12-05)
+
+See the [G-11 authorization record](G11_PRODUCTION_AUTHORIZATION_2026-12-05.md). Render's free plan was not used because its free web services cannot send on SMTP ports 465 and 587.
+
+| Part | Behavior | Where |
+| --- | --- | --- |
+| Vercel entry | `pnpm build` compiles with tsc, which emits the decorator metadata Nest needs. `api/index.mjs` creates the app once per instance and passes each request to Express. `vercel.json` sets framework none, region `fra1`, `maxDuration` 30 s, rewrites every path to the function, and serves a `public/robots.txt` that disallows crawling | `apps/api/api/index.mjs`, `apps/api/vercel.json`, `src/server.ts` (`createApi`), `src/main.ts` (local listen) |
+| Proxy trust | When `MDZ_PROXY_SECRET` is set, and always in production, `/api/v1` answers 404 unless the request carries the secret (compared with constant-time comparison of SHA-256 digests). The visitor IP for rate limits is taken only from the proxy's `x-mdz-client-ip`, and only when it is a valid IP. `/health` stays open | `src/web-proxy.ts`, `identity.controller.ts` |
+| Web proxy | `src/proxy.ts` rewrites `/api/v1/*` to `MEDUZELLAR_API_ORIGIN`. It removes any `x-mdz-*` headers the browser sent, then adds the secret and Vercel's `x-real-ip`. `next.config.ts` fails the build when the API origin is HTTPS and no secret is set. The old `rewrites()` entry was removed | `apps/web/src/proxy.ts`, `apps/web/next.config.ts` |
+| Database | `db:identity production` targets the production branch and writes only `.local/database/production.env`. Production also needs `DATABASE_URL` for `/health`; the identity URL is used for it | `scripts/identity-database.mjs` |
+
+**Verification:**
+- Unit tests 123/123. Four tests are new, for proxy trust.
+- The Vercel entry was served locally on a plain HTTP server, with the built web app (`next start`) in front of it. A registration without a phone passed 8/8 checks through the proxy:
+  - A direct call with no secret, or with a wrong secret, returned 404.
+  - Forged `x-mdz-*` headers sent by the browser were replaced.
+  - The session cookie came back through the proxy.
+  - The email code was accepted, and the account became ACTIVE.

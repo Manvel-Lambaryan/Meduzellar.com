@@ -1,6 +1,14 @@
-import { type DynamicModule, Inject, Module, type OnModuleDestroy } from '@nestjs/common';
+import { type DynamicModule, Inject, Logger, Module, type OnModuleDestroy } from '@nestjs/common';
 import type { Redis } from 'ioredis';
-import { FileMailbox, MemoryMailbox, type MessageSender } from '../notifications/messaging.js';
+import {
+  FileMailbox,
+  LocalCopySender,
+  MemoryMailbox,
+  type MessageSender,
+} from '../notifications/messaging.js';
+import { ResendEmail, ResendError } from '../notifications/resend.js';
+import { SmtpEmail, SmtpError } from '../notifications/smtp.js';
+import { TwilioError, TwilioSms } from '../notifications/twilio.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
 import {
   IDENTITY_CONFIG,
@@ -19,8 +27,59 @@ import { IdentityStore } from './store.js';
 
 const REDIS = Symbol('REDIS');
 
-function sender(kind: IdentityConfig['emailAdapter'], directory: string): MessageSender {
-  return kind === 'memory' ? new MemoryMailbox() : new FileMailbox(directory);
+const log = new Logger('Identity');
+
+function providerReason(error: unknown): string {
+  return error instanceof ResendError || error instanceof SmtpError || error instanceof TwilioError
+    ? error.reason
+    : 'error';
+}
+
+/**
+ * Builds the sender for one channel. In production a real provider sends directly and its
+ * failures reach `deliver()`. Outside production every message is also kept in the local
+ * mailbox, so a provider that refuses a test address (Resend's test sender, a Twilio trial
+ * account) never blocks local work.
+ */
+function messageSender(
+  config: IdentityConfig,
+  channel: 'email' | 'sms',
+  provider: MessageSender | undefined,
+  development: 'file' | 'memory',
+): MessageSender {
+  const directory = `${config.mailboxDirectory}/${channel}`;
+  if (!provider) return development === 'memory' ? new MemoryMailbox() : new FileMailbox(directory);
+  if (config.production) return provider;
+  return new LocalCopySender(provider, new FileMailbox(directory), (message, error) => {
+    log.warn(
+      `Provider did not send ${channel} ${message.purpose} (${providerReason(error)}); the code is in the local mailbox`,
+    );
+  });
+}
+
+function emailSender(config: IdentityConfig): MessageSender {
+  const provider = config.smtp
+    ? new SmtpEmail(config.smtp)
+    : config.resend
+      ? new ResendEmail(config.resend)
+      : undefined;
+  return messageSender(
+    config,
+    'email',
+    provider,
+    config.emailAdapter === 'memory' ? 'memory' : 'file',
+  );
+}
+
+function smsSender(config: IdentityConfig): MessageSender {
+  // Phone numbers are off: nothing may reach this sender (the service checks first).
+  if (config.smsAdapter === 'none') {
+    return {
+      send: () => Promise.reject(new Error('SMS is turned off (SMS_ADAPTER=none)')),
+    };
+  }
+  const provider = config.twilio ? new TwilioSms(config.twilio) : undefined;
+  return messageSender(config, 'sms', provider, config.smsAdapter === 'memory' ? 'memory' : 'file');
 }
 
 class RedisLifecycle implements OnModuleDestroy {
@@ -60,7 +119,7 @@ export class IdentityModule {
         },
         {
           provide: 'EMAIL_SENDER',
-          useFactory: () => sender(config.emailAdapter, `${config.mailboxDirectory}/email`),
+          useFactory: () => emailSender(config),
         },
         {
           provide: IDENTITY_SERVICE,
@@ -83,7 +142,7 @@ export class IdentityModule {
               }),
               new PwnedPasswordsRange(),
               email,
-              sender(config.smsAdapter, `${config.mailboxDirectory}/sms`),
+              smsSender(config),
             ),
         },
         {

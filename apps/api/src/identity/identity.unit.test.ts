@@ -165,7 +165,7 @@ describe('identity configuration', () => {
         TURNSTILE_SECRET_KEY: '0x' + 'A'.repeat(33),
         TURNSTILE_SITE_KEY: '0x' + 'B'.repeat(20),
       }),
-    ).toThrow('no production adapter is approved');
+    ).toThrow('file is a development adapter');
   });
 
   it('refuses insecure production settings before adapters', () => {

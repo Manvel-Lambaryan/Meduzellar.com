@@ -439,8 +439,7 @@ export function CompleteAccount() {
       {view === 'ready' ? (
         <div className={styles.form}>
           <p className={styles.notice}>
-            Your email and phone are verified. The Meduzellar workspace will open here when it
-            launches.
+            Your account is verified. The Meduzellar workspace will open here when it launches.
           </p>
         </div>
       ) : null}

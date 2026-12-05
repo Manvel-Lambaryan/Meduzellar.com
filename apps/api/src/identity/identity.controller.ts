@@ -20,6 +20,7 @@ import type { z } from 'zod';
 import { errorBody } from '../safe-exception.filter.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import { IdentityRoute } from '../security.js';
+import { clientIp } from '../web-proxy.js';
 import { readCookie, setCookie } from './cookies.js';
 import { IdentityError, statusOf } from './errors.js';
 import type { IdentityConfig } from './identity.config.js';
@@ -141,7 +142,7 @@ function context(req: Request, res: Response): RequestContext {
   const id = res.getHeader('X-Request-Id');
   const bot = req.headers['x-turnstile-token'];
   return {
-    ip: req.ip ?? 'unknown',
+    ip: clientIp(req, res),
     userAgent: String(req.headers['user-agent'] ?? '').slice(0, 200),
     correlationId: typeof id === 'string' ? id : '',
     botToken: typeof bot === 'string' ? bot : undefined,
@@ -186,6 +187,8 @@ export class IdentityController {
       consentVersion: this.config.consentVersion,
       providers: this.oauth.enabledProviders(),
       turnstileSiteKey: this.config.turnstileSiteKey ?? null,
+      // False when phone numbers are off: the forms do not ask for one.
+      phoneVerification: this.config.phoneVerification,
     };
   }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useId, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore, type FormEvent } from 'react';
 import {
   readWorkspaceIntent,
   saveWorkspaceIntent,
@@ -50,6 +50,18 @@ export function RegisterForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState('');
   const bot = useBotCheck('register');
+  // The phone field appears only when the API can text codes (owner decision 2026-12-05:
+  // email-only sign-up, phone optional).
+  const [phoneOn, setPhoneOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void identityConfig().then((config) => {
+      if (live) setPhoneOn(config?.phoneVerification === true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const field = {
     first: `${id}first-name`,
     last: `${id}last-name`,
@@ -67,11 +79,11 @@ export function RegisterForm() {
     const data = new FormData(form);
     const password = String(data.get(field.password) ?? '');
     const confirm = String(data.get(field.confirm) ?? '');
-    const phone = String(data.get(field.phone) ?? '');
+    const phone = phoneOn ? String(data.get(field.phone) ?? '').trim() : '';
     const country = String(data.get(field.country) ?? '');
     const next: Errors = {
       [field.email]: emailError(String(data.get(field.email) ?? '')),
-      [field.phone]: phoneError(country, phone),
+      [field.phone]: phone ? phoneError(country, phone) : undefined,
       [field.password]: !password
         ? 'Create a password.'
         : password.length < passwordMin
@@ -94,8 +106,8 @@ export function RegisterForm() {
       focusFirstError(form, next);
       return;
     }
-    const resolved = resolvePhone(country as CountryCode, phone);
-    if (busy || !resolved) return;
+    const resolved = phone ? resolvePhone(country as CountryCode, phone) : undefined;
+    if (busy || (phone && !resolved)) return;
     setBusy(true);
     setStatus('Creating your account…');
     const config = await identityConfig();
@@ -114,7 +126,7 @@ export function RegisterForm() {
     const result = await api('register', {
       body: {
         email: String(data.get(field.email) ?? '').trim(),
-        phone: resolved.e164,
+        ...(resolved ? { phone: resolved.e164 } : {}),
         password,
         consentVersion: config.consentVersion,
         givenName: optional(field.first),
@@ -232,7 +244,14 @@ export function RegisterForm() {
             required
           />
         </Field>
-        <PhoneField id={field.phone} countryName={field.country} error={errors[field.phone]} />
+        {phoneOn ? (
+          <PhoneField
+            id={field.phone}
+            countryName={field.country}
+            error={errors[field.phone]}
+            optional
+          />
+        ) : null}
         <Field
           id={field.password}
           label="Password"

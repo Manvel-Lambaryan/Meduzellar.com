@@ -1,9 +1,9 @@
 /**
- * Provisions the B-01 Identity database on the Neon development branch.
+ * Provisions the B-01 Identity database on a Neon branch.
  *
- *   node scripts/identity-database.mjs
+ *   node scripts/identity-database.mjs              # development branch
+ *   node scripts/identity-database.mjs production   # production branch (G-11, owner 2026-12-05)
  *
- * Development only: production stays closed (G-11), so no production target exists here.
  *
  * Steps (idempotent): verify the Neon branch, ensure the least-privilege runtime role
  * `mdz_api_identity` (it must exist before the Identity migration grants to it), apply
@@ -11,8 +11,8 @@
  * `identity` schema, cannot DELETE (G-8) and cannot reach any other schema.
  *
  * The branch owner credential is read from the Neon CLI into memory only. The generated
- * password is written to the ignored `.local/database/development.env` and the API's
- * local settings in the ignored `.env.local`. No secret is printed.
+ * password is written to the ignored `.local/database/<target>.env`; for development also to
+ * the API's local settings in the ignored `.env.local`. No secret is printed.
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -23,8 +23,12 @@ import { fileURLToPath, URL } from 'node:url';
 import pg from 'pg';
 
 const project = 'wild-shadow-71256418';
-const branch = 'br-spring-queen-bgwocfcj';
-const endpoint = 'ep-round-flower-bg25eo0d';
+const targets = {
+  development: { branch: 'br-spring-queen-bgwocfcj', endpoint: 'ep-round-flower-bg25eo0d' },
+  production: { branch: 'br-rough-block-bg8crst9', endpoint: 'ep-cold-butterfly-bgonr70i' },
+};
+const target = process.argv[2] ?? 'development';
+const { branch, endpoint } = Object.hasOwn(targets, target) ? targets[target] : {};
 const domain = '.c-9.eu-central-1.aws.neon.tech';
 const role = 'mdz_api_identity';
 const root = new URL('../../../', import.meta.url);
@@ -209,9 +213,9 @@ async function verifyRole(url) {
 
 let stage = 'configuration';
 try {
-  if (process.argv.length !== 2) throw new Error('usage');
+  if (process.argv.length > 3 || !branch) throw new Error('usage');
   const secretsDir = new URL('.local/database/', root);
-  const secretsFile = fileURLToPath(new URL('development.env', secretsDir));
+  const secretsFile = fileURLToPath(new URL(target + '.env', secretsDir));
   mkdirSync(secretsDir, { recursive: true });
   const stored = readEnvFile(secretsFile);
   if (!stored.MDZ_MIGRATOR_URL) throw new Error('missing migrator secret');
@@ -247,9 +251,11 @@ try {
   }
   const identityUrl = roleUrl(role, secrets.identity, true);
   writeEnvKeys(secretsFile, { MDZ_DATABASE_IDENTITY_URL: identityUrl.href });
-  writeEnvKeys(fileURLToPath(new URL('.env.local', root)), {
-    MDZ_DATABASE_IDENTITY_URL: identityUrl.href,
-  });
+  if (target === 'development') {
+    writeEnvKeys(fileURLToPath(new URL('.env.local', root)), {
+      MDZ_DATABASE_IDENTITY_URL: identityUrl.href,
+    });
+  }
 
   stage = 'Prisma migration';
   await (await connect(migratorUrl, 'mdz_migrator')).end();
@@ -257,18 +263,19 @@ try {
   stage = 'runtime role verification';
   await verifyRole(identityUrl);
   console.log(
-    'Identity database ready on development. Credential saved to .local/database/development.env and .env.local.',
+    `Identity database ready on ${target}. Credential saved to .local/database/${target}.env` +
+      (target === 'development' ? ' and .env.local.' : '.'),
   );
 } catch (error) {
   if (typeof error?.code === 'string' && /^[0-9A-Z]{5}$/u.test(error.code)) {
     console.error('PostgreSQL SQLSTATE: ' + error.code);
   }
   if (error?.message === 'usage') {
-    console.error('Usage: node scripts/identity-database.mjs');
+    console.error('Usage: node scripts/identity-database.mjs [development|production]');
   } else if (error?.message === 'missing migrator secret') {
-    console.error('Run db:early-access development first; no mdz_migrator credential is stored.');
+    console.error(`Run db:early-access ${target} first; no mdz_migrator credential is stored.`);
   } else if (error?.message === 'missing owner role') {
-    console.error('mdz_owner_identity is missing; run db:early-access development first.');
+    console.error(`mdz_owner_identity is missing; run db:early-access ${target} first.`);
   }
   console.error('Identity database command failed at ' + stage + '.');
   process.exitCode = 1;

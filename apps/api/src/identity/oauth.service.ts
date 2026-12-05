@@ -4,6 +4,7 @@ import { IdentityAudit } from './audit.js';
 import { VerificationCodes } from './challenges.js';
 import { newToken, open, seal, sameHash, sha256, uuidv7 } from './crypto.js';
 import { deliver } from './delivery.js';
+import { identityEmails } from './emails.js';
 import { IdentityError } from './errors.js';
 import type { IdentityConfig } from './identity.config.js';
 import type { Outcome, RequestContext } from './identity.service.js';
@@ -334,8 +335,7 @@ export class OAuthService {
       channel: 'email',
       to: link.account.emailCanonical,
       purpose: 'LINK_PROOF',
-      subject: 'Confirm linking Google to your Meduzellar account',
-      text: `Someone is linking a Google account to your Meduzellar account. If it is you, enter ${challenge.code} within 15 minutes. If it is not you, ignore this email; nothing changes without the code.`,
+      ...identityEmails.linkProof(challenge.code),
     });
     return { body: null };
   }
@@ -424,8 +424,7 @@ export class OAuthService {
       channel: 'email',
       to: result.email,
       purpose: 'SECURITY_NOTICE',
-      subject: 'Google was linked to your Meduzellar account',
-      text: 'A Google account was just linked to your Meduzellar account. If this was not you, reset your password and contact support.',
+      ...identityEmails.googleLinked(this.config.publicOrigin),
     });
     return {
       body: { linked: true, provider: link.provider },

@@ -181,7 +181,7 @@ describe('registration and email verification', () => {
     assert.match(codeIn(email, account.email, 'EMAIL_VERIFY'), /^\d{6}$/);
     const status = await a.identity.status(account.session);
     assert.equal(status.state, 'PENDING');
-    assert.deepEqual(status.requirements, ['email_verification', 'phone_verification']);
+    assert.deepEqual(status.requirements, ['email_verification']);
     const row = (
       await admin.query('SELECT phone_e164, email_canonical FROM identity.account WHERE id = $1', [
         status.accountId,
@@ -195,6 +195,30 @@ describe('registration and email verification', () => {
       )
     ).rows[0];
     assert.equal(challenge.code_hash.length, 32, 'codes are stored only as keyed hashes');
+  });
+
+  test('without a phone, the email code alone activates the account (phone optional)', async () => {
+    const address = `user-${unique()}@example.com`;
+    const result = await a.identity.register(
+      { password: 'correct horse battery', consentVersion: 1, email: address },
+      ctx(),
+    );
+    const session = await a.sessions.resolve(result.session.token);
+    assert.deepEqual((await a.identity.status(session)).requirements, ['email_verification']);
+    const done = await a.identity.verifyEmail(
+      session,
+      codeIn(email, address, 'EMAIL_VERIFY'),
+      ctx(),
+    );
+    const full = await a.sessions.resolve(done.session.token);
+    assert.equal(full.kind, 'FULL');
+    const status = await a.identity.status(full);
+    assert.equal(status.state, 'ACTIVE');
+    assert.deepEqual(status.requirements, []);
+    const row = (
+      await admin.query('SELECT phone_e164 FROM identity.account WHERE id = $1', [status.accountId])
+    ).rows[0];
+    assert.equal(row.phone_e164, null);
   });
 
   test('a duplicate email gets the same answer, a decoy session, and the owner is told', async () => {
@@ -225,7 +249,7 @@ describe('registration and email verification', () => {
     const decoy = await a.sessions.resolve(second.session.token);
     assert.equal(decoy.decoy, true);
     const status = await a.identity.status(decoy);
-    assert.deepEqual(status.requirements, ['email_verification', 'phone_verification']);
+    assert.deepEqual(status.requirements, ['email_verification']);
     assert.equal(
       status.accountId,
       second.body.accountId,
@@ -761,7 +785,7 @@ describe('Google sign-in (mock issuer)', () => {
     const session = await a.sessions.resolve(result.session.token);
     assert.equal(session.kind, 'RESTRICTED');
     const status = await a.identity.status(session);
-    assert.deepEqual(status.requirements, ['phone', 'consent']);
+    assert.deepEqual(status.requirements, ['consent']);
     assert.equal(status.hasPassword, false);
     assert.deepEqual(status.providers, ['google']);
     const replay = await a.oauth.callback('google', query, binding, null, ctx());
