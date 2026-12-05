@@ -6,6 +6,7 @@ import { IdentityAudit } from './audit.js';
 import { codeLifetime, VerificationCodes } from './challenges.js';
 import { newToken, sha256, uuidv7 } from './crypto.js';
 import { deliver } from './delivery.js';
+import { identityEmails } from './emails.js';
 import { IdentityError } from './errors.js';
 import type { IdentityConfig } from './identity.config.js';
 import type { BotCheck, BreachedPasswords, RateLimits } from './protection.js';
@@ -68,14 +69,44 @@ export class IdentityService {
 
   /** A number we can send a verification SMS to: mobile and in the country allowlist. */
   private smsCapable(phone: PhoneResult): boolean {
-    return phone.mobile && this.config.smsCountryAllowlist.has(phone.country);
+    return (
+      this.config.phoneVerification &&
+      phone.mobile &&
+      this.config.smsCountryAllowlist.has(phone.country)
+    );
   }
 
+  /** Normalizes an optional phone; refuses it when phone numbers are off or not textable. */
+  private optionalPhone(raw: string | undefined): PhoneResult | undefined {
+    if (raw === undefined || raw === '') return undefined;
+    if (!this.config.phoneVerification) {
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
+      });
+    }
+    const phone = normalizePhone(raw);
+    if (!phone)
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'phone', code: 'PHONE_INVALID' }],
+      });
+    // Refuse a number we could never verify now, not after the email step.
+    if (!this.smsCapable(phone))
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
+      });
+    return phone;
+  }
+
+  /**
+   * What still stands between the account and ACTIVE (owner decision 2026-12-05: the phone is
+   * optional). A phone someone chose to give must be verified, but only after the email: before
+   * that, every pending account, real or decoy, shows the same list (no enumeration).
+   */
   requirements(account: Account): Requirement[] {
     const missing: Requirement[] = [];
     if (!account.emailVerifiedAt) missing.push('email_verification');
-    if (!account.phoneE164) missing.push('phone');
-    else if (!account.phoneVerifiedAt) missing.push('phone_verification');
+    else if (this.config.phoneVerification && account.phoneE164 && !account.phoneVerifiedAt)
+      missing.push('phone_verification');
     if (account.consentVersion !== this.config.consentVersion) missing.push('consent');
     return missing;
   }
@@ -136,7 +167,7 @@ export class IdentityService {
   async register(
     input: {
       email: string;
-      phone: string;
+      phone?: string | undefined;
       password: string;
       consentVersion: number;
       givenName?: string | undefined;
@@ -148,15 +179,18 @@ export class IdentityService {
     const fields: Array<{ field: string; code: string }> = [];
     const email = canonicalEmail(input.email);
     if (!email) fields.push({ field: 'email', code: 'EMAIL_INVALID' });
-    const phone = normalizePhone(input.phone);
-    if (!phone) fields.push({ field: 'phone', code: 'PHONE_INVALID' });
-    // Refuse a number we could never verify now, not after the email step.
-    else if (!this.smsCapable(phone)) fields.push({ field: 'phone', code: 'PHONE_NOT_SUPPORTED' });
+    let phone: PhoneResult | undefined;
+    try {
+      phone = this.optionalPhone(input.phone);
+    } catch (error) {
+      if (!(error instanceof IdentityError)) throw error;
+      fields.push(...(error.detail.fields ?? []));
+    }
     if (input.consentVersion !== this.config.consentVersion)
       fields.push({ field: 'consentVersion', code: 'CONSENT_OUTDATED' });
     const problem = passwordProblem(input.password);
     if (problem) fields.push({ field: 'password', code: problem });
-    if (fields.length || !email || !phone) throw new IdentityError('VALIDATION_FAILED', { fields });
+    if (fields.length || !email) throw new IdentityError('VALIDATION_FAILED', { fields });
 
     await this.limits.consume('anonymousIp', `register:${ctx.ip}`);
     await this.bots.verify(ctx.botToken, ctx.ip, 'register');
@@ -173,7 +207,7 @@ export class IdentityService {
             id: accountId,
             emailCanonical: email,
             emailDisplay: input.email.normalize('NFC').trim(),
-            phoneE164: phone.e164,
+            phoneE164: phone?.e164 ?? null,
             consentVersion: input.consentVersion,
             consentAt: new Date(),
             givenName: input.givenName ?? null,
@@ -207,8 +241,7 @@ export class IdentityService {
         channel: 'email',
         to: email,
         purpose: 'EMAIL_VERIFY',
-        subject: 'Your Meduzellar verification code',
-        text: `Your Meduzellar verification code is ${created.code}. It expires in 15 minutes. If you did not create an account, ignore this email.`,
+        ...identityEmails.verification(created.code, true),
       });
       return { body: { accountId, verificationPending: true }, session: created.session };
     }
@@ -220,8 +253,7 @@ export class IdentityService {
         channel: 'email',
         to: email,
         purpose: 'DUPLICATE_REGISTRATION',
-        subject: 'Someone tried to create a Meduzellar account with your email',
-        text: 'Someone tried to create a Meduzellar account with this email address. If it was you, sign in, or choose "Forgot password?" on the sign-in page: the reset code also confirms this email. Otherwise you can ignore this email.',
+        ...identityEmails.duplicateRegistration(this.config.publicOrigin),
       });
     } catch (error) {
       if (!(error instanceof IdentityError && error.code === 'RATE_LIMITED')) throw error;
@@ -236,7 +268,7 @@ export class IdentityService {
       return {
         accountId: resolved.accountId,
         state: 'PENDING' as const,
-        requirements: ['email_verification', 'phone_verification'] as Requirement[],
+        requirements: ['email_verification'] as Requirement[],
         providers: [] as string[],
         hasPassword: true,
       };
@@ -332,8 +364,7 @@ export class IdentityService {
       channel: 'email',
       to: account.emailCanonical,
       purpose: 'EMAIL_VERIFY',
-      subject: 'Your Meduzellar verification code',
-      text: `Your Meduzellar verification code is ${challenge.code}. It expires in 15 minutes.`,
+      ...identityEmails.verification(challenge.code, false),
     });
     // An explicit resend that did not go out is a retryable outage, not a silent success.
     if (!sent) throw new IdentityError('DEPENDENCY_UNAVAILABLE');
@@ -359,17 +390,8 @@ export class IdentityService {
         fields: [{ field: 'consentVersion', code: 'CONSENT_OUTDATED' }],
       });
     }
-    const phone = input.phone === undefined ? undefined : normalizePhone(input.phone);
-    if (phone === null)
-      throw new IdentityError('VALIDATION_FAILED', {
-        fields: [{ field: 'phone', code: 'PHONE_INVALID' }],
-      });
-    if (phone && !this.smsCapable(phone))
-      throw new IdentityError('VALIDATION_FAILED', {
-        fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
-      });
-    if (resolved.decoy)
-      return { body: { requirements: ['email_verification', 'phone_verification'] } };
+    const phone = this.optionalPhone(input.phone);
+    if (resolved.decoy) return { body: { requirements: ['email_verification'] } };
 
     const result = await this.store.tx(async (tx) => {
       await lockAccount(tx, resolved.accountId);
@@ -377,7 +399,6 @@ export class IdentityService {
       // ACTIVE accounts come here only to accept a new Terms version (or edit their names);
       // a verified phone cannot change below, so activation rules still hold.
       if (blockedStates.has(account.state)) return { conflict: true as const };
-      if (!account.phoneE164 && !phone) return { missingPhone: true as const };
       const phoneChanged = phone && phone.e164 !== account.phoneE164;
       if (phoneChanged && account.phoneVerifiedAt) return { conflict: true as const };
       const updated = await tx.account.update({
@@ -417,10 +438,6 @@ export class IdentityService {
       return { requirements: this.requirements(updated), session };
     });
     if ('conflict' in result) throw new IdentityError('STATE_CONFLICT');
-    if ('missingPhone' in result)
-      throw new IdentityError('VALIDATION_FAILED', {
-        fields: [{ field: 'phone', code: 'PHONE_REQUIRED' }],
-      });
     return {
       body: { requirements: result.session ? [] : result.requirements },
       ...(result.session ? { session: result.session } : {}),
@@ -684,8 +701,7 @@ export class IdentityService {
           channel: 'email',
           to: account.emailCanonical,
           purpose: 'RECOVERY',
-          subject: 'Reset your Meduzellar password',
-          text: `Your Meduzellar password reset code is ${challenge.code}. It expires in 15 minutes. If you did not ask to reset your password, ignore this email; your password has not changed.`,
+          ...identityEmails.recovery(challenge.code),
         });
       } catch (error) {
         // Throttled destinations get the same public answer.
@@ -793,8 +809,7 @@ export class IdentityService {
       channel: 'email',
       to: result.email,
       purpose: 'SECURITY_NOTICE',
-      subject: 'Your Meduzellar password was changed',
-      text: 'Your Meduzellar password was just changed and all other devices were signed out. If this was not you, reset your password now.',
+      ...identityEmails.passwordChanged(this.config.publicOrigin),
     });
     return {
       body: { signedIn: Boolean(result.session) },

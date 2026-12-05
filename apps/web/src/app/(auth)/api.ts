@@ -77,6 +77,8 @@ export type IdentityConfig = {
   providers: string[];
   /** Public Turnstile site key; null when the API runs without a bot check. */
   turnstileSiteKey: string | null;
+  /** Whether the API can text codes. Off means email-only sign-up (phone optional, unasked). */
+  phoneVerification: boolean;
 };
 
 let configRequest: Promise<IdentityConfig | null> | null = null;
@@ -100,6 +102,7 @@ export function identityConfig(): Promise<IdentityConfig | null> {
         providers: data.providers,
         turnstileSiteKey:
           typeof key === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(key) ? key : null,
+        phoneVerification: data.phoneVerification === true,
       };
     }
     configRequest = null;

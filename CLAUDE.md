@@ -6,7 +6,7 @@
 
 **2026-12-04:** [DSG-03/04 auth UI is authorized, UI only](docs/architecture/AUTH_UI_AUTHORIZATION_2026-12-04.md); B-01 Identity is not.
 
-**2026-12-05:** Identity decisions MA-DEC-016–018 are recorded; [B-01 is authorized for development only](docs/architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md) ([implementation record](docs/architecture/B01_IMPLEMENTATION_RECORD_2026-12-05.md)); production stays closed (G-11).
+**2026-12-05:** Identity decisions MA-DEC-016–018 are recorded; [B-01 is authorized for development only](docs/architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md) ([implementation record](docs/architecture/B01_IMPLEMENTATION_RECORD_2026-12-05.md)); [G-11 is open for Identity registration on Vercel only](docs/architecture/G11_PRODUCTION_AUTHORIZATION_2026-12-05.md); everything else stays closed.
 
 Read [AGENTS.md](AGENTS.md) first. It is the tool-independent governance source, including non-waivable security invariants and phase gates. Then read [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md), [docs/TECH_CARD.md](docs/TECH_CARD.md), the [decision register](docs/architecture/DECISION_REGISTER_HY.md), and affected domain documents. Inspect current Git state and the affected module before acting. Define data owner, public contract, authorization and acceptance tests. Report checks actually run and unresolved blockers.
 

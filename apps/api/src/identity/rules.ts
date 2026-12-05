@@ -57,7 +57,8 @@ export const schemas = {
   register: z
     .object({
       email: z.string().max(320),
-      phone: z.string().max(24),
+      // Optional (owner decision 2026-12-05); refused when phone numbers are off.
+      phone: z.string().max(24).optional(),
       password: z.string().max(512),
       consentVersion: z.number().int().positive(),
       givenName: name,

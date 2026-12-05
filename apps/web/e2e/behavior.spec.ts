@@ -212,7 +212,6 @@ test.describe('Authentication UI', () => {
     });
     await page.goto('/register');
     await page.getByLabel('Email address').fill('person@example.com');
-    await page.getByLabel('Phone number').fill('091 23 45 67');
     await page.getByLabel('Password', { exact: true }).fill('a-long-enough-password');
     await page.getByLabel('Confirm password').fill('a-long-enough-password');
     await page.getByRole('checkbox').check();
@@ -221,11 +220,43 @@ test.describe('Authentication UI', () => {
     expect(body).toMatchObject({ consentVersion: 2 });
   });
 
+  test('without SMS, registration asks for email only and sends no phone', async ({ page }) => {
+    let body: unknown;
+    await mockApi(page, {
+      'GET config': { json: { consentVersion: 1, providers: [], phoneVerification: false } },
+      'POST register': (request) => {
+        body = request.postDataJSON();
+        return {
+          status: 201,
+          json: { accountId: pendingAccount.accountId, verificationPending: true },
+        };
+      },
+      'GET account': { json: pendingAccount },
+    });
+    await page.goto('/register');
+    await expect(page.getByLabel('Email address')).toBeVisible();
+    await expect(page.getByLabel(/Phone number/)).toHaveCount(0);
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByLabel('Password', { exact: true }).fill('a-long-enough-password');
+    await page.getByLabel('Confirm password').fill('a-long-enough-password');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    await expect(page).toHaveURL(/\/account\/complete$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your email');
+    expect(body).toEqual({
+      email: 'person@example.com',
+      password: 'a-long-enough-password',
+      consentVersion: 1,
+      intent: 'USER',
+    });
+  });
+
   test('registration enforces the account contract, then registers through the API', async ({
     page,
   }) => {
     const sent: unknown[] = [];
     await mockApi(page, {
+      'GET config': { json: { consentVersion: 1, providers: [], phoneVerification: true } },
       'POST register': (request) => {
         sent.push(request.postDataJSON());
         return sent.length === 1
@@ -246,7 +277,7 @@ test.describe('Authentication UI', () => {
       'GET account': { json: pendingAccount },
     });
     await page.goto('/register');
-    await expect(page.getByLabel('Phone number')).toHaveAttribute('required', '');
+    await expect(page.getByLabel('Phone number (optional)')).not.toHaveAttribute('required');
     await expect(page.getByRole('button', { name: 'Country: Armenia +374' })).toBeVisible();
     await page.getByLabel('Phone number').fill('91a234567');
     await page.getByLabel('Email address').fill('person@example.com');
@@ -257,9 +288,6 @@ test.describe('Authentication UI', () => {
     await expect(page.getByText('The passwords do not match.')).toBeVisible();
     await expect(page.getByText(/Accept the Terms of Service/)).toBeVisible();
     await expect(page.getByText('Use digits only.')).toBeVisible();
-    await page.getByLabel('Phone number').fill('');
-    await page.getByRole('button', { name: 'Create Account' }).click();
-    await expect(page.getByText('Enter your phone number.')).toBeVisible();
     await page.getByLabel('Phone number').fill('12');
     await page.getByRole('button', { name: 'Create Account' }).click();
     await expect(page.getByText('Enter a valid phone number for Armenia (+374).')).toBeVisible();
@@ -369,6 +397,9 @@ test.describe('Authentication UI', () => {
   test('the country picker searches by name or code and works from the keyboard', async ({
     page,
   }) => {
+    await mockApi(page, {
+      'GET config': { json: { consentVersion: 1, providers: [], phoneVerification: true } },
+    });
     await page.goto('/register');
     const trigger = page.getByRole('button', { name: 'Country: Armenia +374' });
     await trigger.click();
@@ -595,6 +626,34 @@ test.describe('Password recovery (DSG-19)', () => {
     await page.getByRole('link', { name: 'Back to Sign in' }).click();
     await expect(page).toHaveURL(/\/login$/);
   });
+
+  test('each code digit is drawn centered in its own cell', async ({ page }) => {
+    await mockApi(page, { 'POST recovery': () => ({ status: 202 }) });
+    await page.goto('/account/recovery');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    const input = page.getByLabel('Code from your email');
+    // A pasted code with spaces, as copied from the email, keeps its six digits.
+    await input.fill('749 11');
+    await expect(input).toHaveValue('74911');
+    const cells = input.locator('xpath=following-sibling::span[1]/span');
+    await expect(cells).toHaveText(['7', '4', '9', '1', '1', '']);
+    // The field's own text is invisible, so only the cells show digits.
+    expect(await input.evaluate((element) => getComputedStyle(element).color)).toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+    for (let index = 0; index < 5; index++) {
+      const box = (await cells.nth(index).boundingBox())!;
+      const glyph = await cells.nth(index).evaluate((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const rect = range.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      });
+      expect(Math.abs(glyph.x - (box.x + box.width / 2))).toBeLessThan(2);
+      expect(Math.abs(glyph.y - (box.y + box.height / 2))).toBeLessThan(3);
+    }
+  });
 });
 
 test.describe('Bot check (Cloudflare Turnstile)', () => {
@@ -638,7 +697,6 @@ test.describe('Bot check (Cloudflare Turnstile)', () => {
     });
     await page.goto('/register');
     await page.getByLabel('Email address').fill('person@example.com');
-    await page.getByLabel('Phone number').fill('091 23 45 67');
     await page.getByLabel('Password', { exact: true }).fill('a-long-enough-password');
     await page.getByLabel('Confirm password').fill('a-long-enough-password');
     await page.getByRole('checkbox').check();
