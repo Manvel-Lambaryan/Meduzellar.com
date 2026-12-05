@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -8,44 +9,102 @@ export const metadata: Metadata = {
   title: '404: Page Not Found | Meduzellar',
 };
 
+/** Decorative drifting light motes: [left %, size rem, duration s, delay s]. */
+const motes: ReadonlyArray<readonly [number, number, number, number]> = [
+  [6, 0.35, 11, 0.4],
+  [14, 0.22, 9, 3.1],
+  [23, 0.3, 13, 1.6],
+  [31, 0.18, 8, 5.2],
+  [42, 0.4, 14, 2.4],
+  [49, 0.2, 10, 6.8],
+  [57, 0.28, 12, 0.9],
+  [64, 0.16, 9, 4.3],
+  [71, 0.34, 15, 2.9],
+  [79, 0.24, 10, 7.4],
+  [86, 0.3, 12, 1.2],
+  [94, 0.2, 11, 5.8],
+];
+
+/**
+ * Meduza with a neon layer traced from her sign's light bar: the bar breathes
+ * while two comets of light chase around it, and the artwork stays put.
+ */
+function MeduzaFigure({ className, sizes }: { className: string | undefined; sizes: string }) {
+  return (
+    <div className={[styles.meduza, className].filter(Boolean).join(' ')} aria-hidden="true">
+      <div className={styles.meduzaFloat}>
+        <img
+          className={styles.meduzaArt}
+          src="/brand/404/meduza.webp"
+          srcSet="/brand/404/meduza-560.webp 560w, /brand/404/meduza.webp 1000w"
+          sizes={sizes}
+          alt=""
+          width={1000}
+          height={961}
+          loading="lazy"
+          decoding="async"
+        />
+        <Image
+          className={styles.signNeon}
+          src="/brand/404/meduza-sign-neon.webp"
+          alt=""
+          width={433}
+          height={445}
+          loading="lazy"
+          unoptimized
+        />
+        <span className={styles.signDim} />
+        <span className={styles.signChase} />
+      </div>
+    </div>
+  );
+}
+
 export default function NotFound() {
   return (
     <NotFoundShell>
       <main className={styles.hero} aria-labelledby="not-found-title">
-        <div className={styles.scene} aria-hidden="true">
-          <Image
-            src="/brand/404/lab-foreground.webp"
-            className={styles.foreground}
-            width={696}
-            height={413}
-            alt=""
-            unoptimized
-          />
-          <picture className={styles.stage}>
-            <source
-              type="image/avif"
-              srcSet="/brand/404/meduza-stage-480.avif 480w, /brand/404/meduza-stage-823.avif 823w"
-              sizes="(max-width: 56rem) min(100vw, 39rem), 59vw"
+        <div className={styles.motes} aria-hidden="true">
+          {motes.map(([left, size, duration, delay]) => (
+            <span
+              key={left}
+              style={
+                {
+                  '--mote-left': `${left}%`,
+                  '--mote-size': `${size}rem`,
+                  '--mote-duration': `${duration}s`,
+                  '--mote-delay': `${delay}s`,
+                } as CSSProperties
+              }
             />
+          ))}
+        </div>
+        {/* Desktop: a cover-fitted box keeps Meduza centred over the backdrop podium. */}
+        <div className={styles.scene} aria-hidden="true">
+          <div className={styles.sceneBox}>
             <Image
-              src="/brand/404/meduza-stage.webp"
+              className={styles.backdrop}
+              src="/brand/404/lab-backdrop.webp"
               alt=""
-              width={823}
-              height={734}
-              fetchPriority="high"
-              loading="eager"
+              width={1591}
+              height={863}
+              loading="lazy"
               unoptimized
             />
-          </picture>
+            <div className={styles.termPatch} />
+            <div className={styles.terminal}>
+              <span className={styles.termLine}>$ cd ./lost-page</span>
+              <span className={`${styles.termLine} ${styles.termErr}`}>404: page not found</span>
+              <span className={styles.termLine}>$ meduza --go home</span>
+              <span className={`${styles.termLine} ${styles.termOk}`}>ok: portal is ready</span>
+            </div>
+            <div className={styles.copyShade} />
+            <div className={styles.podiumLight} />
+            <MeduzaFigure className={styles.sceneMeduza} sizes="42vw" />
+          </div>
         </div>
-        <div className={styles.laboratory} aria-hidden="true">
-          <span className={styles.code}>{'</>'}</span>
-          <pre className={styles.terminal}>
-            <span>$ meduzellar --status</span>
-            <strong>&gt; 404 Not Found</strong>
-            <span>$ _</span>
-          </pre>
-        </div>
+        {/* Narrow screens: Meduza sits above the copy. */}
+        <MeduzaFigure className={styles.stage} sizes="min(78vw, 24rem)" />
         <div className={styles.copy}>
           <Image
             src="/brand/404/crystalline-404.webp"

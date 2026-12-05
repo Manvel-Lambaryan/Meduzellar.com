@@ -33,16 +33,16 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 | View | Path | Status |
 | --- | --- | --- |
-| Desktop light | `desktop-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Desktop dark | `desktop-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile light | `mobile-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile dark | `mobile-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop light | `desktop-light.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop dark | `desktop-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile light | `mobile-light.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile dark | `mobile-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
+Optional `tablet-light.webp` and `tablet-dark.webp` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
 
 ## Source and crop provenance
 
-- `desktop-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_18_16 PM.png`; crop `[690, 408, 1346, 751]`; 656x343 px. Classification confidence: HIGH.
-- `desktop-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_18_10 PM.png`; crop `[692, 425, 1352, 758]`; 660x333 px. Classification confidence: HIGH.
-- `mobile-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_11 PM.png`; crop `[920, 403, 1136, 738]`; 216x335 px. Classification confidence: HIGH.
-- `mobile-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_11 PM.png`; crop `[920, 61, 1136, 397]`; 216x336 px. Classification confidence: HIGH.
+- `desktop-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_18_16 PM.webp`; crop `[690, 408, 1346, 751]`; 656x343 px. Classification confidence: HIGH.
+- `desktop-light.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_18_10 PM.webp`; crop `[692, 425, 1352, 758]`; 660x333 px. Classification confidence: HIGH.
+- `mobile-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_11 PM.webp`; crop `[920, 403, 1136, 738]`; 216x335 px. Classification confidence: HIGH.
+- `mobile-light.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_11 PM.webp`; crop `[920, 61, 1136, 397]`; 216x336 px. Classification confidence: HIGH.

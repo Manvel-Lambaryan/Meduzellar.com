@@ -25,9 +25,9 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 | View | Path | Status |
 | --- | --- | --- |
-| Desktop light | `desktop-light.png` | MISSING_REFERENCE |
-| Desktop dark | `desktop-dark.png` | MISSING_REFERENCE |
-| Mobile light | `mobile-light.png` | MISSING_REFERENCE |
-| Mobile dark | `mobile-dark.png` | MISSING_REFERENCE |
+| Desktop light | `desktop-light.webp` | MISSING_REFERENCE |
+| Desktop dark | `desktop-dark.webp` | MISSING_REFERENCE |
+| Mobile light | `mobile-light.webp` | MISSING_REFERENCE |
+| Mobile dark | `mobile-dark.webp` | MISSING_REFERENCE |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. No visual comparison or rendered validation has occurred. Phase B remains NOT_GRANTED.
+Optional `tablet-light.webp` and `tablet-dark.webp` are absent. No visual comparison or rendered validation has occurred. Phase B remains NOT_GRANTED.
