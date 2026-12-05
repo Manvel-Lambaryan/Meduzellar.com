@@ -15,6 +15,11 @@ export interface GoogleConfig {
 export interface IdentityConfig {
   readonly production: boolean;
   readonly publicOrigin: string;
+  /**
+   * Origins accepted on unsafe requests (CSRF guard): the public origin, plus outside
+   * production its loopback twin (`localhost` and `127.0.0.1` name the same local server).
+   */
+  readonly trustedOrigins: readonly string[];
   readonly cookieSecure: boolean;
   readonly codePepper: Buffer;
   readonly dataKey: Buffer;
@@ -107,9 +112,18 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     google = { clientId, clientSecret, redirectUri, issuer };
   }
 
+  const trustedOrigins = [publicOrigin.origin];
+  const loopbackTwin = { localhost: '127.0.0.1', '127.0.0.1': 'localhost' }[publicOrigin.hostname];
+  if (!production && loopbackTwin) {
+    const twin = new URL(publicOrigin.origin);
+    twin.hostname = loopbackTwin;
+    trustedOrigins.push(twin.origin);
+  }
+
   return {
     production,
     publicOrigin: publicOrigin.origin,
+    trustedOrigins,
     cookieSecure: production || env.IDENTITY_COOKIE_SECURE === '1',
     codePepper: secret(env, 'IDENTITY_CODE_PEPPER'),
     dataKey: secret(env, 'IDENTITY_DATA_KEY').subarray(0, 32),

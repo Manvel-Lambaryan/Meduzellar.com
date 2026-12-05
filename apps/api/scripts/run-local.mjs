@@ -32,6 +32,7 @@ const exact = new Set([
   'MDZ_DATABASE_API_REPLICAS',
   'MDZ_DATABASE_WORKER_CONNECTIONS',
   'MDZ_DATABASE_RESERVED_CONNECTIONS',
+  'MDZ_DATABASE_OWNER_POOL_MAX',
   ...databaseOwners.map((owner) => 'MDZ_DATABASE_' + owner.toUpperCase() + '_URL'),
   // B-01 Identity
   'IDENTITY_ENABLED',

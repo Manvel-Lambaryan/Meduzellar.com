@@ -7,9 +7,10 @@ import { CodeField, maskPhone, Steps, useCountdown, type Step } from './account-
 import {
   api,
   codeMessage,
-  consentVersion,
   fieldMessages,
   generalMessage,
+  identityConfig,
+  refreshIdentityConfig,
   type AccountStatus,
   type ApiError,
   type Requirement,
@@ -145,17 +146,29 @@ export function CompleteAccount() {
     const resolved = needsPhone ? resolvePhone(country as CountryCode, phone) : undefined;
     const intent = readWorkspaceIntent();
     setBusy(true);
+    const config = await identityConfig();
+    if (!config) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'UNAVAILABLE' }));
+      return;
+    }
     const result = await api<{ requirements: Requirement[] }>('account/completion', {
       body: {
         ...(resolved ? { phone: resolved.e164 } : {}),
-        consentVersion,
+        consentVersion: config.consentVersion,
         ...(intent ? { intent } : {}),
       },
     });
     setBusy(false);
     if (!result.ok) {
       const phoneProblem = result.error.fields?.find((problem) => problem.field === 'phone');
-      if (phoneProblem) {
+      const consentProblem = result.error.fields?.find(
+        (problem) => problem.code === 'CONSENT_OUTDATED',
+      );
+      if (consentProblem) {
+        refreshIdentityConfig();
+        setStatus(fieldMessages.CONSENT_OUTDATED!);
+      } else if (phoneProblem) {
         const fieldErrors = {
           [field.phone]: fieldMessages[phoneProblem.code] ?? 'Check your phone number.',
         };

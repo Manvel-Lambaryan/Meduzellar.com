@@ -9,9 +9,15 @@ import {
 import { b64, keyedHash } from './crypto.js';
 import { IdentityError } from './errors.js';
 
-/** Initial rate policy (B-01 plan §10); versioned configuration later. */
+/**
+ * Rate policy (B-01 plan §10, revised 2026-12-05; see the implementation record).
+ * Sign-in: 5 per account from one IP, so one attacker cannot lock a person out from every
+ * network; 20 per account across all IPs against distributed guessing; 20 per IP, where
+ * successful sign-ins are given back, so people sharing a NAT are not blocked by each other.
+ */
 export const limits = {
-  signInAccount: { points: 5, duration: 15 * 60 },
+  signInAccountIp: { points: 5, duration: 15 * 60 },
+  signInAccount: { points: 20, duration: 15 * 60 },
   signInIp: { points: 20, duration: 15 * 60 },
   anonymousIp: { points: 10, duration: 15 * 60 },
   sendAccount: { points: 5, duration: 15 * 60 },
@@ -79,6 +85,15 @@ export class RateLimits {
       const state = await this.limiters.get(name)!.get(this.key(subject));
       if (!state || state.remainingPoints > 0) return 0;
       return Math.ceil(state.msBeforeNext / 1000);
+    } catch {
+      throw new IdentityError('DEPENDENCY_UNAVAILABLE');
+    }
+  }
+
+  /** Gives back points consumed for an attempt that turned out legitimate. */
+  async reward(name: LimitName, subject: string, points = 1): Promise<void> {
+    try {
+      await this.limiters.get(name)!.reward(this.key(subject), points);
     } catch {
       throw new IdentityError('DEPENDENCY_UNAVAILABLE');
     }

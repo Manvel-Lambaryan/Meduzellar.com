@@ -13,17 +13,32 @@ function configuredInteger(key: string, minimum: number): number {
   return number;
 }
 
-function ownerCapacity(): number {
+/**
+ * Connections per owner pool. Optional and 1 by default (the original budget); raise it so
+ * concurrent requests of one owner do not queue behind a single connection.
+ */
+export function ownerPoolSize(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.MDZ_DATABASE_OWNER_POOL_MAX;
+  if (raw === undefined || raw === '') return 1;
+  const number = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < 1 || number > 20) {
+    throw new Error('Invalid database pool configuration');
+  }
+  return number;
+}
+
+function ownerCapacity(): { owners: number; poolSize: number } {
   const ownersPerApi = configuredInteger('MDZ_DATABASE_API_OWNER_POOLS', 1);
   const limit = configuredInteger('MDZ_DATABASE_CONNECTION_LIMIT', 1);
   const apiReplicas = configuredInteger('MDZ_DATABASE_API_REPLICAS', 1);
   const workerConnections = configuredInteger('MDZ_DATABASE_WORKER_CONNECTIONS', 0);
   const reserve = configuredInteger('MDZ_DATABASE_RESERVED_CONNECTIONS', 1);
-  const required = apiReplicas * (ownersPerApi + 2) + workerConnections + reserve;
+  const poolSize = ownerPoolSize();
+  const required = apiReplicas * (ownersPerApi * poolSize + 2) + workerConnections + reserve;
   if (ownersPerApi > databaseOwners.length || required > limit) {
     throw new Error('Database connection budget unavailable');
   }
-  return ownersPerApi;
+  return { owners: ownersPerApi, poolSize };
 }
 
 /**
@@ -62,7 +77,8 @@ export class OwnerDatabaseError extends Error {
   }
 }
 
-function classify(error: unknown): OwnerDatabaseError {
+/** @internal exported for tests */
+export function classify(error: unknown): OwnerDatabaseError {
   if (error instanceof OwnerDatabaseError) return error;
   const code = (error as { code?: unknown })?.code;
   const cause = (error as { cause?: { code?: unknown; originalCode?: unknown } })?.cause;
@@ -70,6 +86,9 @@ function classify(error: unknown): OwnerDatabaseError {
     (value): value is string => typeof value === 'string' && /^[0-9A-Z]{5}$/.test(value),
   );
   if (code === 'P2002' || sqlState === '23505') return new OwnerDatabaseError('CONFLICT');
+  // Interactive transaction could not start in time (maxWait) or ran past its timeout: the
+  // database is busy, not broken. Callers answer 503 so clients may retry.
+  if (code === 'P2028') return new OwnerDatabaseError('UNAVAILABLE');
   if (code === 'P2034' || sqlState === '40001' || sqlState === '40P01') {
     return new OwnerDatabaseError('RETRYABLE');
   }
@@ -120,11 +139,12 @@ export class OwnerDatabaseService implements OnModuleDestroy {
     }
     let current = this.active.get(owner);
     if (!current) {
-      if (this.active.size >= ownerCapacity()) {
+      const capacity = ownerCapacity();
+      if (this.active.size >= capacity.owners) {
         throw new OwnerDatabaseError('UNAVAILABLE');
       }
       const url = connectionFor(owner);
-      current = this.start(url).catch(() => {
+      current = this.start(url, capacity.poolSize).catch(() => {
         this.active.delete(owner);
         throw new OwnerDatabaseError('UNAVAILABLE');
       });
@@ -163,10 +183,10 @@ export class OwnerDatabaseService implements OnModuleDestroy {
     );
   }
 
-  private async start(connectionString: string): Promise<OwnerResources> {
+  private async start(connectionString: string, max: number): Promise<OwnerResources> {
     const pool = new Pool({
       connectionString,
-      max: 1,
+      max,
       connectionTimeoutMillis: 2500,
       idleTimeoutMillis: 10000,
       query_timeout: 5000,

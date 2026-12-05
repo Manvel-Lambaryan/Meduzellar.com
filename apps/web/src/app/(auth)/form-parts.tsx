@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { readWorkspaceIntent } from '../../components/workspace-intent';
-import { api, generalMessage } from './api';
+import { api, generalMessage, identityConfig } from './api';
 import styles from './auth.module.css';
 
 /*
@@ -203,9 +203,8 @@ function useEnabledProviders(): readonly string[] {
   const [enabled, setEnabled] = useState<readonly string[]>([]);
   useEffect(() => {
     let active = true;
-    void api<{ providers: string[] }>('providers').then((result) => {
-      if (active && result.ok && Array.isArray(result.data?.providers))
-        setEnabled(result.data.providers);
+    void identityConfig().then((config) => {
+      if (active && config) setEnabled(config.providers);
     });
     return () => {
       active = false;

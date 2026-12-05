@@ -1,7 +1,7 @@
 import type { ArgumentsHost } from '@nestjs/common';
 import { createHash, createHmac } from 'node:crypto';
 import type { Request, Response } from 'express';
-import { guardUnsafeMethods } from '../security.js';
+import { guardUnsafeMethods, jsonBodyErrors } from '../security.js';
 import { setCookie } from './cookies.js';
 import {
   b64,
@@ -117,6 +117,10 @@ describe('identity rules', () => {
     expect(schemas.oauthStart.safeParse({ returnPath: 'https://evil.example' }).success).toBe(
       false,
     );
+    // Sign-in takes exactly email and password (no unused MFA field).
+    const signIn = { email: 'a@example.com', password: 'x' };
+    expect(schemas.signIn.safeParse(signIn).success).toBe(true);
+    expect(schemas.signIn.safeParse({ ...signIn, mfaCode: '123456' }).success).toBe(false);
   });
 });
 
@@ -127,6 +131,21 @@ describe('identity configuration', () => {
     expect(config.cookieSecure).toBe(false);
     expect(config.google).toBeUndefined();
     expect([...config.smsCountryAllowlist]).toEqual(['AM']);
+  });
+
+  it('trusts the loopback twin of the public origin only outside production', () => {
+    expect(readIdentityConfig(baseEnv).trustedOrigins).toEqual([
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+    ]);
+    expect(
+      readIdentityConfig({ ...baseEnv, PLATFORM_PUBLIC_ORIGIN: 'http://127.0.0.1:3000' })
+        .trustedOrigins,
+    ).toEqual(['http://127.0.0.1:3000', 'http://localhost:3000']);
+    expect(
+      readIdentityConfig({ ...baseEnv, PLATFORM_PUBLIC_ORIGIN: 'https://app.example' })
+        .trustedOrigins,
+    ).toEqual(['https://app.example']);
   });
 
   it('requires strong secrets', () => {
@@ -249,6 +268,29 @@ describe('unsafe method guard (CSRF)', () => {
     });
   });
 
+  it('accepts every trusted origin and nothing else', () => {
+    const twin = guardUnsafeMethods(['http://localhost:3000', 'http://127.0.0.1:3000']);
+    const call = (origin: string) => {
+      let passed = false;
+      twin(
+        {
+          path: '/api/v1/auth/sessions',
+          method: 'POST',
+          headers: { ...json, origin },
+        } as unknown as Request,
+        fakeResponse().res,
+        () => {
+          passed = true;
+        },
+      );
+      return passed;
+    };
+    expect(call('http://127.0.0.1:3000')).toBe(true);
+    expect(call('http://localhost:3000')).toBe(true);
+    expect(call('http://localhost:3001')).toBe(false);
+    expect(call('null')).toBe(false);
+  });
+
   it('allows a body-less same-origin DELETE and passes safe methods', () => {
     expect(run({ method: 'DELETE', headers: { origin: 'http://localhost:3000' } }).passed).toBe(
       true,
@@ -345,5 +387,38 @@ describe('identity error envelope', () => {
     new IdentityExceptionFilter().catch(new Error('SELECT * FROM identity.account'), host(res));
     expect(state.status).toBe(500);
     expect(JSON.stringify(state.body)).not.toContain('SELECT');
+  });
+});
+
+describe('JSON body errors', () => {
+  it('answers malformed or oversized JSON with the 400 envelope, never an HTML page', () => {
+    for (const type of ['entity.parse.failed', 'entity.too.large', 'charset.unsupported']) {
+      const { res, state } = fakeResponse();
+      let forwarded = false;
+      jsonBodyErrors({ type }, {} as Request, res, () => {
+        forwarded = true;
+      });
+      expect(forwarded).toBe(false);
+      expect(state.status).toBe(400);
+      expect(state.headers['Cache-Control']).toBe('no-store');
+      expect(state.body).toEqual({
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'Request is not valid',
+          correlationId: 'req-1',
+        },
+      });
+    }
+  });
+
+  it('passes other errors on unchanged', () => {
+    const { res, state } = fakeResponse();
+    const error = new Error('other');
+    let forwarded: unknown;
+    jsonBodyErrors(error, {} as Request, res, (value?: unknown) => {
+      forwarded = value;
+    });
+    expect(forwarded).toBe(error);
+    expect(state.status).toBe(0);
   });
 });

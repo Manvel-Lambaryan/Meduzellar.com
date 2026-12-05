@@ -4,9 +4,6 @@
  * localStorage or readable by scripts.
  */
 
-/** Current Terms of Service / Privacy Policy version; the API rejects a stale one. */
-export const consentVersion = 1;
-
 export type FieldProblem = { field: string; code: string };
 
 export type ApiError = {
@@ -68,6 +65,37 @@ export async function api<T = null>(
   };
 }
 
+/** Server settings the forms depend on (`GET /auth/config`). */
+export type IdentityConfig = { consentVersion: number; providers: string[] };
+
+let configRequest: Promise<IdentityConfig | null> | null = null;
+
+/**
+ * The current Terms of Service / Privacy Policy version and enabled providers, read once per
+ * page load. A failed read is not cached, so the next call retries.
+ */
+export function identityConfig(): Promise<IdentityConfig | null> {
+  configRequest ??= api<IdentityConfig>('config').then((result) => {
+    const data = result.ok ? result.data : null;
+    if (
+      data &&
+      Number.isInteger(data.consentVersion) &&
+      data.consentVersion > 0 &&
+      Array.isArray(data.providers)
+    ) {
+      return data;
+    }
+    configRequest = null;
+    return null;
+  });
+  return configRequest;
+}
+
+/** Forget the cached settings (after the API reports CONSENT_OUTDATED). */
+export function refreshIdentityConfig(): void {
+  configRequest = null;
+}
+
 function minutes(seconds: number | undefined): string {
   if (!seconds || seconds < 60) return 'a minute';
   const value = Math.ceil(seconds / 60);
@@ -98,7 +126,8 @@ export const fieldMessages: Record<string, string> = {
   EMAIL_INVALID: 'Enter a valid email address, like name@example.com.',
   PHONE_INVALID: 'Enter a valid phone number.',
   PHONE_REQUIRED: 'Enter your phone number.',
-  PHONE_NOT_SUPPORTED: 'We can’t send a code to this number right now.',
+  PHONE_NOT_SUPPORTED:
+    'Use a mobile number from a supported country. We can’t text a code to this one.',
   PHONE_UNAVAILABLE: 'This number can’t be used. Try another number.',
   PASSWORD_TOO_SHORT: 'Use at least 12 characters.',
   PASSWORD_TOO_LONG: 'This password is too long.',
@@ -106,6 +135,8 @@ export const fieldMessages: Record<string, string> = {
   CONSENT_OUTDATED: 'The Terms of Service changed. Reload the page and accept them again.',
   CODE_EXPIRED: 'Request a new code.',
   EMAIL_NOT_VERIFIED: 'Verify your email first.',
+  ACCOUNT_UNAVAILABLE: 'This account can’t be used right now. Contact support for help.',
+  NAME_INVALID: 'Use up to 100 characters.',
 };
 
 export function codeMessage(error: ApiError): string {

@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { CodeField, Steps, type Step } from './account-parts';
 import { api, codeMessage, fieldMessages, generalMessage } from './api';
@@ -32,6 +33,7 @@ const stages: Array<{ key: Stage; label: string }> = [
  */
 export function RecoveryForm() {
   const id = useId();
+  const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const [stage, setStage] = useState<Stage>('email');
   const [errors, setErrors] = useState<Errors>({});
@@ -106,9 +108,14 @@ export function RecoveryForm() {
     }
     if (busy) return;
     setBusy(true);
-    const result = await api('recovery/complete', {
+    const result = await api<{ signedIn: boolean }>('recovery/complete', {
       body: { challenge: code, newPassword: password },
     });
+    if (result.ok && result.data?.signedIn) {
+      // This browser is signed in; every other device was signed out.
+      router.push('/account/complete');
+      return;
+    }
     setBusy(false);
     if (result.ok) {
       setStatus('');

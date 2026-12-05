@@ -72,7 +72,6 @@ export const schemas = {
     .object({
       email: z.string().max(320),
       password: z.string().max(512),
-      mfaCode: z.string().max(16).optional(),
     })
     .strict(),
   complete: z

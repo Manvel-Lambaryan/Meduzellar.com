@@ -8,7 +8,7 @@ import {
   subscribeToWorkspaceIntent,
   type WorkspaceIntent,
 } from '../../components/workspace-intent';
-import { api, consentVersion, fieldMessages, generalMessage } from './api';
+import { api, fieldMessages, generalMessage, identityConfig, refreshIdentityConfig } from './api';
 import { AuthSwitchLink } from './auth-shell';
 import styles from './auth.module.css';
 import {
@@ -96,13 +96,19 @@ export function RegisterForm() {
     if (busy || !resolved) return;
     setBusy(true);
     setStatus('Creating your account…');
+    const config = await identityConfig();
+    if (!config) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'UNAVAILABLE' }));
+      return;
+    }
     const optional = (key: string) => String(data.get(key) ?? '').trim() || undefined;
     const result = await api('register', {
       body: {
         email: String(data.get(field.email) ?? '').trim(),
         phone: resolved.e164,
         password,
-        consentVersion,
+        consentVersion: config.consentVersion,
         givenName: optional(field.first),
         familyName: optional(field.last),
         intent,
@@ -113,16 +119,23 @@ export function RegisterForm() {
       return;
     }
     setBusy(false);
+    if (result.error.fields?.some((problem) => problem.code === 'CONSENT_OUTDATED'))
+      refreshIdentityConfig();
     const keys: Record<string, string> = {
       email: field.email,
       phone: field.phone,
       password: field.password,
       consentVersion: field.consent,
+      givenName: field.first,
+      familyName: field.last,
     };
     const fromServer: Errors = {};
     for (const problem of result.error.fields ?? []) {
       const key = keys[problem.field];
-      if (key) fromServer[key] = fieldMessages[problem.code] ?? 'Check this field.';
+      if (!key) continue;
+      const isName = problem.field === 'givenName' || problem.field === 'familyName';
+      fromServer[key] =
+        fieldMessages[isName ? 'NAME_INVALID' : problem.code] ?? 'Check this field.';
     }
     if (Object.keys(fromServer).length) {
       setErrors(fromServer);
@@ -163,17 +176,29 @@ export function RegisterForm() {
           ))}
         </fieldset>
         <div className={styles.row}>
-          <Field id={field.first} label="First name (optional)" icon="user" hideLabel>
+          <Field
+            id={field.first}
+            label="First name (optional)"
+            icon="user"
+            hideLabel
+            error={errors[field.first]}
+          >
             <input
-              {...inputProps(field.first, undefined)}
+              {...inputProps(field.first, errors[field.first])}
               autoComplete="given-name"
               maxLength={100}
               placeholder="First Name"
             />
           </Field>
-          <Field id={field.last} label="Last name (optional)" icon="user" hideLabel>
+          <Field
+            id={field.last}
+            label="Last name (optional)"
+            icon="user"
+            hideLabel
+            error={errors[field.last]}
+          >
             <input
-              {...inputProps(field.last, undefined)}
+              {...inputProps(field.last, errors[field.last])}
               autoComplete="family-name"
               maxLength={100}
               placeholder="Last Name"

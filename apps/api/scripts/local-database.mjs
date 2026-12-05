@@ -47,7 +47,9 @@ if (
 ) {
   fail('Unexpected schema list.');
 }
-const runtimeRoles = ['mdz_api_identity'];
+// Every login role a migration grants to: Identity's API role and the web app's early-access
+// writer (20261204000100_early_access_signup fails without it).
+const runtimeRoles = ['mdz_api_identity', 'mdz_web_early_access'];
 
 async function withClient(url, action) {
   const client = new pg.Client({ connectionString: url.href, connectionTimeoutMillis: 5000 });

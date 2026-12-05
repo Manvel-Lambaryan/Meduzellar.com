@@ -1,13 +1,21 @@
 import type { MessageSender } from '../notifications/messaging.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
+import { IdentityAudit } from './audit.js';
+import { VerificationCodes } from './challenges.js';
 import { newToken, open, seal, sameHash, sha256, uuidv7 } from './crypto.js';
+import { deliver } from './delivery.js';
 import { IdentityError } from './errors.js';
 import type { IdentityConfig } from './identity.config.js';
-import type { IdentityService, Outcome, RequestContext } from './identity.service.js';
+import type { Outcome, RequestContext } from './identity.service.js';
 import type { OidcClaims, OidcProvider } from './oidc.js';
 import type { RateLimits } from './protection.js';
 import { canonicalEmail, returnPaths } from './rules.js';
-import type { IssuedSession, ResolvedSession, Sessions } from './sessions.js';
+import {
+  blockedStates,
+  type IssuedSession,
+  type ResolvedSession,
+  type Sessions,
+} from './sessions.js';
 import { lockAccount, type IdentityStore } from './store.js';
 
 const transactionLifetime = 10 * 60 * 1000;
@@ -24,15 +32,20 @@ export type CallbackResult = Outcome<null> & { redirect: string };
  * needs proof of ownership of the existing account.
  */
 export class OAuthService {
+  private readonly codes: VerificationCodes;
+  private readonly audit: IdentityAudit;
+
   constructor(
     private readonly config: IdentityConfig,
     private readonly store: IdentityStore,
     private readonly sessions: Sessions,
     private readonly limits: RateLimits,
-    private readonly identity: IdentityService,
     private readonly email: MessageSender,
     private readonly providers: ReadonlyMap<string, OidcProvider>,
-  ) {}
+  ) {
+    this.codes = new VerificationCodes(config.codePepper);
+    this.audit = new IdentityAudit(config.codePepper);
+  }
 
   enabledProviders(): string[] {
     return [...this.providers.keys()];
@@ -151,8 +164,7 @@ export class OAuthService {
           include: { account: true },
         });
         if (linked) {
-          if (linked.account.state === 'LOCKED' || linked.account.state === 'SUSPENDED')
-            return { outcome: 'failed' as const };
+          if (blockedStates.has(linked.account.state)) return { outcome: 'failed' as const };
           await tx.externalIdentity.update({
             where: { id: linked.id },
             data: { lastUsedAt: new Date() },
@@ -163,7 +175,7 @@ export class OAuthService {
               { id: current.id, accountId: current.accountId },
               'rotated',
             );
-          await this.identity.event(tx, linked.accountId, 'signed_in_oauth', ctx.ip);
+          await this.audit.event(tx, linked.accountId, 'signed_in_oauth', ctx.ip);
           const active = linked.account.state === 'ACTIVE';
           const session = await this.sessions.issue(
             tx,
@@ -193,7 +205,7 @@ export class OAuthService {
               expiresAt: new Date(Date.now() + pendingLinkLifetime),
             },
           });
-          await this.identity.event(tx, existing.id, 'link_pending', ctx.ip);
+          await this.audit.event(tx, existing.id, 'link_pending', ctx.ip);
           return { outcome: 'link_required' as const, link };
         }
 
@@ -220,21 +232,21 @@ export class OAuthService {
             lastUsedAt: new Date(),
           },
         });
-        await this.identity.outbox(
+        await this.audit.outbox(
           tx,
           'identity.user_registered',
           accountId,
           { accountId },
           ctx.correlationId,
         );
-        await this.identity.outbox(
+        await this.audit.outbox(
           tx,
           'identity.external_identity_linked',
           accountId,
           { accountId, provider: provider.name },
           ctx.correlationId,
         );
-        await this.identity.event(tx, accountId, 'registered_oauth', ctx.ip);
+        await this.audit.event(tx, accountId, 'registered_oauth', ctx.ip);
         if (current && !current.decoy)
           await this.sessions.revoke(
             tx,
@@ -309,7 +321,7 @@ export class OAuthService {
     }
     const challenge = await this.store.tx(async (tx) => {
       await lockAccount(tx, link.targetAccountId);
-      return this.identity.newChallenge(
+      return this.codes.newChallenge(
         tx,
         link.targetAccountId,
         'LINK_PROOF',
@@ -317,7 +329,8 @@ export class OAuthService {
         link.bindingHash,
       );
     });
-    await this.email.send({
+    // Always 202: a lost proof email answers like an ineligible link (the person can ask again).
+    await deliver(this.email, {
       channel: 'email',
       to: link.account.emailCanonical,
       purpose: 'LINK_PROOF',
@@ -352,7 +365,7 @@ export class OAuthService {
       .tx(async (tx) => {
         await lockAccount(tx, link.targetAccountId);
         if (code) {
-          const check = await this.identity.checkCode(
+          const check = await this.codes.checkCode(
             tx,
             link.targetAccountId,
             'LINK_PROOF',
@@ -376,14 +389,14 @@ export class OAuthService {
             lastUsedAt: new Date(),
           },
         });
-        await this.identity.outbox(
+        await this.audit.outbox(
           tx,
           'identity.external_identity_linked',
           link.targetAccountId,
           { accountId: link.targetAccountId, provider: link.provider },
           ctx.correlationId,
         );
-        await this.identity.event(tx, link.targetAccountId, 'identity_linked', ctx.ip);
+        await this.audit.event(tx, link.targetAccountId, 'identity_linked', ctx.ip);
         if (current && !current.decoy)
           await this.sessions.revoke(
             tx,
@@ -405,9 +418,9 @@ export class OAuthService {
           return { conflict: true as const };
         throw error;
       });
-    if ('check' in result) throw this.identity.codeFailure(result.check.attemptsLeft);
+    if ('check' in result) throw this.codes.codeFailure(result.check.attemptsLeft);
     if ('conflict' in result) throw new IdentityError('STATE_CONFLICT');
-    await this.email.send({
+    await deliver(this.email, {
       channel: 'email',
       to: result.email,
       purpose: 'SECURITY_NOTICE',
