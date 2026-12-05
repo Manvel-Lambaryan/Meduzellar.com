@@ -28,16 +28,18 @@ export default function WorkspaceChoicePage() {
       </header>
       <main className={styles.main} aria-labelledby="workspace-title" tabIndex={-1}>
         <div className={styles.hero}>
-          <div className={styles.meduza} data-transition-meduza aria-hidden="true">
+          <div className={styles.meduza} aria-hidden="true">
             <span className={styles.meduzaShadow} data-transition-meduza-shadow />
-            <Image
+            <img
               src="/brand/identity/meduza.webp"
+              srcSet="/brand/identity/meduza-640.webp 640w, /brand/identity/meduza.webp 1014w"
+              sizes="min(90vw, 31.6875rem, 57svh)"
               width={1014}
               height={433}
               alt=""
               loading="eager"
               fetchPriority="high"
-              unoptimized
+              data-transition-meduza="/workspace/choose"
             />
           </div>
           <h1 id="workspace-title">

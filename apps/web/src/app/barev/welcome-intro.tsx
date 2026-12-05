@@ -1,12 +1,13 @@
-import Image from 'next/image';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import styles from './welcome.module.css';
 
 export const meduzaArtwork = {
   src: '/brand/welcome/meduza.webp',
+  srcSet:
+    '/brand/welcome/meduza-480.webp 480w, /brand/welcome/meduza-800.webp 800w, /brand/welcome/meduza.webp 1200w',
+  sizes: '(max-width: 54rem) min(72vw, 50svh), min(48vw, 78svh)',
   width: 1200,
   height: 1046,
-  unoptimized: true,
 } as const;
 
 export function WelcomeIntro({ destination }: { destination: RefObject<HTMLImageElement | null> }) {
@@ -30,6 +31,7 @@ export function WelcomeIntro({ destination }: { destination: RefObject<HTMLImage
       !stageImage ||
       !image.animate ||
       motion.matches ||
+      document.documentElement.dataset.meduzellarTransition === 'reverse' ||
       deepLink ||
       window.scrollY > 0 ||
       document.hidden ||
@@ -109,7 +111,7 @@ export function WelcomeIntro({ destination }: { destination: RefObject<HTMLImage
   return (
     <div ref={overlay} className={styles.welcomeOpening} hidden={dismissed} aria-hidden="true">
       <div ref={backdrop} className={styles.openingBackdrop} />
-      <Image
+      <img
         {...meduzaArtwork}
         alt=""
         ref={artwork}
