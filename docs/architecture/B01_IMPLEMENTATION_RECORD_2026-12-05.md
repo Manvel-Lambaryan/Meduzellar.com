@@ -33,7 +33,7 @@ CSRF: unsafe requests are accepted only under `/api/v1/`, with `Origin` equal to
 | DSG-28 ready state | Shows "You're all set" and Sign out; no Continue | No authenticated destination exists yet; nothing is simulated |
 | DSG-28 details step | Phone and consent only (names come from Google or registration) | Smallest step that satisfies `completeAccount` |
 | `startOAuthLink` (link while signed in) | Deferred | Not needed for B-01 sign-in/sign-up; contract kept |
-| Turnstile widget | Not in the UI | Bot check is skipped in development (no secret); production needs the widget and a CSP change (G-11) |
+| Turnstile widget | Built later; see §6 | Bot check is skipped in development without keys |
 
 ## 3. Verification
 
@@ -69,7 +69,23 @@ A review of the `/register` and `/login` backend found the issues below. All cha
 | `IdentityService` exposed internal helpers to `OAuthService` | Codes (`challenges.ts`) and audit/outbox (`audit.ts`) are separate classes; `OAuthService` no longer depends on `IdentityService` | `identity/*` |
 | Local test database could not be created: the early-access migration needs `mdz_web_early_access` | `local-database.mjs` creates that role | `scripts/local-database.mjs` |
 
-Still open and outside this pass: Turnstile widget and CSP, hosting topology for the loopback API (G-11), email/SMS providers (G-5), retention of expired rows and unverified accounts (G-8).
+Still open and outside this pass: Turnstile widget and CSP (done in §6), hosting topology for the loopback API (G-11), email/SMS providers (G-5), retention of expired rows and unverified accounts (G-8).
 
 **Verification (Windows development machine):** API unit tests 43/43; Identity integration tests 38/38 against a disposable PostgreSQL 16 cluster in WSL (`meduzellar_test`, migrations applied by `local-database.mjs`) with `IT_REDIS=memory`, so cross-instance Redis limits and Redis-failure behavior were **not** exercised; typecheck of api/worker/web; ESLint on the changed apps; web behavior e2e 60/62, and the two failures (Welcome theme carry-over) also fail on the unchanged code.
+
+## 6. Cloudflare Turnstile (owner direction, 2026-12-05)
+
+The owner asked to start the remaining production work with Turnstile. This adds the widget, the server checks and the CSP allowance. Cloudflare's published test keys are used for development, so no external account is created. Real keys come from the owner's Cloudflare account at G-11.
+
+| Part | Behavior | Where |
+| --- | --- | --- |
+| Configuration | `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set together or not at all (start-up fails otherwise); both are format-checked; production still requires them. Without keys, development skips the check as before | `identity.config.ts`, `.env.example`, `run-local.mjs` |
+| Site key delivery | `GET /auth/config` returns `turnstileSiteKey` (public), so keys live only in the API configuration and changing them needs no web build | `identity.controller.ts`, `api.ts` |
+| Server check | `siteverify` with secret, token and the visitor IP (when it is an IP); tokens over 2048 characters are refused without a call; Cloudflare service errors (`internal-error`, bad secret) answer 503, a failed or spent token answers `BOT_CHECK_FAILED`. In production the token must also carry the public hostname and the form's action (`register`, `recovery`, `phone`) | `protection.ts` (`TurnstileCheck`) |
+| Widget | Explicit rendering from Cloudflare's exact `api.js` URL, `appearance: interaction-only` (invisible unless Cloudflare needs an interaction), site theme, one widget per form, tokens reset after every request; a failed check stops the request with "We couldn't confirm you're human. Reload the page and try again." | `apps/web/src/app/(auth)/bot-check.tsx`, `register-form.tsx`, `recovery-form.tsx`, `complete-account.tsx` |
+| CSP | `script-src` adds `https://challenges.cloudflare.com` (ignored by CSP3 browsers under `strict-dynamic`, which trusts the script our nonced code inserts; the nonce is passed on); `frame-src` changes from `'none'` to `https://challenges.cloudflare.com` only. Applied to every page because the auth pages are reached by client-side navigation, which keeps the first page's policy | `apps/web/src/proxy.ts` |
+
+Not covered: sign-in has no bot check (rate limits only); adding one after repeated failures is a later decision.
+
+**Verification:** API unit tests 52/52 (Turnstile check with a fake `fetch`: no secret, token length, request body, failed and spent tokens, service errors, production hostname/action); `siteverify` called for real with Cloudflare's test secrets: the passing secret is accepted in development and refused in production mode (it reports `example.com`), the failing and spent-token secrets are refused; the real Cloudflare widget with the visible and invisible test site keys loaded under the page CSP with no violation and delivered the dummy token in `X-Turnstile-Token`; web e2e 100/102 including five Turnstile tests on desktop and mobile (the two failures are the pre-existing Welcome theme test); Identity integration 38/38; typecheck and ESLint clean.
 

@@ -185,6 +185,7 @@ export class IdentityController {
     return {
       consentVersion: this.config.consentVersion,
       providers: this.oauth.enabledProviders(),
+      turnstileSiteKey: this.config.turnstileSiteKey ?? null,
     };
   }
 

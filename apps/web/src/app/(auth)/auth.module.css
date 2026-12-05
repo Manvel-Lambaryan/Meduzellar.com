@@ -948,3 +948,13 @@
     --cell-gap: 0.375rem;
   }
 }
+
+/* Cloudflare Turnstile: invisible unless Cloudflare asks for an interaction. */
+.botCheck {
+  display: flex;
+  justify-content: center;
+}
+
+.botCheck:empty {
+  display: none;
+}

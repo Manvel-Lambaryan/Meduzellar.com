@@ -162,7 +162,8 @@ describe('identity configuration', () => {
         NODE_ENV: 'production',
         PLATFORM_PUBLIC_ORIGIN: 'https://meduzellar.com',
         REDIS_URL: 'rediss://cache.example:6380',
-        TURNSTILE_SECRET_KEY: 'x',
+        TURNSTILE_SECRET_KEY: '0x' + 'A'.repeat(33),
+        TURNSTILE_SITE_KEY: '0x' + 'B'.repeat(20),
       }),
     ).toThrow('no production adapter is approved');
   });

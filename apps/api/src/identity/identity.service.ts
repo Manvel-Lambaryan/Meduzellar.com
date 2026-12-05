@@ -159,7 +159,7 @@ export class IdentityService {
     if (fields.length || !email || !phone) throw new IdentityError('VALIDATION_FAILED', { fields });
 
     await this.limits.consume('anonymousIp', `register:${ctx.ip}`);
-    await this.bots.verify(ctx.botToken, ctx.ip);
+    await this.bots.verify(ctx.botToken, ctx.ip, 'register');
     await this.checkPassword(input.password);
     // Hash before the transaction, for new and duplicate addresses alike (equal timing).
     const passwordHash = await argonHash(input.password, argon);
@@ -459,7 +459,7 @@ export class IdentityService {
         fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
       });
     }
-    await this.bots.verify(ctx.botToken, ctx.ip);
+    await this.bots.verify(ctx.botToken, ctx.ip, 'phone');
     await this.sendAllowance(account.id, 'phone', phone.e164, ctx.ip);
     await this.limits.consume('phoneDaily', `phone:${phone.e164}`);
     await this.limits.consume('smsGlobalDaily', 'global');
@@ -658,7 +658,7 @@ export class IdentityService {
   /** Always 202 and always a fresh browser binding, whether or not the address has an account. */
   async startRecovery(input: { email: string }, ctx: RequestContext): Promise<Outcome<null>> {
     await this.limits.consume('anonymousIp', `recovery:${ctx.ip}`);
-    await this.bots.verify(ctx.botToken, ctx.ip);
+    await this.bots.verify(ctx.botToken, ctx.ip, 'recovery');
     const binding = newToken();
     const email = canonicalEmail(input.email);
     const account = email

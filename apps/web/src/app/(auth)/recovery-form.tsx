@@ -5,6 +5,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { CodeField, Steps, type Step } from './account-parts';
 import { api, codeMessage, fieldMessages, generalMessage } from './api';
 import { AuthSwitchLink } from './auth-shell';
+import { useBotCheck } from './bot-check';
 import styles from './auth.module.css';
 import {
   emailError,
@@ -35,6 +36,7 @@ export function RecoveryForm() {
   const id = useId();
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
+  const bot = useBotCheck('recovery');
   const [stage, setStage] = useState<Stage>('email');
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState('');
@@ -74,7 +76,14 @@ export function RecoveryForm() {
     }
     if (busy) return;
     setBusy(true);
-    const result = await api('recovery', { body: { email } });
+    const botToken = await bot.token();
+    if (botToken === null) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'BOT_CHECK_FAILED' }));
+      return;
+    }
+    const result = await api('recovery', { body: { email }, botToken });
+    bot.reset();
     setBusy(false);
     if (!result.ok) {
       setStatus(generalMessage(result.error));
@@ -179,6 +188,7 @@ export function RecoveryForm() {
               required
             />
           </Field>
+          {bot.view}
           <button type="submit" className={styles.primary} disabled={busy}>
             Send code
           </button>

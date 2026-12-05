@@ -10,6 +10,7 @@ import {
 } from '../../components/workspace-intent';
 import { api, fieldMessages, generalMessage, identityConfig, refreshIdentityConfig } from './api';
 import { AuthSwitchLink } from './auth-shell';
+import { useBotCheck } from './bot-check';
 import styles from './auth.module.css';
 import {
   emailError,
@@ -48,6 +49,7 @@ export function RegisterForm() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState('');
+  const bot = useBotCheck('register');
   const field = {
     first: `${id}first-name`,
     last: `${id}last-name`,
@@ -102,6 +104,12 @@ export function RegisterForm() {
       setStatus(generalMessage({ code: 'UNAVAILABLE' }));
       return;
     }
+    const botToken = await bot.token();
+    if (botToken === null) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'BOT_CHECK_FAILED' }));
+      return;
+    }
     const optional = (key: string) => String(data.get(key) ?? '').trim() || undefined;
     const result = await api('register', {
       body: {
@@ -113,11 +121,13 @@ export function RegisterForm() {
         familyName: optional(field.last),
         intent,
       },
+      botToken,
     });
     if (result.ok) {
       router.push('/account/complete');
       return;
     }
+    bot.reset();
     setBusy(false);
     if (result.error.fields?.some((problem) => problem.code === 'CONSENT_OUTDATED'))
       refreshIdentityConfig();
@@ -287,6 +297,7 @@ export function RegisterForm() {
             </p>
           ) : null}
         </div>
+        {bot.view}
         <button type="submit" className={styles.primary}>
           Create Account
         </button>

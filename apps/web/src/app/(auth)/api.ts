@@ -28,7 +28,12 @@ export type AccountStatus = {
 
 export async function api<T = null>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
+  init: {
+    method?: 'GET' | 'POST' | 'DELETE';
+    body?: unknown;
+    /** Turnstile token for the endpoints that run the bot check. */
+    botToken?: string | undefined;
+  } = {},
 ): Promise<ApiResult<T>> {
   const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
   let response: Response;
@@ -40,6 +45,7 @@ export async function api<T = null>(
       headers: {
         Accept: 'application/json',
         ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.botToken ? { 'X-Turnstile-Token': init.botToken } : {}),
       },
       ...(method === 'POST' ? { body: JSON.stringify(init.body ?? {}) } : {}),
     });
@@ -66,7 +72,12 @@ export async function api<T = null>(
 }
 
 /** Server settings the forms depend on (`GET /auth/config`). */
-export type IdentityConfig = { consentVersion: number; providers: string[] };
+export type IdentityConfig = {
+  consentVersion: number;
+  providers: string[];
+  /** Public Turnstile site key; null when the API runs without a bot check. */
+  turnstileSiteKey: string | null;
+};
 
 let configRequest: Promise<IdentityConfig | null> | null = null;
 
@@ -83,7 +94,13 @@ export function identityConfig(): Promise<IdentityConfig | null> {
       data.consentVersion > 0 &&
       Array.isArray(data.providers)
     ) {
-      return data;
+      const key = data.turnstileSiteKey;
+      return {
+        consentVersion: data.consentVersion,
+        providers: data.providers,
+        turnstileSiteKey:
+          typeof key === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(key) ? key : null,
+      };
     }
     configRequest = null;
     return null;

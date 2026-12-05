@@ -76,7 +76,11 @@ export class IdentityModule {
               store,
               sessions,
               limits,
-              new TurnstileCheck(config.turnstileSecret),
+              new TurnstileCheck({
+                secret: config.turnstileSecret,
+                hostname: new URL(config.publicOrigin).hostname,
+                strict: config.production,
+              }),
               new PwnedPasswordsRange(),
               email,
               sender(config.smsAdapter, `${config.mailboxDirectory}/sms`),
