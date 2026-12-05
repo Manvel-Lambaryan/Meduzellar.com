@@ -9,7 +9,7 @@
 
 ## Purpose and contractual boundary
 
-Use the single session flow; generic credential errors, MFA when required, and no unsupported social providers.
+Use the single session flow; generic credential errors, MFA when required, and only enabled social providers (MA-DEC-017).
 
 Follow [the master visual protocol](../../DESIGN_MASTER.md), [design tokens](../../DESIGN_TOKENS.md), the [registry](../../PAGE_REGISTRY.md), [Platform architecture](../../../01-ARCHITECTURE.md), and [related contract](../../../architecture/P0_API_FIELD_CONTRACTS_HY.md). Visual references define appearance only; server-side authorization, input validation, and approved domain contracts govern behavior. No production capability is implied by this specification.
 
@@ -25,7 +25,7 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 **Directly observed from cropped source images:** Desktop light uses a mascot-led left panel and right sign-in glass form; mobile uses a single vertical form with back, email, password and primary action. Across the available variants, rounded sans-serif typography, sapphire/electric-blue actions, cyan glow, glass panels and icy light or deep-navy dark surfaces recur. Exact font, colors and spacing have not been measured or approved. The mascot appears as embedded illustration where visible, not as an extracted runtime asset. Available themes: dark, light.
 
-**Architecture reconciliation:** Google, GitHub, Apple and LinkedIn sign-in icons are illustrative and unsupported unless separately approved. Remember-me/session behavior must follow Identity contract. The reference is illustrative; the linked API and authorization contracts govern any future controls.
+**Architecture reconciliation:** Google sign-in and sign-up are approved architecture ([MA-DEC-017](../../../architecture/DECISION_REGISTER_HY.md)); GitHub and Apple are approved future providers; LinkedIn is not approved. None is implemented until B-01; the buttons report that they are unavailable. Remember-me/session behavior must follow Identity contract. The reference is illustrative; the linked API and authorization contracts govern any future controls.
 
 **Accessibility and unresolved details:** Validate contrast over glass and glow, semantic labels, keyboard focus, touch targets, text zoom and responsive reflow during authorized implementation. These small crops contain generated text artifacts. Missing variants, exact typography, component measurements, error/loading states, tablet behavior and the official brand source cannot be established from them. No rendered implementation has been compared.
 
@@ -38,7 +38,7 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 | Mobile light | `mobile-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 | Mobile dark | `mobile-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
+Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected. The UI-only implementation (2026-12-04) was checked with rendered screenshots, functional and accessibility tests; visual baselines are pending a standardized environment ([record](../../../architecture/AUTH_UI_AUTHORIZATION_2026-12-04.md)). Since 2026-12-05 the form calls the Identity API under the [B-01 development grant](../../../architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md); its visual appearance is unchanged.
 
 ## Source and crop provenance
 

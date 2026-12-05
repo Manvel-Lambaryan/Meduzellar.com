@@ -11,9 +11,12 @@ Domain event-ը նույն module-ի ավարտված փաստն է. integration
 | Event v1 / producer | Trigger և payload schema (required) | Authorized consumers / order / classification |
 | --- | --- | --- |
 | `identity.user_registered` / Identity | durable account creation `{accountId}` | Notifications, Audit / account / INTERNAL |
-| `identity.email_verified` / Identity | one-use challenge consumed `{accountId,verificationVersion}` | Authorization, Notifications, Audit / account / RESTRICTED |
+| `identity.email_verified` / Identity | one-use 6-digit code consumed (MA-DEC-018); no email address in payload `{accountId,verificationVersion}` | Authorization, Notifications, Audit / account / RESTRICTED |
 | `identity.phone_verified` / Identity | one-use phone code consumed `{accountId,verificationVersion}`; no phone number in payload | Authorization, Notifications, Audit / account / RESTRICTED |
 | `identity.session_revoked` / Identity | revoke `{accountId,sessionId}` | Authorization, Messenger / account / RESTRICTED |
+| `identity.account_activated` / Identity | last requirement met: email and phone verified, consent current `{accountId,activationVersion}` | Authorization, Organizations, Notifications, Audit / account / RESTRICTED |
+| `identity.external_identity_linked` / Identity | provider identity linked after verified callback and proof of ownership `{accountId,provider,linkId}`; no provider subject, email or token | Notifications (security notice), Audit / account / RESTRICTED |
+| `identity.credential_changed` / Identity | password set, changed or reset `{accountId,kind:enum(password_set,password_changed,password_reset)}` | Notifications (security notice), Audit / account / RESTRICTED |
 | `organizations.organization_created` / Organizations | create `{organizationId}` | Audit, Search / org / INTERNAL |
 | `organizations.organization_updated` / Organizations | profile change `{organizationId,version}` | Search, Audit / org / INTERNAL |
 | `organizations.membership_changed` / Organizations | accept/revoke/role link `{organizationId,accountId,membershipVersion,status}` | Authorization, Messenger, Audit / membership / RESTRICTED |

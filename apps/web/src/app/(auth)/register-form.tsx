@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useId, useState, useSyncExternalStore, type FormEvent } from 'react';
 import {
   readWorkspaceIntent,
@@ -7,6 +8,7 @@ import {
   subscribeToWorkspaceIntent,
   type WorkspaceIntent,
 } from '../../components/workspace-intent';
+import { api, consentVersion, fieldMessages, generalMessage } from './api';
 import { AuthSwitchLink } from './auth-shell';
 import styles from './auth.module.css';
 import {
@@ -24,7 +26,7 @@ import {
   type Errors,
   type icons,
 } from './form-parts';
-import { phoneError } from './phone';
+import { phoneError, resolvePhone, type CountryCode } from './phone';
 import { PhoneField } from './phone-field';
 
 const intentOptions: Array<{ value: WorkspaceIntent; label: string; icon: keyof typeof icons }> = [
@@ -34,6 +36,8 @@ const intentOptions: Array<{ value: WorkspaceIntent; label: string; icon: keyof 
 
 export function RegisterForm() {
   const id = useId();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
   const storedIntent = useSyncExternalStore(
     subscribeToWorkspaceIntent,
     readWorkspaceIntent,
@@ -55,7 +59,7 @@ export function RegisterForm() {
     consent: `${id}consent`,
   };
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -88,7 +92,45 @@ export function RegisterForm() {
       focusFirstError(form, next);
       return;
     }
-    setStatus('Registration is not available yet. Nothing was sent.');
+    const resolved = resolvePhone(country as CountryCode, phone);
+    if (busy || !resolved) return;
+    setBusy(true);
+    setStatus('Creating your account…');
+    const optional = (key: string) => String(data.get(key) ?? '').trim() || undefined;
+    const result = await api('register', {
+      body: {
+        email: String(data.get(field.email) ?? '').trim(),
+        phone: resolved.e164,
+        password,
+        consentVersion,
+        givenName: optional(field.first),
+        familyName: optional(field.last),
+        intent,
+      },
+    });
+    if (result.ok) {
+      router.push('/account/complete');
+      return;
+    }
+    setBusy(false);
+    const keys: Record<string, string> = {
+      email: field.email,
+      phone: field.phone,
+      password: field.password,
+      consentVersion: field.consent,
+    };
+    const fromServer: Errors = {};
+    for (const problem of result.error.fields ?? []) {
+      const key = keys[problem.field];
+      if (key) fromServer[key] = fieldMessages[problem.code] ?? 'Check this field.';
+    }
+    if (Object.keys(fromServer).length) {
+      setErrors(fromServer);
+      setStatus('');
+      focusFirstError(form, fromServer);
+      return;
+    }
+    setStatus(generalMessage(result.error));
   }
 
   return (
@@ -97,7 +139,13 @@ export function RegisterForm() {
         <h1 tabIndex={-1}>Create Account</h1>
         <p>Join Meduzellar and start your journey</p>
       </header>
-      <form className={styles.form} data-variant="sign-up" noValidate onSubmit={submit}>
+      <form
+        className={styles.form}
+        data-variant="sign-up"
+        noValidate
+        onSubmit={(event) => void submit(event)}
+        aria-busy={busy || undefined}
+      >
         <fieldset className={styles.intent}>
           <legend className={styles.visuallyHidden}>Account type</legend>
           {intentOptions.map((option) => (

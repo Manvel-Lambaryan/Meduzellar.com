@@ -1,6 +1,6 @@
 # Meduzellar web (`apps/web`)
 
-Next.js presentation application of the Meduzellar Platform. It has no server persistence and calls no business API yet.
+Next.js presentation application of the Meduzellar Platform. It has no server persistence. Authentication pages call the Identity API through the same-origin `/api/v1` rewrite (`MEDUZELLAR_API_ORIGIN`, default `http://127.0.0.1:4100`).
 
 ## Routes
 
@@ -8,7 +8,11 @@ Next.js presentation application of the Meduzellar Platform. It has no server pe
 | --- | --- | --- |
 | `/` | Temporary Coming Soon. Early-access registration is shown as not open yet. | `index, follow` |
 | `/barev` | DSG-01 Welcome, reached by entering the route | `noindex` |
-| `/workspace/choose` | DSG-02 workspace choice, opened by Welcome's Get Started | `noindex` |
+| `/workspace/choose` | DSG-02 workspace choice, opened by Welcome's Get Started; Continue as User/Office stores the onboarding preference and opens `/login` | `noindex` |
+| `/login` | DSG-03 sign-in; also the Google link-required step | `noindex` |
+| `/register` | DSG-04 registration with the international phone picker | `noindex` |
+| `/account/complete` | DSG-28: email and phone codes, phone and consent for Google accounts | `noindex` |
+| `/account/recovery` | DSG-19: password reset by emailed 6-digit code | `noindex` |
 | any other path | Branded 404 | `noindex` |
 
 Design sources: [page registry](../../docs/design/PAGE_REGISTRY.md). Background: [Pre-Launch retirement record](../../docs/architecture/PRE_LAUNCH_RETIREMENT_2026-12-04.md).
@@ -34,7 +38,7 @@ pnpm.cmd --filter @meduzellar/web test:e2e:update       # build, then accept new
 `e2e/` contains the Playwright suite. It runs against a local production server on `127.0.0.1:3311`, in a 1440×900 desktop and a 390×844 mobile project:
 
 - `routes.spec.ts`: status, heading, robots directive, nonce CSP and security headers for every route.
-- `behavior.spec.ts`: disabled early-access form, theme toggle, Get Started, workspace choices and 404 navigation.
+- `behavior.spec.ts`: disabled early-access form, theme toggle, Get Started, workspace choices, sign-in, registration, Google linking, DSG-28, recovery and 404 navigation. The Identity API is mocked in the browser (`mockApi` in `fixtures.ts`); no API server runs.
 - `accessibility.spec.ts`: axe WCAG 2.2 A/AA scan of every route in light and dark color schemes.
 - `visual.spec.ts`: screenshot baselines in `e2e/__screenshots__/`.
 

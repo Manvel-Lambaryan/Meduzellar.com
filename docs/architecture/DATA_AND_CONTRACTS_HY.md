@@ -68,7 +68,18 @@ Marketplace-ի պատմական [domain master](../marketplace/MEDUZELLAR_MARKET
 
 ## Identity և authorization
 
-Identity = մեկ անձի primary account։ Office = organization workspace, ոչ shared login։ Մարդը կարող է լինել buyer, seller, applicant, organization owner կամ member նույն identity-ով։ Progressive registration՝ email/password, Google, GitHub, email verification, risk-based phone; Apple ապագա candidate։ Սովորական գրանցումը passport չի պահանջում։ Argon2id, revocable server-controlled sessions, HttpOnly/Secure/SameSite cookies, CSRF, OAuth/OIDC-ի ստանդարտ library, recovery/rate limits։ TOTP և protected recovery codes՝ admin և բարձր արտոնության գործողությունների համար։ Exact token/session mechanism-ը security review է պահանջում։
+Identity = մեկ անձի primary account։ Office = organization workspace, ոչ shared login։ Մարդը կարող է լինել buyer, seller, applicant, organization owner կամ member նույն identity-ով։ Registration՝ email/password կամ Google (OIDC), GitHub և Apple՝ նույն architecture-ի ապագա provider-ներ ([MA-DEC-017](DECISION_REGISTER_HY.md)); 6-նիշ code-ով email verification ([MA-DEC-018](DECISION_REGISTER_HY.md)); required, unique, verified phone ([MA-DEC-016](DECISION_REGISTER_HY.md))։ Social-ով ստեղծված հաշիվը password չի պահանջում. email-ի համընկնումը ինքնաշխատ linking չէ։ Սովորական գրանցումը passport չի պահանջում։ Argon2id, revocable server-controlled sessions, HttpOnly/Secure/SameSite cookies, CSRF, OAuth/OIDC-ի ստանդարտ library, recovery/rate limits։ TOTP և protected recovery codes՝ admin և բարձր արտոնության գործողությունների համար։ Exact token/session mechanism-ը security review է պահանջում։
+
+**Identity lifecycle (MA-DEC-016/017/018).** Account state-ը Identity-ինն է. requirement-ները հաշվարկվում են server-ում։
+
+| State | Entered by | Can do | Leaves by |
+| --- | --- | --- | --- |
+| `PENDING` | `registerAccount`, or `completeOAuthSignIn` for a new provider `sub` | restricted session: `getAccountStatus`, `verifyEmail`, `resendEmailVerification`, `completeAccount`, phone verification, sign-out | → `ACTIVE` when email verified, phone verified and consent current (`identity.account_activated`); unverified accounts expire after a retention period (policy candidate 30 days) |
+| `ACTIVE` | all requirements met | full platform access subject to normal authorization | → `PENDING` if the phone or email is changed until re-verified, or consent version becomes outdated; → `LOCKED`, `SUSPENDED` |
+| `LOCKED` | security trigger (credential stuffing, recovery abuse) | recovery only | recovery completion or security operator |
+| `SUSPENDED` | Trust & Safety decision | appeal, data rights | adjudicated reversal |
+
+Credential: optional Argon2id password hash (absent for social-only accounts). ExternalIdentity: `(provider, subject)` unique, one account each; linked only through a verified callback plus proof of ownership. Session: opaque, server-stored, revocable. Verification challenges: keyed hash of the code, purpose, destination hash, expiry, attempts, consumed time.
 
 | Դեր | Աշխատանքային թույլտվություն | Պարտադիր լրացուցիչ ստուգում |
 | --- | --- | --- |

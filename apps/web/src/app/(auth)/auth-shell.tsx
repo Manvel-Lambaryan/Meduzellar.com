@@ -30,8 +30,9 @@ const formFadeMs = 250;
 const transitionMs = 900;
 const reducedMotionQuery = '(prefers-reduced-motion: reduce), (forced-colors: active)';
 
+// DSG-28 keeps the artwork on the registration side; recovery keeps the sign-in side (DSG-19).
 function modeFor(pathname: string): AuthMode {
-  return pathname === '/register' ? 'sign-up' : 'sign-in';
+  return pathname === '/register' || pathname === '/account/complete' ? 'sign-up' : 'sign-in';
 }
 
 const AuthNavigation = createContext<(destination: AuthRoute) => void>(() => {});

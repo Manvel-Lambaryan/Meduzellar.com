@@ -3,6 +3,18 @@ import type { NextConfig } from 'next';
 
 const lanHost = process.env.MEDUZELLAR_WEB_LAN_HOST;
 
+/**
+ * Same-origin `/api` (G-4): the browser only ever talks to this origin, and the Identity
+ * session cookie stays first-party. The API listens on loopback only.
+ */
+const apiOrigin = process.env.MEDUZELLAR_API_ORIGIN ?? 'http://127.0.0.1:4100';
+if (
+  !/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(apiOrigin) &&
+  !/^https:\/\/[a-z0-9.-]+(:\d{2,5})?$/.test(apiOrigin)
+) {
+  throw new Error('MEDUZELLAR_API_ORIGIN must be a loopback HTTP origin or an HTTPS origin');
+}
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
@@ -10,6 +22,9 @@ const nextConfig: NextConfig = {
   ...(process.env.NODE_ENV === 'development' && {
     allowedDevOrigins: ['127.0.0.1', ...(lanHost && isIPv4(lanHost) ? [lanHost] : [])],
   }),
+  async rewrites() {
+    return [{ source: '/api/v1/:path*', destination: `${apiOrigin}/api/v1/:path*` }];
+  },
   async headers() {
     return [
       {

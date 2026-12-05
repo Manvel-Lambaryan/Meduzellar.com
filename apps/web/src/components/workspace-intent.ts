@@ -10,6 +10,9 @@ export type WorkspaceIntent = 'USER' | 'OFFICE';
 const intentKey = 'meduzellar-workspace-intent';
 const intentEvent = 'meduzellar-workspace-intent';
 
+// Used when the browser blocks storage, so a choice still holds for this page session.
+let memoryIntent: WorkspaceIntent | null = null;
+
 function isIntent(value: unknown): value is WorkspaceIntent {
   return value === 'USER' || value === 'OFFICE';
 }
@@ -17,17 +20,18 @@ function isIntent(value: unknown): value is WorkspaceIntent {
 export function readWorkspaceIntent(): WorkspaceIntent | null {
   try {
     const value = window.localStorage.getItem(intentKey);
-    return isIntent(value) ? value : null;
+    return isIntent(value) ? value : memoryIntent;
   } catch {
-    return null;
+    return memoryIntent;
   }
 }
 
 export function saveWorkspaceIntent(intent: WorkspaceIntent) {
+  memoryIntent = intent;
   try {
     window.localStorage.setItem(intentKey, intent);
   } catch {
-    // Without storage the choice still applies to the current page.
+    // Without storage the choice is kept in memory for this page session.
   }
   window.dispatchEvent(new Event(intentEvent));
 }

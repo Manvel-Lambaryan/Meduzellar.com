@@ -6,6 +6,8 @@ Sources: [P0 field contracts](P0_API_FIELD_CONTRACTS_HY.md), [route catalog and 
 
 ## 1. Owner decisions needed before B-01 starts
 
+> **Resolved 2026-12-05.** The owner decided G-1–G-5 in [MA-DEC-017 and MA-DEC-018](DECISION_REGISTER_HY.md) and the contracts were updated. G-6 (recovery code) and G-7 (session design) remain open as gates G-6 and G-3 in the [B-01 implementation plan](B01_IMPLEMENTATION_PLAN_2026-12-05.md), which supersedes §2–§3 and §5 below.
+
 The approved contracts do not yet cover everything the owner has asked for. Each item below changes a contract or adds a page, so it needs an owner decision and a contract update before code. Recommendations are given; none is decided.
 
 | # | Gap in the approved contract | Recommendation |
@@ -133,7 +135,7 @@ Do this twice: once for development and once for production, as separate project
 8. **Clients → Create client:**
    - Application type: **Web application**; name `meduzellar-web-dev`.
    - **Authorized JavaScript origins:** `http://localhost:3000` (dev) or `https://meduzellar.com` (prod). Google does not accept `127.0.0.1` in some fields, so use `localhost` consistently in development.
-   - **Authorized redirect URIs:** the API callback chosen in B-01, for example `http://localhost:4100/api/v1/auth/oauth/google/callback` (dev; the API's default port is 4100) and `https://api.meduzellar.com/api/v1/auth/oauth/google/callback` (prod). The path must match exactly, including the trailing slash or its absence.
+   - **Authorized redirect URIs:** with the recommended same-origin `/api` routing (B-01 gate G-4): `http://localhost:3000/api/v1/auth/oauth/google/callback` (dev) and `https://meduzellar.com/api/v1/auth/oauth/google/callback` (prod). If G-4 is not approved, use the API origin instead (dev `http://localhost:4100/...`). The path must match exactly, including the trailing slash or its absence.
    - **Create.**
 9. **Store the credentials.** The dialog shows the **Client ID** and **Client secret**. Download the JSON or copy both right away: the secret may not be shown again. Put them in your password manager and, when B-01 starts, in the untracked `apps/api/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (names to be confirmed in B-01's `.env.example`). Never commit them or send them in chat.
 10. **Production only:** after the privacy and terms pages are live and the domain is verified, open **Audience → Publish app**, then **Branding → Submit for verification** if Google asks (brand check, about 2–3 business days). With only basic scopes, no security assessment and no fee apply.

@@ -4,7 +4,7 @@
 
 | Պահանջ / domain · use case | API operation · action · resource / owner | State → event → job | Audit / ապագա acceptance test / backlog |
 | --- | --- | --- | --- |
-| R-01 գրանցում / Shared · ստեղծել հաշիվ | `registerAccount`, `verifyEmail`, `startPhoneVerification`, `verifyPhone` · A-ID-01 · account / Identity | pending→verified (email և phone, MA-DEC-016) · `identity.user_registered`, `identity.email_verified`, `identity.phone_verified` · J-MAIL, SMS (provider EV-13) | challenge/consent; duplicate email/phone, E.164 և one-use token/code · B-01 |
+| R-01 գրանցում / Shared · ստեղծել հաշիվ | `registerAccount`, `verifyEmail`, `resendEmailVerification`, `startPhoneVerification`, `verifyPhone`, `getAccountStatus` · A-ID-01 · account / Identity | PENDING→ACTIVE (email և phone verified, consent current; MA-DEC-016/018) · `identity.user_registered`, `identity.email_verified`, `identity.phone_verified`, `identity.account_activated` · J-MAIL, SMS (provider EV-13) | challenge/consent; duplicate email/phone, E.164, one-use 6-digit code, attempt limit, resend cooldown · B-01 |
 | R-02 մուտք / Shared · ստեղծել session | `createSession` · A-ID-02 · session / Identity | absent→active · — · — | credential/MFA/rotation; enumeration և fixation denial · B-01 |
 | R-03 session revoke / Shared · փակել session | `revokeSession` · A-ID-02 · session / Identity | active→revoked · `identity.session_revoked` · J-OUT | actor/session; revoked refresh և socket denial · B-01 |
 | R-04 կազմակերպություն / Shared · ստեղծել workspace | `createOrganization` · A-ORG-01 · organization / Organizations | absent→active+owner · `organizations.organization_created` · J-OUT | creator/owner; atomic owner և foreign tenant denial · B-01 |
@@ -32,6 +32,8 @@
 | R-26 moderation / Shared · report/decide | `reportContent`, `reviewReport` · A-TRU-01 · case / Trust & Safety | open→decided · `safety.case_opened`, `safety.case_decided` · J-OUT | reporter/assigned moderator; self-review denial · B-10 |
 | R-27 administration / Shared · assigned task | `listAdminTasks`, `decideAdminTask`, `queryAudit`, `activateConfig` · A-ADM-01,A-AUD-01,A-CFG-01 · task/audit/policy / respective owners | pending→decided; reviewed→active · `config.version_activated` · J-OUT | operator/MFA/purpose; no arbitrary domain mutation · B-10 |
 | R-28 portfolio / Network · ձեռքով նախագիծ | `createPortfolioProject`, `listPortfolioProjects`, `updatePortfolioProject` · A-NET-01 · project/evidence / Network | absent→private/public versioned · `network.profile_updated` · J-SEARCH | owner/visibility; unverified claim, foreign file և stale projection denied · B-03 |
+| R-29 social մուտք / Shared · Google sign-in/sign-up և linking | `startOAuthSignIn`, `completeOAuthSignIn`, `completeAccount`, `startPendingLinkProof`, `confirmPendingLink`, `startOAuthLink`, `completeOAuthLink` · A-ID-01 · account, external identity / Identity | absent→PENDING→ACTIVE; pending link→linked · `identity.user_registered`, `identity.external_identity_linked`, `identity.account_activated` · J-MAIL | state/nonce/PKCE replay, `sub` linked elsewhere, no email-match auto-link, completion before full access (MA-DEC-017) · B-01 |
+| R-30 վերականգնում / Shared · password reset | `startRecovery`, `completeRecovery` · A-ID-01 · credential, session / Identity | credential replaced; sessions revoked · `identity.credential_changed`, `identity.session_revoked` · J-MAIL | generic response, one-use challenge, attempt limit, all sessions revoked · B-01 |
 
 ## Հստակ բացեր և հետագա պայմանագրային աշխատանք
 

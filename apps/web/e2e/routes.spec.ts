@@ -1,4 +1,4 @@
-import { expect, routes, test } from './fixtures';
+import { accountRoutes, expect, mockApi, pendingAccount, routes, test } from './fixtures';
 
 for (const route of routes) {
   test.describe(`${route.path}`, () => {
@@ -35,6 +35,20 @@ for (const route of routes) {
       expect(scripts.length).toBeGreaterThan(0);
       expect(scripts.every(Boolean), 'every script carries the request nonce').toBe(true);
     });
+  });
+}
+
+for (const route of accountRoutes) {
+  test(`${route.path} responds with its heading, noindex and the nonce CSP`, async ({ page }) => {
+    await mockApi(page, { 'GET account': { json: pendingAccount } });
+    const response = await page.goto(route.path);
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(route.heading);
+    const robots = await page.locator('meta[name="robots"]').getAttribute('content');
+    expect(robots).toContain('noindex');
+    expect(response?.headers()['content-security-policy']).toMatch(
+      /'nonce-[^']+' 'strict-dynamic'/,
+    );
   });
 }
 

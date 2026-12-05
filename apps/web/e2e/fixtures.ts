@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page, type Request as PwRequest } from '@playwright/test';
 
 /**
  * Public routes, with their expected status, robots directive and main heading.
@@ -60,12 +60,36 @@ export const routes = [
  * Fails the test on any browser console error, uncaught exception or CSP
  * violation. The expected 404 document response is the only tolerated error.
  */
-export const test = base.extend<{ consoleErrors: string[] }>({
+export const test = base.extend<{ consoleErrors: string[]; identityApi: void }>({
+  /**
+   * No API server runs in the browser suite. Every `/api/v1` call is answered here: the
+   * provider list is empty (so pages render as without an API) and anything a test did not
+   * mock is a 503, which fails the test through the console check.
+   */
+  identityApi: [
+    async ({ page }, use) => {
+      await page.route('**/api/v1/**', (route) =>
+        route.request().url().endsWith('/api/v1/auth/providers')
+          ? route.fulfill({ json: { providers: [] } })
+          : route.fulfill({ status: 503, json: { error: { code: 'DEPENDENCY_UNAVAILABLE' } } }),
+      );
+      await use();
+    },
+    { auto: true },
+  ],
   consoleErrors: [
     async ({ page }, use) => {
       const errors: string[] = [];
       page.on('console', (message) => {
-        if (message.type() === 'error' && !/status of 404/.test(message.text())) {
+        // Expected contract answers (4xx from the mocked API) are handled by the page itself.
+        const expectedApiAnswer =
+          message.location().url.includes('/api/v1/') &&
+          /status of (400|401|409|429)/.test(message.text());
+        if (
+          message.type() === 'error' &&
+          !/status of 404/.test(message.text()) &&
+          !expectedApiAnswer
+        ) {
           errors.push(message.text());
         }
       });
@@ -76,6 +100,44 @@ export const test = base.extend<{ consoleErrors: string[] }>({
     { auto: true },
   ],
 });
+
+/**
+ * Account pages behind the Identity API. Kept out of `routes` so the visual suite gains no
+ * screenshot without an approved baseline (references for DSG-28 are MISSING_REFERENCE).
+ */
+export const accountRoutes = [
+  { name: 'complete-account', path: '/account/complete', heading: /Check your email/ },
+  { name: 'recovery', path: '/account/recovery', heading: /Reset your password/ },
+] as const;
+
+export type MockAnswer = { status?: number; json?: unknown };
+
+/**
+ * Answers Identity API calls (`'POST register'`, `'GET account'`, …). A function answer
+ * sees the request (for body assertions). Later mocks take precedence over earlier ones.
+ */
+export async function mockApi(
+  page: Page,
+  answers: Record<string, MockAnswer | ((request: PwRequest) => MockAnswer)>,
+) {
+  await page.route('**/api/v1/auth/**', async (route) => {
+    const request = route.request();
+    const key = `${request.method()} ${new URL(request.url()).pathname.replace('/api/v1/auth/', '')}`;
+    const answer = answers[key];
+    if (!answer) return route.fallback();
+    const { status = 200, json } = typeof answer === 'function' ? answer(request) : answer;
+    return json === undefined ? route.fulfill({ status }) : route.fulfill({ status, json });
+  });
+}
+
+/** A PENDING account that still needs both codes (what registration leaves behind). */
+export const pendingAccount = {
+  accountId: '0193a000-0000-7000-8000-000000000001',
+  state: 'PENDING',
+  requirements: ['email_verification', 'phone_verification'],
+  providers: [],
+  hasPassword: true,
+};
 
 export async function setColorScheme(page: Page, scheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });

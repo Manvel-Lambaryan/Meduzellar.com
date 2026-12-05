@@ -1,12 +1,14 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { readWorkspaceIntent } from '../../components/workspace-intent';
+import { api, generalMessage } from './api';
 import styles from './auth.module.css';
 
 /*
- * UI only. B-01 Identity is not authorized, so these forms validate locally
- * and then report that the action is unavailable. They never send, store or
- * log what the visitor typed. See docs/architecture/AUTH_UI_AUTHORIZATION_2026-12-04.md.
+ * B-01 Identity (docs/architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md): the forms
+ * validate locally, then call the same-origin Identity API. The browser never decides
+ * uniqueness, verification or access; the API does.
  */
 
 // registerAccount contract: password of at least 12 characters and at most 128 bytes.
@@ -196,7 +198,58 @@ const providers = [
   },
 ] as const;
 
+/** Providers the API has configured (B-01: Google at most). Unknown → none. */
+function useEnabledProviders(): readonly string[] {
+  const [enabled, setEnabled] = useState<readonly string[]>([]);
+  useEffect(() => {
+    let active = true;
+    void api<{ providers: string[] }>('providers').then((result) => {
+      if (active && result.ok && Array.isArray(result.data?.providers))
+        setEnabled(result.data.providers);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return enabled;
+}
+
 export function SocialProviders({ onSelect }: { onSelect: (message: string) => void }) {
+  const enabled = useEnabledProviders();
+  const [starting, setStarting] = useState(false);
+
+  async function start(name: string) {
+    const provider = name.toLowerCase();
+    if (!enabled.includes(provider)) {
+      onSelect(`${name} sign-in is not available yet.`);
+      return;
+    }
+    if (starting) return;
+    setStarting(true);
+    onSelect(`Opening ${name}…`);
+    const intent = readWorkspaceIntent();
+    const result = await api<{ authorizationUrl: string }>(`oauth/${provider}/start`, {
+      body: { returnPath: '/account/complete', ...(intent ? { intent } : {}) },
+    });
+    if (result.ok && result.data.authorizationUrl.startsWith('https://')) {
+      window.location.assign(result.data.authorizationUrl);
+      return;
+    }
+    if (
+      result.ok &&
+      process.env.NODE_ENV !== 'production' &&
+      /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(result.data.authorizationUrl)
+    ) {
+      // Local test issuer only (never in a production build).
+      window.location.assign(result.data.authorizationUrl);
+      return;
+    }
+    setStarting(false);
+    onSelect(
+      result.ok ? `${name} sign-in is not available right now.` : generalMessage(result.error),
+    );
+  }
+
   return (
     <>
       <p className={styles.divider}>
@@ -209,7 +262,8 @@ export function SocialProviders({ onSelect }: { onSelect: (message: string) => v
             type="button"
             className={styles.provider}
             aria-label={`Continue with ${provider.name}`}
-            onClick={() => onSelect(`${provider.name} sign-in is not available yet.`)}
+            aria-disabled={starting || undefined}
+            onClick={() => void start(provider.name)}
           >
             {provider.mark}
           </button>
