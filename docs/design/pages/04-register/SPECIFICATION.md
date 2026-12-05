@@ -33,17 +33,17 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 | View | Path | Status |
 | --- | --- | --- |
-| Desktop light | `desktop-light.png` | MISSING_REFERENCE |
-| Desktop dark | `desktop-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile light | `mobile-light.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile dark | `mobile-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop light | `desktop-light.webp` | MISSING_REFERENCE |
+| Desktop dark | `desktop-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile light | `mobile-light.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile dark | `mobile-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 
 Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected. The UI-only implementation (2026-12-04) was checked with rendered screenshots, functional and accessibility tests; visual baselines are pending a standardized environment ([record](../../../architecture/AUTH_UI_AUTHORIZATION_2026-12-04.md)). Since 2026-12-05 the form calls the Identity API under the [B-01 development grant](../../../architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md); its visual appearance is unchanged.
 
 ## Source and crop provenance
 
-- `desktop-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_49 PM.png`; crop `[573, 67, 1131, 400]`; 558x333 px. Classification confidence: HIGH.
-- `mobile-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[919, 426, 1135, 742]`; 216x316 px. Classification confidence: HIGH.
-- `mobile-light.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.png`; crop `[463, 426, 677, 742]`; 214x316 px. Classification confidence: HIGH.
-- Alternative `alternatives/mobile-light-01_17_49.png` preserves an earlier composition; not owner-approved.
-- Alternative `alternatives/mobile-dark-01_17_49.png` preserves an earlier composition; not owner-approved.
+- `desktop-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_17_49 PM.webp`; crop `[573, 67, 1131, 400]`; 558x333 px. Classification confidence: HIGH.
+- `mobile-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.webp`; crop `[919, 426, 1135, 742]`; 216x316 px. Classification confidence: HIGH.
+- `mobile-light.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_02 PM.webp`; crop `[463, 426, 677, 742]`; 214x316 px. Classification confidence: HIGH.
+- Alternative `alternatives/mobile-light-01_17_49.webp` preserves an earlier composition; not owner-approved.
+- Alternative `alternatives/mobile-dark-01_17_49.webp` preserves an earlier composition; not owner-approved.
