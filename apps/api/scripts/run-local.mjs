@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
@@ -60,6 +60,15 @@ const exact = new Set([
 const env = Object.fromEntries(
   Object.entries(configuration).filter(([key]) => exact.has(key.toUpperCase())),
 );
+// On Windows the local Redis runs in WSL, whose VM stops once no WSL session is open.
+// Hold one open session while the API runs; it ends with the API.
+const keepWsl =
+  process.platform === 'win32' &&
+  /^redis:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/u.test(env.REDIS_URL ?? '')
+    ? spawn('wsl.exe', ['--', 'sleep', 'infinity'], { stdio: 'ignore', windowsHide: true })
+    : undefined;
+keepWsl?.on('error', () => {});
 const entry = fileURLToPath(new URL('../dist/main.js', import.meta.url));
 const api = spawnSync(process.execPath, [entry], { env, stdio: 'inherit' });
+keepWsl?.kill();
 process.exitCode = api.status ?? (api.signal === 'SIGINT' ? 130 : 1);
