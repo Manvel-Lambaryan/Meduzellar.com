@@ -84,7 +84,8 @@ test.describe('Welcome', () => {
     await page.getByRole('button', { name: 'Dark mode' }).click();
     await page.getByRole('link', { name: /Get Started/ }).click();
     await expect(page).toHaveURL(/\/workspace\/choose$/);
-    await expect(page.locator('[data-theme]')).toHaveAttribute('data-theme', 'dark');
+    // <html> carries the saved theme too (root layout); the page's own wrapper is what is checked.
+    await expect(page.locator('[data-theme]:not(html)')).toHaveAttribute('data-theme', 'dark');
     await expect(page.getByRole('button', { name: 'Dark mode' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -92,7 +93,8 @@ test.describe('Welcome', () => {
     await page.getByRole('button', { name: 'Light mode' }).click();
     await page.getByRole('link', { name: 'Meduzellar home' }).click();
     await expect(page).toHaveURL(/\/barev$/);
-    await expect(page.locator('[data-theme]')).toHaveAttribute('data-theme', 'light');
+    // <html> carries the saved theme too (root layout); the page's own wrapper is what is checked.
+    await expect(page.locator('[data-theme]:not(html)')).toHaveAttribute('data-theme', 'light');
     await expect(page.getByRole('button', { name: 'Light mode' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -446,6 +448,54 @@ test.describe('Authentication UI', () => {
     await expect(page.getByRole('status')).toHaveText(
       'Sign-in with your provider didn’t complete. Try again.',
     );
+  });
+
+  test('a GitHub account without a verified email is told why', async ({ page }) => {
+    await page.goto('/login?outcome=email_unavailable&provider=github');
+    await expect(page.getByRole('status')).toHaveText(
+      'GitHub didn’t share a verified email address. Verify an email in your GitHub settings, then try again, or sign up with email.',
+    );
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('a provider hand-off shows the branded progress and gives the form back on failure', async ({
+    page,
+  }) => {
+    await mockApi(page, {
+      'GET config': { json: { consentVersion: 1, providers: ['google', 'github'] } },
+    });
+    let answer: () => void = () => {};
+    await page.route(
+      '**/api/v1/auth/oauth/github/start',
+      (route) =>
+        new Promise<void>((resolve) => {
+          answer = () =>
+            resolve(
+              // Not an HTTPS provider URL: refused like an unavailable provider (no console error).
+              route.fulfill({ json: { authorizationUrl: 'http://example.com/', expiresAt: '' } }),
+            );
+        }),
+    );
+    await page.goto('/login');
+    await page.getByLabel('Email').fill('ani@example.com');
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click();
+    const progress = page.getByRole('heading', { name: 'Signing you in…' });
+    await expect(progress).toBeFocused();
+    await expect(page.getByText('Opening GitHub…')).toBeVisible();
+    await expect(page.getByLabel('Email')).toBeHidden();
+    answer();
+    await expect(progress).toBeHidden();
+    await expect(page.getByRole('status')).toHaveText('GitHub sign-in is not available right now.');
+    await expect(page.getByLabel('Email')).toHaveValue('ani@example.com');
+    await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible();
+  });
+
+  test('the account check after a provider callback is branded from the first paint', async ({
+    request,
+  }) => {
+    const html = await (await request.get('/account/complete?outcome=signed_in')).text();
+    expect(html).toContain('data-auth-progress');
+    expect(html).toContain('Signing you in…');
   });
 
   test('the country picker searches by name or code and works from the keyboard', async ({

@@ -15,6 +15,7 @@ import {
   type ApiError,
   type Requirement,
 } from './api';
+import { AuthProgress } from './auth-shell';
 import styles from './auth.module.css';
 import { focusFirstError, type Errors } from './form-parts';
 import { countryOf, phoneError, resolvePhone, type CountryCode } from './phone';
@@ -301,6 +302,10 @@ export function CompleteAccount() {
 
   const resendLabel = (label: string) => (wait > 0 ? `${label} in ${wait}s` : label);
 
+  // Server-rendered first, so the arrival from a provider callback is branded from the first paint.
+  if (view === 'loading')
+    return <AuthProgress detail="Checking your account…" headingRef={heading} />;
+
   return (
     <>
       <header className={styles.heading}>
@@ -316,8 +321,6 @@ export function CompleteAccount() {
       {stepItems.length > 1 || (stepItems.length === 1 && view !== 'ready') ? (
         <Steps steps={stepItems} label="Account setup progress" />
       ) : null}
-
-      {view === 'loading' ? <div className={styles.skeleton} aria-hidden="true" /> : null}
 
       {view === 'unavailable' ? (
         <div className={styles.form}>
@@ -467,13 +470,11 @@ export function CompleteAccount() {
       <p className={styles.status} role="status">
         {status}
       </p>
-      {view !== 'loading' ? (
-        <p className={styles.switch}>
-          <button type="button" className={styles.textButton} onClick={() => void signOut()}>
-            Sign out
-          </button>
-        </p>
-      ) : null}
+      <p className={styles.switch}>
+        <button type="button" className={styles.textButton} onClick={() => void signOut()}>
+          Sign out
+        </button>
+      </p>
     </>
   );
 }

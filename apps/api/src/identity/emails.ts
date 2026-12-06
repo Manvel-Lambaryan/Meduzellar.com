@@ -68,12 +68,12 @@ export const identityEmails = {
     });
   },
 
-  linkProof(code: string): EmailParts {
-    return build('Confirm linking Google to your Meduzellar account', {
-      preview: `Your code to link Google is ${code}`,
-      heading: 'Confirm linking Google',
+  linkProof(code: string, provider: string): EmailParts {
+    return build(`Confirm linking ${provider} to your Meduzellar account`, {
+      preview: `Your code to link ${provider} is ${code}`,
+      heading: `Confirm linking ${provider}`,
       paragraphs: [
-        'Someone is linking a Google account to your Meduzellar account. If it is you, enter this code.',
+        `Someone is linking a ${provider} account to your Meduzellar account. If it is you, enter this code.`,
       ],
       code,
       note: expiry,
@@ -81,12 +81,12 @@ export const identityEmails = {
     });
   },
 
-  googleLinked(origin: string): EmailParts {
-    return build('Google was linked to your Meduzellar account', {
-      preview: 'A Google account was linked to your Meduzellar account.',
-      heading: 'Google was linked',
+  providerLinked(origin: string, provider: string): EmailParts {
+    return build(`${provider} was linked to your Meduzellar account`, {
+      preview: `A ${provider} account was linked to your Meduzellar account.`,
+      heading: `${provider} was linked`,
       paragraphs: [
-        'A Google account was just linked to your Meduzellar account. You can now sign in with Google.',
+        `A ${provider} account was just linked to your Meduzellar account. You can now sign in with ${provider}.`,
         'If this was not you, reset your password and contact support.',
       ],
       action: { label: 'Reset password', url: `${origin}/account/recovery` },

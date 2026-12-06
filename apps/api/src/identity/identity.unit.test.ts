@@ -180,9 +180,9 @@ describe('identity configuration', () => {
     ).toThrow('REDIS_URL');
   });
 
-  it('enables only Google and pins its redirect URI to the public origin', () => {
-    expect(() => readIdentityConfig({ ...baseEnv, AUTH_PROVIDERS_ENABLED: 'github' })).toThrow(
-      'Only google',
+  it('enables only known providers and pins the Google redirect URI to the public origin', () => {
+    expect(() => readIdentityConfig({ ...baseEnv, AUTH_PROVIDERS_ENABLED: 'apple' })).toThrow(
+      'Only google and github',
     );
     expect(() => readIdentityConfig({ ...baseEnv, AUTH_PROVIDERS_ENABLED: 'google' })).toThrow(
       'not configured',
@@ -200,6 +200,57 @@ describe('identity configuration', () => {
       GOOGLE_REDIRECT_URI: 'http://localhost:3000/api/v1/auth/oauth/google/callback',
     });
     expect(config.google?.issuer).toBe('https://accounts.google.com');
+  });
+
+  it('enables GitHub in development only, on the public origin, with GitHub hosts', () => {
+    const github = {
+      ...baseEnv,
+      AUTH_PROVIDERS_ENABLED: 'github',
+      GITHUB_CLIENT_ID: 'Ov23liAbCdEfGhIjKlMn',
+      GITHUB_CLIENT_SECRET: 'f'.repeat(40),
+      GITHUB_REDIRECT_URI: 'http://localhost:3000/api/v1/auth/oauth/github/callback',
+    };
+    expect(() => readIdentityConfig({ ...github, GITHUB_CLIENT_SECRET: undefined })).toThrow(
+      'not configured',
+    );
+    expect(() =>
+      readIdentityConfig({ ...github, GITHUB_REDIRECT_URI: 'https://evil.example/callback' }),
+    ).toThrow('GITHUB_REDIRECT_URI');
+    expect(() => readIdentityConfig({ ...github, GITHUB_CLIENT_ID: 'bad id!' })).toThrow(
+      'GITHUB_CLIENT_ID',
+    );
+    expect(() => readIdentityConfig({ ...github, GITHUB_API_BASE: 'http://evil.example' })).toThrow(
+      'GITHUB_API_BASE',
+    );
+    expect(() =>
+      readIdentityConfig({
+        ...github,
+        NODE_ENV: 'production',
+        PLATFORM_PUBLIC_ORIGIN: 'https://meduzellar.com',
+        REDIS_URL: 'rediss://x',
+        TURNSTILE_SITE_KEY: 'site-key-123',
+        TURNSTILE_SECRET_KEY: 'secret-key-123',
+        EMAIL_ADAPTER: 'smtp',
+        SMTP_USER: 'a@b.co',
+        SMTP_PASSWORD: 'abcdefghijkl',
+        SMS_ADAPTER: 'none',
+        GITHUB_REDIRECT_URI: 'https://meduzellar.com/api/v1/auth/oauth/github/callback',
+      }),
+    ).toThrow('development only');
+    const config = readIdentityConfig(github);
+    expect(config.google).toBeUndefined();
+    expect(config.github).toMatchObject({
+      webBase: 'https://github.com',
+      apiBase: 'https://api.github.com',
+    });
+    const both = readIdentityConfig({
+      ...github,
+      AUTH_PROVIDERS_ENABLED: 'google,github',
+      GOOGLE_CLIENT_ID: 'id',
+      GOOGLE_CLIENT_SECRET: 'secret',
+      GOOGLE_REDIRECT_URI: 'http://localhost:3000/api/v1/auth/oauth/google/callback',
+    });
+    expect([Boolean(both.google), Boolean(both.github)]).toEqual([true, true]);
   });
 });
 

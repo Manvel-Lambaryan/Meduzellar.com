@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { readWorkspaceIntent } from '../../components/workspace-intent';
 import { api, generalMessage, identityConfig, refreshIdentityConfig } from './api';
+import { useAuthProgress } from './auth-shell';
 import styles from './auth.module.css';
 
 /*
@@ -199,7 +200,7 @@ const providers = [
 ] as const;
 
 /**
- * Providers the API has configured (B-01: Google at most), loaded with the page; null while
+ * Providers the API has configured (Google, GitHub), loaded with the page; null while
  * unknown. `refresh` asks the API again: the list read at load time can be stale (API
  * restarting or unreachable then, configuration changed since), and the API stays the
  * authority on which providers can start.
@@ -227,6 +228,16 @@ function useEnabledProviders() {
 export function SocialProviders({ onSelect }: { onSelect: (message: string) => void }) {
   const { enabled, refresh } = useEnabledProviders();
   const [starting, setStarting] = useState(false);
+  const showProgress = useAuthProgress();
+
+  // Back from the provider's page (back-forward cache): the buttons work again.
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) setStarting(false);
+    };
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, []);
 
   async function start(name: string) {
     const provider = name.toLowerCase();
@@ -244,7 +255,8 @@ export function SocialProviders({ onSelect }: { onSelect: (message: string) => v
       onSelect(`${name} sign-in is not available yet.`);
       return;
     }
-    onSelect(`Opening ${name}…`);
+    onSelect('');
+    showProgress(`Opening ${name}…`);
     const intent = readWorkspaceIntent();
     const result = await api<{ authorizationUrl: string }>(`oauth/${provider}/start`, {
       body: { returnPath: '/account/complete', ...(intent ? { intent } : {}) },
@@ -263,6 +275,7 @@ export function SocialProviders({ onSelect }: { onSelect: (message: string) => v
       return;
     }
     setStarting(false);
+    showProgress(null);
     onSelect(
       result.ok ? `${name} sign-in is not available right now.` : generalMessage(result.error),
     );
