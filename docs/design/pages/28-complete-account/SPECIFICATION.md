@@ -14,7 +14,7 @@ Bring any `PENDING` account to `ACTIVE`: collect the missing required informatio
 
 1. **Details** (`phone` and/or `consent` missing): the international phone picker from DSG-04, the account type choice (onboarding preference only), optional first and last name, and the Terms of Service and Privacy Policy checkbox. Submits `completeAccount`.
 2. **Email code** (`email_verification`): six single-digit inputs that behave as one field, paste of the whole code, `Resend code` with a visible countdown. Submits `verifyEmail`; resend calls `resendEmailVerification`. Not skipped for Google sign-up since MA-DEC-019, whatever the provider asserted. Password sign-up sends the code at registration; Google sign-up sends it when the details step is submitted and the person reaches this step without a valid code (send limits and the 60 s cooldown apply). The email carries the code in the subject, preview and body, with no links: the code is entered here.
-3. **Phone code** (`phone_verification`, listed only while `ACTIVATION_REQUIRES_PHONE_VERIFICATION=1`; under MA-DEC-019 activation needs Details and Email only, and the final screen says only the email is verified unless `phoneVerified` is true): the same code control; `Send code` calls `startPhoneVerification`, then `verifyPhone`. Shows the masked number (for example `+374 •• ••• 567`) and a `Change number` action that returns to step 1.
+3. **Phone code** (`phone_verification`, listed only while SMS is on (`SMS_ADAPTER=twilio`); under MA-DEC-019 activation needs Details and Email only, and the final screen says only the email is verified unless `phoneVerified` is true): the same code control; `Send code` calls `startPhoneVerification`, then `verifyPhone`. Shows the masked number (for example `+374 •• ••• 567`) and a `Change number` action that returns to step 1.
 
 When `requirements` is empty the page continues to the stored `returnPath` (default: the workspace choice or home). The page never shows the email or phone in full in errors, never reveals whether another account uses a number, and offers `Sign out` on every step.
 
@@ -31,26 +31,26 @@ No reference image exists, so the composition is **derived** from the implemente
 
 ## Required states and responsive behavior
 
-| State | Behavior |
-| --- | --- |
-| Loading | Skeleton of the current step; controls disabled |
-| Code sent | Status message announced politely; countdown on the resend button |
-| Wrong code | Field error `That code is not correct. N attempts left.`; focus returns to the code field |
-| Code expired or attempts used | `Request a new code.`; resend enabled |
-| Throttled | `Please wait before requesting another code.` with the remaining time |
-| Phone already used | Generic: `This number can't be used. Try another number.` |
-| SMS unavailable | `We can't send a code to this number right now.` No bypass of the requirement |
-| Session expired | Return to `/login` with a message |
+| State                         | Behavior                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| Loading                       | Skeleton of the current step; controls disabled                                           |
+| Code sent                     | Status message announced politely; countdown on the resend button                         |
+| Wrong code                    | Field error `That code is not correct. N attempts left.`; focus returns to the code field |
+| Code expired or attempts used | `Request a new code.`; resend enabled                                                     |
+| Throttled                     | `Please wait before requesting another code.` with the remaining time                     |
+| Phone already used            | Generic: `This number can't be used. Try another number.`                                 |
+| SMS unavailable               | `We can't send a code to this number right now.` No bypass of the requirement             |
+| Session expired               | Return to `/login` with a message                                                         |
 
 Desktop and mobile, light and dark, planned separately. Keyboard: every step reachable and operable; code inputs accept typing, paste and backspace across digits; `autocomplete="one-time-code"` and `inputmode="numeric"`. Touch targets ≥44 px. Errors linked with `aria-describedby`; step changes move focus to the step heading. Respect reduced motion.
 
 ## Reference inventory
 
-| View | Path | Status |
-| --- | --- | --- |
+| View          | Path                | Status            |
+| ------------- | ------------------- | ----------------- |
 | Desktop light | `desktop-light.png` | MISSING_REFERENCE |
-| Desktop dark | `desktop-dark.png` | MISSING_REFERENCE |
-| Mobile light | `mobile-light.png` | MISSING_REFERENCE |
-| Mobile dark | `mobile-dark.png` | MISSING_REFERENCE |
+| Desktop dark  | `desktop-dark.png`  | MISSING_REFERENCE |
+| Mobile light  | `mobile-light.png`  | MISSING_REFERENCE |
+| Mobile dark   | `mobile-dark.png`   | MISSING_REFERENCE |
 
 No visual comparison or rendered validation has occurred. Implementation requires a separate UI authorization and the B-01 grant.

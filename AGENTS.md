@@ -8,7 +8,7 @@
 
 **2026-12-05 identity decisions:** the owner recorded MA-DEC-016–018 (required verified phone; Google sign-in/sign-up with OIDC and no email-match auto-linking; 6-digit email codes; provider-independent email/SMS). The owner then [authorized B-01 for development](docs/architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md) (development and disposable databases only; no production, GitHub, Apple, paid services or external accounts); see the [implementation record](docs/architecture/B01_IMPLEMENTATION_RECORD_2026-12-05.md).
 
-**2026-12-05 activation update:** the owner recorded [MA-DEC-019](docs/architecture/DECISION_REGISTER_HY.md): while SMS is not provisioned, accounts activate with a verified email (6-digit code via Resend, free tier), a phone number on file and consent; phone verification stays a separate state required for sensitive operations and can be switched back on (`ACTIVATION_REQUIRES_PHONE_VERIFICATION=1`).
+**2026-12-05 activation update:** the owner recorded [MA-DEC-019](docs/architecture/DECISION_REGISTER_HY.md): while SMS is not provisioned, accounts activate with a verified email (6-digit code via Resend, free tier), a phone number on file and consent; phone verification stays a separate state required for sensitive operations and returns when SMS is turned on (`SMS_ADAPTER=twilio`). How it was reconciled with the 2026-12-06 decision is in [B-01 record §13](docs/architecture/B01_IMPLEMENTATION_RECORD_2026-12-05.md).
 
 **2026-12-04 update:** the owner [retired the separate Pre-Launch application](docs/architecture/PRE_LAUNCH_RETIREMENT_2026-12-04.md). `apps/pre-launch` no longer exists. The Platform web app `apps/web` serves the temporary Coming Soon page at `/`, Welcome at `/barev`, workspace choice at `/workspace/choose` and the branded 404. Pre-Launch records are archived under `docs/archive/pre-launch/`.
 
@@ -64,14 +64,14 @@ Use the applicable Rule or Skill instead of copying its full content into this f
 
 Keep these classes distinct. A lower class never becomes a higher class by being copied, generated, or discussed.
 
-| Order | Class | What it can decide | Where it lives |
-| --- | --- | --- | --- |
-| 1 | Security invariants | The controls listed below. Nothing else can waive them | This section. Always-applied safety statements in `.cursor/rules/00-core.mdc` repeat it |
-| 2 | Repository governance | How work is done, approval gates, and workflow stops | This file's working boundaries, `.cursor/rules/` workflow rules, accepted records in `.agents/system/DECISIONS.md` for the agent system |
-| 3 | Owner-approved product scope | What the product is and an explicit task to change that scope | Explicit owner approval and `README.md` |
-| 4 | Approved stack and structure | Approved technologies and folder structure | Approved `docs/TECH_CARD.md` and approved `docs/01-ARCHITECTURE.md` |
-| 5 | Approved project documentation and implementation | Accepted requirements and behavior built under an approved decision | `docs/BRIEF.md` only after owner approval, accepted ADRs, and approved application code or schema |
-| 6 | Templates and defaults | Options and examples | `docs/reference/`, skill `references/`, workflow examples, and general engineering defaults |
+| Order | Class                                             | What it can decide                                                  | Where it lives                                                                                                                          |
+| ----- | ------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Security invariants                               | The controls listed below. Nothing else can waive them              | This section. Always-applied safety statements in `.cursor/rules/00-core.mdc` repeat it                                                 |
+| 2     | Repository governance                             | How work is done, approval gates, and workflow stops                | This file's working boundaries, `.cursor/rules/` workflow rules, accepted records in `.agents/system/DECISIONS.md` for the agent system |
+| 3     | Owner-approved product scope                      | What the product is and an explicit task to change that scope       | Explicit owner approval and `README.md`                                                                                                 |
+| 4     | Approved stack and structure                      | Approved technologies and folder structure                          | Approved `docs/TECH_CARD.md` and approved `docs/01-ARCHITECTURE.md`                                                                     |
+| 5     | Approved project documentation and implementation | Accepted requirements and behavior built under an approved decision | `docs/BRIEF.md` only after owner approval, accepted ADRs, and approved application code or schema                                       |
+| 6     | Templates and defaults                            | Options and examples                                                | `docs/reference/`, skill `references/`, workflow examples, and general engineering defaults                                             |
 
 ### Security invariants
 

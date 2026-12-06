@@ -34,9 +34,7 @@ function viewFor(requirements: Requirement[], changingPhone: boolean): View {
   return 'ready';
 }
 
-/** Steps this account needs now. The phone step appears only when the API requires phone verification. */
-function neededSteps(requirements: Requirement[]): Array<(typeof stepOrder)[number]> {
-/** Steps this account needs, fixed on first load so finished steps keep their check mark. */
+/** Steps this account needs now. */
 function neededSteps(
   requirements: Requirement[],
   textsCodes: boolean,
@@ -46,7 +44,6 @@ function neededSteps(
       ? requirements.includes('phone') || requirements.includes('consent')
       : step === 'email'
         ? requirements.includes('email_verification')
-        : requirements.includes('phone_verification'),
         : // Without SMS (owner decision 2026-12-06) a phone is only entered on Details.
           requirements.includes('phone_verification') ||
           (textsCodes && requirements.includes('phone')),
@@ -57,8 +54,9 @@ function neededSteps(
 function mergeSteps(
   current: Array<(typeof stepOrder)[number]> | null,
   requirements: Requirement[],
+  textsCodes: boolean,
 ): Array<(typeof stepOrder)[number]> {
-  const needed = neededSteps(requirements);
+  const needed = neededSteps(requirements, textsCodes);
   if (!current) return needed;
   return stepOrder.filter((step) => current.includes(step) || needed.includes(step));
 }
@@ -111,9 +109,8 @@ export function CompleteAccount() {
     if (result.ok) {
       setLoadError(null);
       setAccount(result.data);
-      setSteps((current) => mergeSteps(current, result.data.requirements));
       const textsCodes = config?.phoneVerification === true;
-      setSteps((current) => current ?? neededSteps(result.data.requirements, textsCodes));
+      setSteps((current) => mergeSteps(current, result.data.requirements, textsCodes));
       return result.data;
     }
     if (result.status === 401) {
@@ -463,7 +460,6 @@ export function CompleteAccount() {
               ? 'Your email and phone are verified.'
               : 'Your email is verified.'}{' '}
             The Meduzellar workspace will open here when it launches.
-            Your account is verified. The Meduzellar workspace will open here when it launches.
           </p>
         </div>
       ) : null}

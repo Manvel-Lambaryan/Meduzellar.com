@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { readWorkspaceIntent } from '../../components/workspace-intent';
-import { api, generalMessage, identityConfig } from './api';
+import { api, generalMessage, identityConfig, refreshIdentityConfig } from './api';
 import styles from './auth.module.css';
 
 /*
@@ -198,23 +198,16 @@ const providers = [
   },
 ] as const;
 
-/** Fetches the providers the API has configured (B-01: Google at most); null when unreachable. */
-async function fetchEnabledProviders(): Promise<readonly string[] | null> {
-  const result = await api<{ providers: string[] }>('providers');
-  return result.ok && Array.isArray(result.data?.providers) ? result.data.providers : null;
-}
-
 /**
- * Providers the API has configured, loaded with the page. `refresh` asks the API again: the
- * list read at load time can be stale (API restarting or unreachable then, configuration
- * changed since), and the API stays the authority on which providers can start.
+ * Providers the API has configured (B-01: Google at most), loaded with the page; null while
+ * unknown. `refresh` asks the API again: the list read at load time can be stale (API
+ * restarting or unreachable then, configuration changed since), and the API stays the
+ * authority on which providers can start.
  */
 function useEnabledProviders() {
   const [enabled, setEnabled] = useState<readonly string[] | null>(null);
   useEffect(() => {
     let active = true;
-    void fetchEnabledProviders().then((providers) => {
-      if (active && providers) setEnabled(providers);
     void identityConfig().then((config) => {
       if (active && config) setEnabled(config.providers);
     });
@@ -223,7 +216,8 @@ function useEnabledProviders() {
     };
   }, []);
   const refresh = useCallback(async () => {
-    const providers = await fetchEnabledProviders();
+    refreshIdentityConfig();
+    const providers = (await identityConfig())?.providers ?? null;
     if (providers) setEnabled(providers);
     return providers;
   }, []);
