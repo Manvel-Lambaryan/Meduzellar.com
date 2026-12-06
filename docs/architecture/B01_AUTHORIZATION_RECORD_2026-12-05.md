@@ -53,6 +53,7 @@ All are free; none adds a postinstall script. Each is pinned exactly and recorde
 | G-7 | **APPROVED**: breached-password check by k-anonymity range query (first 5 hex characters of SHA-1 only) |
 | G-8 | **NOT APPROVED**: no automatic deletion of accounts, sessions or challenges; expired records are only ignored. Remains open |
 | G-5, G-9 | unchanged: providers unselected; Google client created by the owner later |
+| G-5 (later, 2026-12-05) | **Email provider SELECTED: Resend**, free tier, account and domain managed by the owner (no purchase, no paid plan). SMS provider stays unselected (EV-13). Activation changed to email-code activation ([MA-DEC-019](DECISION_REGISTER_HY.md)); this is the owner's explicit decision and does not open production (G-11) |
 | G-11 | unchanged: CLOSED |
 
 **Implementation notes (2026-12-05):** `cookie` 2.0.2 was approved but **not kept**: it is ESM-only and the CommonJS test toolchain cannot load it, so a 30-line helper for identity's fixed cookie names (`apps/api/src/identity/cookies.ts`, tested against attribute injection) replaced it and the dependency was removed. Homebrew Redis now builds Rust and LLVM from source on macOS 13 (several hours); PostgreSQL 17 was installed first and Redis was queued after it. A source build of Redis was not performed.

@@ -1,6 +1,11 @@
 import { type DynamicModule, Inject, Module, type OnModuleDestroy } from '@nestjs/common';
 import type { Redis } from 'ioredis';
-import { FileMailbox, MemoryMailbox, type MessageSender } from '../notifications/messaging.js';
+import {
+  FileMailbox,
+  MemoryMailbox,
+  ResendEmailSender,
+  type MessageSender,
+} from '../notifications/messaging.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
 import {
   IDENTITY_CONFIG,
@@ -19,8 +24,15 @@ import { IdentityStore } from './store.js';
 
 const REDIS = Symbol('REDIS');
 
-function sender(kind: IdentityConfig['emailAdapter'], directory: string): MessageSender {
+function sender(kind: IdentityConfig['smsAdapter'], directory: string): MessageSender {
   return kind === 'memory' ? new MemoryMailbox() : new FileMailbox(directory);
+}
+
+function emailSender(config: IdentityConfig): MessageSender {
+  if (config.emailAdapter === 'resend' && config.resend)
+    return new ResendEmailSender(config.resend);
+  if (config.emailAdapter === 'resend') throw new Error('Resend is not configured');
+  return sender(config.emailAdapter, `${config.mailboxDirectory}/email`);
 }
 
 class RedisLifecycle implements OnModuleDestroy {
@@ -60,7 +72,7 @@ export class IdentityModule {
         },
         {
           provide: 'EMAIL_SENDER',
-          useFactory: () => sender(config.emailAdapter, `${config.mailboxDirectory}/email`),
+          useFactory: () => emailSender(config),
         },
         {
           provide: IDENTITY_SERVICE,

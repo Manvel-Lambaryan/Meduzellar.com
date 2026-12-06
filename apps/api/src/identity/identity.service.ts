@@ -1,6 +1,8 @@
+import { Logger } from '@nestjs/common';
 import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import type { Account, ChallengePurpose, Prisma } from '../generated/prisma/client.js';
-import type { MessageSender } from '../notifications/messaging.js';
+import { codeEmail } from '../notifications/code-email.js';
+import type { MessageSender, OutgoingMessage } from '../notifications/messaging.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import { type Bytes, keyedHash, newCode, newToken, sameHash, sha256, uuidv7 } from './crypto.js';
 import { IdentityError } from './errors.js';
@@ -23,6 +25,24 @@ const codeLifetime: Record<ChallengePurpose, number> = {
 const resendCooldownSeconds = 60;
 
 export type Requirement = 'email_verification' | 'phone' | 'phone_verification' | 'consent';
+
+const log = new Logger('Identity');
+
+/** The 6-digit email verification message (registration, Google sign-up and resend). */
+export function emailVerificationMessage(to: string, code: string): OutgoingMessage {
+  return {
+    channel: 'email',
+    to,
+    purpose: 'EMAIL_VERIFY',
+    ...codeEmail({
+      code,
+      label: 'verification code',
+      heading: 'Verify your email',
+      minutes: codeLifetime.EMAIL_VERIFY / minute,
+      notice: 'If you did not create a Meduzellar account, you can ignore this email.',
+    }),
+  };
+}
 
 export type RequestContext = {
   ip: string;
@@ -68,13 +88,59 @@ export class IdentityService {
     return keyedHash(this.config.codePepper, 'code', purpose, accountId, code);
   }
 
+  /**
+   * What activation still needs (MA-DEC-019): a verified email, a phone number on file and
+   * current consent. Phone verification is required only when the policy switch is on; it is
+   * never satisfied by an email code.
+   */
   requirements(account: Account): Requirement[] {
     const missing: Requirement[] = [];
     if (!account.emailVerifiedAt) missing.push('email_verification');
     if (!account.phoneE164) missing.push('phone');
-    else if (!account.phoneVerifiedAt) missing.push('phone_verification');
+    else if (!account.phoneVerifiedAt && this.config.phoneVerificationRequired)
+      missing.push('phone_verification');
     if (account.consentVersion !== this.config.consentVersion) missing.push('consent');
     return missing;
+  }
+
+  /** What a decoy (duplicate registration) shows: the same as a new password account. */
+  private decoyRequirements(): Requirement[] {
+    return this.config.phoneVerificationRequired
+      ? ['email_verification', 'phone_verification']
+      : ['email_verification'];
+  }
+
+  /**
+   * Sends an email. Delivery problems are logged without the address or code. `strict`
+   * reports them to the caller (503); otherwise the request continues, so answers that must
+   * not reveal whether an account exists stay identical, and the person can resend.
+   */
+  /** @internal shared with OAuthService */
+  async deliverEmail(message: OutgoingMessage, strict = false): Promise<void> {
+    try {
+      await this.email.send(message);
+    } catch {
+      log.warn(`Email delivery failed (${message.purpose})`);
+      if (strict) throw new IdentityError('DEPENDENCY_UNAVAILABLE');
+    }
+  }
+
+  /**
+   * Gate for sensitive operations (MA-DEC-019): a full session on an active account with a
+   * verified phone. An email code never satisfies it. Answers 403 PHONE_NOT_VERIFIED.
+   */
+  async requireVerifiedPhone(session: ResolvedSession | null): Promise<ActiveSession> {
+    const resolved = this.requireReal(session);
+    const account = await this.store.read((client) =>
+      client.account.findUniqueOrThrow({ where: { id: resolved.accountId } }),
+    );
+    if (resolved.kind !== 'FULL' || account.state !== 'ACTIVE')
+      throw new IdentityError('FORBIDDEN');
+    if (!account.phoneVerifiedAt || !account.phoneE164)
+      throw new IdentityError('FORBIDDEN', {
+        fields: [{ field: 'phone', code: 'PHONE_NOT_VERIFIED' }],
+      });
+    return resolved;
   }
 
   /** @internal shared with OAuthService */
@@ -318,20 +384,14 @@ export class IdentityService {
     }
 
     if (created) {
-      await this.email.send({
-        channel: 'email',
-        to: email,
-        purpose: 'EMAIL_VERIFY',
-        subject: 'Your Meduzellar verification code',
-        text: `Your Meduzellar verification code is ${created.code}. It expires in 15 minutes. If you did not create an account, ignore this email.`,
-      });
+      await this.deliverEmail(emailVerificationMessage(email, created.code));
       return { body: { accountId, verificationPending: true }, session: created.session };
     }
 
     // The address already has an account. Answer exactly as for a new one and tell the owner.
     try {
       await this.limits.consume('sendDestination', `email:${email}`);
-      await this.email.send({
+      await this.deliverEmail({
         channel: 'email',
         to: email,
         purpose: 'DUPLICATE_REGISTRATION',
@@ -351,7 +411,9 @@ export class IdentityService {
       return {
         accountId: resolved.accountId,
         state: 'PENDING' as const,
-        requirements: ['email_verification', 'phone_verification'] as Requirement[],
+        requirements: this.decoyRequirements(),
+        emailVerified: false,
+        phoneVerified: false,
         providers: [] as string[],
         hasPassword: true,
       };
@@ -369,6 +431,9 @@ export class IdentityService {
       accountId: account.id,
       state: account.state,
       requirements: this.requirements(account),
+      // Separate security states: an email code never verifies a phone.
+      emailVerified: Boolean(account.emailVerifiedAt),
+      phoneVerified: Boolean(account.phoneVerifiedAt),
       providers: account.identities.map((identity) => identity.provider),
       hasPassword: Boolean(account.password),
     };
@@ -443,14 +508,45 @@ export class IdentityService {
       await lockAccount(tx, account.id);
       return this.newChallenge(tx, account.id, 'EMAIL_VERIFY', account.emailCanonical);
     });
-    await this.email.send({
-      channel: 'email',
-      to: account.emailCanonical,
-      purpose: 'EMAIL_VERIFY',
-      subject: 'Your Meduzellar verification code',
-      text: `Your Meduzellar verification code is ${challenge.code}. It expires in 15 minutes.`,
-    });
+    await this.deliverEmail(emailVerificationMessage(account.emailCanonical, challenge.code), true);
     return { expiresAt: challenge.expiresAt, resendAvailableAt: nextAllowed() };
+  }
+
+  /**
+   * Sends the email code when the person reaches the code step without a usable one (social
+   * sign-up). Normal send limits apply; when throttled the person can still use "Resend code".
+   */
+  private async sendFirstEmailCode(accountId: string, ctx: RequestContext): Promise<void> {
+    const live = () => ({
+      accountId,
+      purpose: 'EMAIL_VERIFY' as const,
+      consumedAt: null,
+      invalidatedAt: null,
+      expiresAt: { gt: new Date() },
+    });
+    const existing = await this.store.read((client) =>
+      client.verificationChallenge.findFirst({ where: live(), select: { id: true } }),
+    );
+    if (existing) return;
+    const account = await this.store.read((client) =>
+      client.account.findUniqueOrThrow({ where: { id: accountId } }),
+    );
+    if (account.emailVerifiedAt) return;
+    try {
+      await this.sendAllowance(account.id, 'email', account.emailCanonical, ctx.ip);
+    } catch (error) {
+      if (error instanceof IdentityError && error.code === 'RATE_LIMITED') return;
+      throw error;
+    }
+    const challenge = await this.store.tx(async (tx) => {
+      await lockAccount(tx, account.id);
+      // A concurrent request may have sent one meanwhile.
+      if (await tx.verificationChallenge.findFirst({ where: live(), select: { id: true } }))
+        return null;
+      return this.newChallenge(tx, account.id, 'EMAIL_VERIFY', account.emailCanonical);
+    });
+    if (challenge)
+      await this.deliverEmail(emailVerificationMessage(account.emailCanonical, challenge.code));
   }
 
   // ─── account completion and phone verification ─────────────────────────────
@@ -477,8 +573,7 @@ export class IdentityService {
       throw new IdentityError('VALIDATION_FAILED', {
         fields: [{ field: 'phone', code: 'PHONE_INVALID' }],
       });
-    if (resolved.decoy)
-      return { body: { requirements: ['email_verification', 'phone_verification'] } };
+    if (resolved.decoy) return { body: { requirements: this.decoyRequirements() } };
 
     const result = await this.store.tx(async (tx) => {
       await lockAccount(tx, resolved.accountId);
@@ -528,6 +623,8 @@ export class IdentityService {
       throw new IdentityError('VALIDATION_FAILED', {
         fields: [{ field: 'phone', code: 'PHONE_REQUIRED' }],
       });
+    if (!result.session && result.requirements.includes('email_verification'))
+      await this.sendFirstEmailCode(resolved.accountId, ctx);
     return {
       body: { requirements: result.session ? [] : result.requirements },
       ...(result.session ? { session: result.session } : {}),
@@ -761,7 +858,7 @@ export class IdentityService {
             sha256(binding),
           );
         });
-        await this.email.send({
+        await this.deliverEmail({
           channel: 'email',
           to: account.emailCanonical,
           purpose: 'RECOVERY',
@@ -842,7 +939,7 @@ export class IdentityService {
       };
     });
     if ('check' in result) throw this.codeFailure(result.check.attemptsLeft);
-    await this.email.send({
+    await this.deliverEmail({
       channel: 'email',
       to: result.email,
       purpose: 'SECURITY_NOTICE',

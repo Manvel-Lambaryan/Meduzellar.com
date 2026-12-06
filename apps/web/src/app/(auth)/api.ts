@@ -25,6 +25,9 @@ export type AccountStatus = {
   accountId: string;
   state: 'PENDING' | 'ACTIVE' | 'LOCKED' | 'SUSPENDED';
   requirements: Requirement[];
+  /** Separate security states: an email code never verifies a phone. */
+  emailVerified: boolean;
+  phoneVerified: boolean;
   providers: string[];
   hasPassword: boolean;
 };

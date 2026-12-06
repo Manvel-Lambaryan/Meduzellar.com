@@ -32,15 +32,25 @@ function viewFor(requirements: Requirement[], changingPhone: boolean): View {
   return 'ready';
 }
 
-/** Steps this account needs, fixed on first load so finished steps keep their check mark. */
+/** Steps this account needs now. The phone step appears only when the API requires phone verification. */
 function neededSteps(requirements: Requirement[]): Array<(typeof stepOrder)[number]> {
   return stepOrder.filter((step) =>
     step === 'details'
       ? requirements.includes('phone') || requirements.includes('consent')
       : step === 'email'
         ? requirements.includes('email_verification')
-        : requirements.includes('phone') || requirements.includes('phone_verification'),
+        : requirements.includes('phone_verification'),
   );
+}
+
+/** Keeps finished steps (with their check mark) and adds any step a new requirement brings. */
+function mergeSteps(
+  current: Array<(typeof stepOrder)[number]> | null,
+  requirements: Requirement[],
+): Array<(typeof stepOrder)[number]> {
+  const needed = neededSteps(requirements);
+  if (!current) return needed;
+  return stepOrder.filter((step) => current.includes(step) || needed.includes(step));
 }
 
 const headings: Record<View, { title: string; text: string }> = {
@@ -90,7 +100,7 @@ export function CompleteAccount() {
     if (result.ok) {
       setLoadError(null);
       setAccount(result.data);
-      setSteps((current) => current ?? neededSteps(result.data.requirements));
+      setSteps((current) => mergeSteps(current, result.data.requirements));
       return result.data;
     }
     if (result.status === 401) {
@@ -411,8 +421,10 @@ export function CompleteAccount() {
       {view === 'ready' ? (
         <div className={styles.form}>
           <p className={styles.notice}>
-            Your email and phone are verified. The Meduzellar workspace will open here when it
-            launches.
+            {account?.phoneVerified
+              ? 'Your email and phone are verified.'
+              : 'Your email is verified.'}{' '}
+            The Meduzellar workspace will open here when it launches.
           </p>
         </div>
       ) : null}

@@ -171,6 +171,9 @@ export class OwnerDatabaseService implements OnModuleDestroy {
       idleTimeoutMillis: 10000,
       query_timeout: 5000,
       statement_timeout: 5000,
+      // The Prisma pg adapter sends and reads DateTime values without an offset; a non-UTC
+      // server time zone would shift every stored timestamptz. Pin the session to UTC.
+      options: '-c TimeZone=UTC',
     });
     pool.on('error', () => {
       // Idle pg errors may contain connection details. Callers receive a generic error.

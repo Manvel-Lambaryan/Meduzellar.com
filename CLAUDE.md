@@ -8,6 +8,8 @@
 
 **2026-12-05:** Identity decisions MA-DEC-016–018 are recorded; [B-01 is authorized for development only](docs/architecture/B01_AUTHORIZATION_RECORD_2026-12-05.md) ([implementation record](docs/architecture/B01_IMPLEMENTATION_RECORD_2026-12-05.md)); production stays closed (G-11).
 
+**2026-12-05:** [MA-DEC-019](docs/architecture/DECISION_REGISTER_HY.md): temporary email-code activation (Resend, free tier); phone stays required, phone verification is separate and gates sensitive operations.
+
 Read [AGENTS.md](AGENTS.md) first. It is the tool-independent governance source, including non-waivable security invariants and phase gates. Then read [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md), [docs/TECH_CARD.md](docs/TECH_CARD.md), the [decision register](docs/architecture/DECISION_REGISTER_HY.md), and affected domain documents. Inspect current Git state and the affected module before acting. Define data owner, public contract, authorization and acceptance tests. Report checks actually run and unresolved blockers.
 
 The future Platform is in Phase A planning. No Platform scaffolding, dependencies, schemas, executable CI or deployment without separate owner authorization. The retired Pre-Launch stack approvals (archived in `docs/archive/pre-launch/`) never transfer to the Platform. Do not expose secrets, weaken security, overwrite user work, or claim documentation is implemented behavior.
