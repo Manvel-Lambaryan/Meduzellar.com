@@ -638,7 +638,52 @@ export class IdentityService {
         ctx.userAgent,
       );
     });
+    if (!account.emailVerifiedAt) await this.sendEmailCodeIfNoneLive(account.id, ctx);
     return { body: { sessionId: session.id, expiresAt: session.expiresAt }, session };
+  }
+
+  /**
+   * Signing in to an account whose email is not verified leads to the code step. The code sent
+   * at registration lasts 15 minutes, so a later sign-in sends a fresh one unless a usable code
+   * already exists. Send limits apply; when throttled or undelivered the sign-in still succeeds
+   * and the person can use "Resend code".
+   */
+  private async sendEmailCodeIfNoneLive(accountId: string, ctx: RequestContext): Promise<void> {
+    const live = {
+      accountId,
+      purpose: 'EMAIL_VERIFY' as const,
+      consumedAt: null,
+      invalidatedAt: null,
+      expiresAt: { gt: new Date() },
+    };
+    const existing = await this.store.read((client) =>
+      client.verificationChallenge.findFirst({ where: live, select: { id: true } }),
+    );
+    if (existing) return;
+    const account = await this.store.read((client) =>
+      client.account.findUniqueOrThrow({ where: { id: accountId } }),
+    );
+    if (account.emailVerifiedAt) return;
+    try {
+      await this.sendAllowance(account.id, 'email', account.emailCanonical, ctx.ip);
+    } catch (error) {
+      if (error instanceof IdentityError && error.code === 'RATE_LIMITED') return;
+      throw error;
+    }
+    const challenge = await this.store.tx(async (tx) => {
+      await lockAccount(tx, account.id);
+      // A concurrent request may have sent one meanwhile.
+      if (await tx.verificationChallenge.findFirst({ where: live, select: { id: true } }))
+        return null;
+      return this.codes.newChallenge(tx, account.id, 'EMAIL_VERIFY', account.emailCanonical);
+    });
+    if (!challenge) return;
+    await deliver(this.email, {
+      channel: 'email',
+      to: account.emailCanonical,
+      purpose: 'EMAIL_VERIFY',
+      ...identityEmails.verification(challenge.code, false),
+    });
   }
 
   async listSessions(session: ResolvedSession | null) {
