@@ -88,16 +88,16 @@ function memoryStore() {
 }
 const sharedLimits = [];
 
-function build() {
+function build(cfg = config) {
   const database = new OwnerDatabaseService();
   const store = new IdentityStore(database);
   const sessions = new Sessions(store, redis);
   // In memory mode both instances share one limiter set, so per-account limits still hold.
   const limits = memoryRedis
-    ? (sharedLimits[0] ??= new RateLimits(config.codePepper, undefined))
-    : new RateLimits(config.codePepper, redis);
+    ? (sharedLimits[0] ??= new RateLimits(cfg.codePepper, undefined))
+    : new RateLimits(cfg.codePepper, redis);
   const identity = new IdentityService(
-    config,
+    cfg,
     store,
     sessions,
     limits,
@@ -106,8 +106,8 @@ function build() {
     email,
     sms,
   );
-  const providers = new Map([['google', new GoogleOidc(config.google, false)]]);
-  const oauth = new OAuthService(config, store, sessions, limits, email, providers);
+  const providers = new Map(cfg.google ? [['google', new GoogleOidc(cfg.google, false)]] : []);
+  const oauth = new OAuthService(cfg, store, sessions, limits, email, providers);
   const instance = { database, store, sessions, limits, identity, oauth };
   instances.push(instance);
   return instance;
@@ -219,6 +219,57 @@ describe('registration and email verification', () => {
       await admin.query('SELECT phone_e164 FROM identity.account WHERE id = $1', [status.accountId])
     ).rows[0];
     assert.equal(row.phone_e164, null);
+  });
+
+  test('phone required without SMS: kept unverified, the email code activates (owner 2026-12-06)', async () => {
+    const strict = build(
+      readIdentityConfig({
+        IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
+        IDENTITY_DATA_KEY: 'b2'.repeat(32),
+        REDIS_URL: 'redis://127.0.0.1:6379/15',
+        SMS_ADAPTER: 'none',
+        IDENTITY_PHONE_REQUIRED: '1',
+      }),
+    );
+    const base = { password: 'correct horse battery', consentVersion: 1 };
+    await assert.rejects(
+      strict.identity.register({ ...base, email: `user-${unique()}@example.com` }, ctx()),
+      is('VALIDATION_FAILED', (d) => d.fields?.some((f) => f.code === 'PHONE_REQUIRED')),
+    );
+    await assert.rejects(
+      strict.identity.register(
+        { ...base, email: `user-${unique()}@example.com`, phone: '+374 12' },
+        ctx(),
+      ),
+      is('VALIDATION_FAILED', (d) => d.fields?.some((f) => f.code === 'PHONE_INVALID')),
+    );
+    // Any valid number, not only the SMS country allowlist: a US number is kept.
+    const address = `user-${unique()}@example.com`;
+    const phone = `+1202555${String(phoneCounter++).padStart(4, '0').slice(-4)}`;
+    const result = await strict.identity.register({ ...base, email: address, phone }, ctx());
+    const session = await strict.sessions.resolve(result.session.token);
+    assert.deepEqual((await strict.identity.status(session)).requirements, ['email_verification']);
+    const done = await strict.identity.verifyEmail(
+      session,
+      codeIn(email, address, 'EMAIL_VERIFY'),
+      ctx(),
+    );
+    const full = await strict.sessions.resolve(done.session.token);
+    const status = await strict.identity.status(full);
+    assert.equal(status.state, 'ACTIVE');
+    assert.deepEqual(status.requirements, []);
+    const row = (
+      await admin.query(
+        'SELECT phone_e164, phone_verified_at FROM identity.account WHERE id = $1',
+        [status.accountId],
+      )
+    ).rows[0];
+    assert.deepEqual(row, { phone_e164: phone, phone_verified_at: null });
+    assert.ok(!sms.last(phone, 'PHONE_VERIFY'), 'no SMS is sent');
+    await assert.rejects(
+      strict.identity.startPhoneVerification(full, ctx()),
+      is('VALIDATION_FAILED'),
+    );
   });
 
   test('a duplicate email gets the same answer, a decoy session, and the owner is told', async () => {

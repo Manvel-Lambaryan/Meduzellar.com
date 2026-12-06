@@ -212,4 +212,17 @@ describe('Email-only sign-up (SMS_ADAPTER=none)', () => {
     const production = readIdentityConfig({ ...productionEnv, ...smtpEnv, SMS_ADAPTER: 'none' });
     expect(production.phoneVerification).toBe(false);
   });
+
+  it('can require a phone without SMS (owner decision 2026-12-06)', () => {
+    expect(readIdentityConfig(baseEnv).phoneRequired).toBe(false);
+    const required = readIdentityConfig({
+      ...baseEnv,
+      SMS_ADAPTER: 'none',
+      IDENTITY_PHONE_REQUIRED: '1',
+    });
+    expect(required).toMatchObject({ phoneRequired: true, phoneVerification: false });
+    expect(() => readIdentityConfig({ ...baseEnv, IDENTITY_PHONE_REQUIRED: 'yes' })).toThrow(
+      'IDENTITY_PHONE_REQUIRED',
+    );
+  });
 });

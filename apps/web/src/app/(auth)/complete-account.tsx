@@ -35,13 +35,18 @@ function viewFor(requirements: Requirement[], changingPhone: boolean): View {
 }
 
 /** Steps this account needs, fixed on first load so finished steps keep their check mark. */
-function neededSteps(requirements: Requirement[]): Array<(typeof stepOrder)[number]> {
+function neededSteps(
+  requirements: Requirement[],
+  textsCodes: boolean,
+): Array<(typeof stepOrder)[number]> {
   return stepOrder.filter((step) =>
     step === 'details'
       ? requirements.includes('phone') || requirements.includes('consent')
       : step === 'email'
         ? requirements.includes('email_verification')
-        : requirements.includes('phone') || requirements.includes('phone_verification'),
+        : // Without SMS (owner decision 2026-12-06) a phone is only entered on Details.
+          requirements.includes('phone_verification') ||
+          (textsCodes && requirements.includes('phone')),
   );
 }
 
@@ -89,11 +94,12 @@ export function CompleteAccount() {
       : 'loading';
 
   const load = useCallback(async () => {
-    const result = await api<AccountStatus>('account');
+    const [result, config] = await Promise.all([api<AccountStatus>('account'), identityConfig()]);
     if (result.ok) {
       setLoadError(null);
       setAccount(result.data);
-      setSteps((current) => current ?? neededSteps(result.data.requirements));
+      const textsCodes = config?.phoneVerification === true;
+      setSteps((current) => current ?? neededSteps(result.data.requirements, textsCodes));
       return result.data;
     }
     if (result.status === 401) {

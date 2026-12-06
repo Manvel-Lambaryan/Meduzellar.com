@@ -8,7 +8,14 @@ import {
   subscribeToWorkspaceIntent,
   type WorkspaceIntent,
 } from '../../components/workspace-intent';
-import { api, fieldMessages, generalMessage, identityConfig, refreshIdentityConfig } from './api';
+import {
+  api,
+  fieldMessages,
+  generalMessage,
+  identityConfig,
+  refreshIdentityConfig,
+  type PhoneFieldMode,
+} from './api';
 import { AuthSwitchLink } from './auth-shell';
 import { useBotCheck } from './bot-check';
 import styles from './auth.module.css';
@@ -50,13 +57,14 @@ export function RegisterForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState('');
   const bot = useBotCheck('register');
-  // The phone field appears only when the API can text codes (owner decision 2026-12-05:
-  // email-only sign-up, phone optional).
-  const [phoneOn, setPhoneOn] = useState(false);
+  // Whether the form asks for a phone comes from the API (owner decision 2026-12-06: required,
+  // kept for the profile, no SMS code until launch).
+  const [phoneMode, setPhoneMode] = useState<PhoneFieldMode>('off');
+  const phoneOn = phoneMode !== 'off';
   useEffect(() => {
     let live = true;
     void identityConfig().then((config) => {
-      if (live) setPhoneOn(config?.phoneVerification === true);
+      if (live) setPhoneMode(config?.phoneField ?? 'off');
     });
     return () => {
       live = false;
@@ -83,7 +91,7 @@ export function RegisterForm() {
     const country = String(data.get(field.country) ?? '');
     const next: Errors = {
       [field.email]: emailError(String(data.get(field.email) ?? '')),
-      [field.phone]: phone ? phoneError(country, phone) : undefined,
+      [field.phone]: phone || phoneMode === 'required' ? phoneError(country, phone) : undefined,
       [field.password]: !password
         ? 'Create a password.'
         : password.length < passwordMin
@@ -249,7 +257,7 @@ export function RegisterForm() {
             id={field.phone}
             countryName={field.country}
             error={errors[field.phone]}
-            optional
+            optional={phoneMode === 'optional'}
           />
         ) : null}
         <Field
