@@ -3,6 +3,8 @@
  * adapters and insecure cookies are refused when NODE_ENV is production (fail closed).
  */
 export type MessagingAdapter = 'file' | 'memory';
+/** Email may also use Resend (MA-DEC-019); SMS has no approved provider (EV-13). */
+export type EmailAdapter = MessagingAdapter | 'resend';
 /**
  * Real providers (owner direction 2026-12-05, G-5): email through SMTP (Gmail with an app
  * password, no domain needed) or Resend; SMS through Twilio. `file` and `memory` are
@@ -54,6 +56,14 @@ export interface IdentityConfig {
   readonly redisUrl: string;
   readonly consentVersion: number;
   readonly emailAdapter: EmailAdapter;
+  readonly resend: ResendConfig | undefined;
+  readonly smsAdapter: MessagingAdapter;
+  /**
+   * Activation policy (MA-DEC-019). Off: an account activates with a verified email, a
+   * phone number on file and consent; phone verification stays a separate, optional state
+   * that sensitive operations require. On: phone verification is also required (MA-DEC-016).
+   */
+  readonly phoneVerificationRequired: boolean;
   /** Set only when `emailAdapter` is `resend`. */
   readonly resend: ResendConfig | undefined;
   /** Set only when `emailAdapter` is `smtp`. */
@@ -96,6 +106,36 @@ function adapter<T extends string>(
   allowed: readonly T[],
 ): T {
   const value = raw ?? 'file';
+  if (value !== 'file' && value !== 'memory') throw new Error(`Invalid ${key}`);
+  // Development adapters never run in production (email there uses Resend; SMS has no provider yet).
+  if (production) throw new Error(`${key}: no production adapter is approved`);
+  return value;
+}
+
+function emailAdapter(env: Record<string, string | undefined>, production: boolean) {
+  const kind = env.EMAIL_ADAPTER ?? 'file';
+  if (kind !== 'resend') {
+    return { emailAdapter: adapter(kind, production, 'EMAIL_ADAPTER'), resend: undefined };
+  }
+  const apiKey = env.RESEND_API_KEY ?? '';
+  if (!/^re_[A-Za-z0-9_]{16,}$/.test(apiKey)) throw new Error('Invalid RESEND_API_KEY');
+  const from = (env.EMAIL_FROM ?? '').trim();
+  // `address@domain` or `Name <address@domain>`; no line breaks (header injection).
+  if (
+    !/^(?:[^<>\r\n"]{1,60} <[^\s<>@]+@[a-z0-9.-]+\.[a-z]{2,}>|[^\s<>@]+@[a-z0-9.-]+\.[a-z]{2,})$/i.test(
+      from,
+    )
+  )
+    throw new Error('Invalid EMAIL_FROM');
+  if (production && /@resend\.dev>?$/i.test(from))
+    throw new Error('EMAIL_FROM must be on a verified domain in production');
+  return { emailAdapter: 'resend' as const, resend: { apiKey, from } };
+}
+
+function flag(raw: string | undefined, key: string, fallback: boolean): boolean {
+  if (raw === undefined || raw === '') return fallback;
+  if (raw !== '0' && raw !== '1') throw new Error(`Invalid ${key}`);
+  return raw === '1';
   if (!(allowed as readonly string[]).includes(value)) throw new Error(`Invalid ${key}`);
   // Development adapters write codes to disk or memory; they never run in production.
   if (production && developmentAdapters.includes(value)) {
@@ -267,6 +307,13 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     dataKey: secret(env, 'IDENTITY_DATA_KEY').subarray(0, 32),
     redisUrl,
     consentVersion,
+    ...emailAdapter(env, production),
+    smsAdapter: adapter(env.SMS_ADAPTER, production, 'SMS_ADAPTER'),
+    phoneVerificationRequired: flag(
+      env.ACTIVATION_REQUIRES_PHONE_VERIFICATION,
+      'ACTIVATION_REQUIRES_PHONE_VERIFICATION',
+      false,
+    ),
     emailAdapter,
     resend: emailAdapter === 'resend' ? resendConfig(env, production) : undefined,
     smtp: emailAdapter === 'smtp' ? smtpConfig(env) : undefined,

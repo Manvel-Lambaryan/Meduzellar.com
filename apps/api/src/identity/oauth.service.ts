@@ -191,7 +191,13 @@ export class OAuthService {
         }
         if (!email) return { outcome: 'failed' as const };
 
-        const existing = await tx.account.findUnique({ where: { emailCanonical: email } });
+        const existing = await tx.account.findUnique({
+          where: { emailCanonical: email },
+          include: { identities: { where: { provider: provider.name }, select: { id: true } } },
+        });
+        // The account already has another identity from this provider (one per provider):
+        // linking could never complete, so no pending link and no proof email.
+        if (existing?.identities.length) return { outcome: 'failed' as const };
         if (existing) {
           // Same email, different identity: never link automatically and never sign in.
           const link = newToken();
@@ -211,13 +217,14 @@ export class OAuthService {
         }
 
         // New identity and unknown email: a credential-less pending account (DSG-28 completes it).
+        // MA-DEC-019: the mailbox is proven with a Meduzellar code, whatever the provider says
+        // (its claim is kept on the identity as emailVerifiedByProvider).
         const accountId = uuidv7();
         await tx.account.create({
           data: {
             id: accountId,
             emailCanonical: email,
             emailDisplay: claims.email!.normalize('NFC').trim().slice(0, 254),
-            emailVerifiedAt: claims.emailVerified ? new Date() : null,
             givenName: claims.givenName ?? null,
             familyName: claims.familyName ?? null,
             onboardingIntent: transaction.intent,
@@ -254,6 +261,8 @@ export class OAuthService {
             { id: current.id, accountId: current.accountId },
             'rotated',
           );
+        // The email code is sent when the person reaches the code step (completeAccount),
+        // so it is fresh when they need it.
         const session = await this.sessions.issue(tx, accountId, 'RESTRICTED', ctx.userAgent);
         return { outcome: 'completion_required' as const, session };
       });
@@ -330,6 +339,7 @@ export class OAuthService {
         link.bindingHash,
       );
     });
+    await this.identity.deliverEmail({
     // Always 202: a lost proof email answers like an ineligible link (the person can ask again).
     await deliver(this.email, {
       channel: 'email',
@@ -420,6 +430,7 @@ export class OAuthService {
       });
     if ('check' in result) throw this.codes.codeFailure(result.check.attemptsLeft);
     if ('conflict' in result) throw new IdentityError('STATE_CONFLICT');
+    await this.identity.deliverEmail({
     await deliver(this.email, {
       channel: 'email',
       to: result.email,

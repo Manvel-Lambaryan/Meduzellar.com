@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { readWorkspaceIntent } from '../../components/workspace-intent';
 import { api, generalMessage, identityConfig } from './api';
 import styles from './auth.module.css';
@@ -198,11 +198,23 @@ const providers = [
   },
 ] as const;
 
-/** Providers the API has configured (B-01: Google at most). Unknown → none. */
-function useEnabledProviders(): readonly string[] {
-  const [enabled, setEnabled] = useState<readonly string[]>([]);
+/** Fetches the providers the API has configured (B-01: Google at most); null when unreachable. */
+async function fetchEnabledProviders(): Promise<readonly string[] | null> {
+  const result = await api<{ providers: string[] }>('providers');
+  return result.ok && Array.isArray(result.data?.providers) ? result.data.providers : null;
+}
+
+/**
+ * Providers the API has configured, loaded with the page. `refresh` asks the API again: the
+ * list read at load time can be stale (API restarting or unreachable then, configuration
+ * changed since), and the API stays the authority on which providers can start.
+ */
+function useEnabledProviders() {
+  const [enabled, setEnabled] = useState<readonly string[] | null>(null);
   useEffect(() => {
     let active = true;
+    void fetchEnabledProviders().then((providers) => {
+      if (active && providers) setEnabled(providers);
     void identityConfig().then((config) => {
       if (active && config) setEnabled(config.providers);
     });
@@ -210,21 +222,34 @@ function useEnabledProviders(): readonly string[] {
       active = false;
     };
   }, []);
-  return enabled;
+  const refresh = useCallback(async () => {
+    const providers = await fetchEnabledProviders();
+    if (providers) setEnabled(providers);
+    return providers;
+  }, []);
+  return { enabled, refresh };
 }
 
 export function SocialProviders({ onSelect }: { onSelect: (message: string) => void }) {
-  const enabled = useEnabledProviders();
+  const { enabled, refresh } = useEnabledProviders();
   const [starting, setStarting] = useState(false);
 
   async function start(name: string) {
     const provider = name.toLowerCase();
-    if (!enabled.includes(provider)) {
+    if (starting) return;
+    setStarting(true);
+    // Not enabled in the list read at page load: ask the API again before deciding.
+    const current = enabled?.includes(provider) ? enabled : await refresh();
+    if (!current) {
+      setStarting(false);
+      onSelect(generalMessage({ code: 'NETWORK' }));
+      return;
+    }
+    if (!current.includes(provider)) {
+      setStarting(false);
       onSelect(`${name} sign-in is not available yet.`);
       return;
     }
-    if (starting) return;
-    setStarting(true);
     onSelect(`Opening ${name}…`);
     const intent = readWorkspaceIntent();
     const result = await api<{ authorizationUrl: string }>(`oauth/${provider}/start`, {

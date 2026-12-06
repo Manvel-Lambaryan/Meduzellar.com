@@ -2,6 +2,10 @@ import { type DynamicModule, Inject, Logger, Module, type OnModuleDestroy } from
 import type { Redis } from 'ioredis';
 import {
   FileMailbox,
+  MemoryMailbox,
+  ResendEmailSender,
+  type MessageSender,
+} from '../notifications/messaging.js';
   LocalCopySender,
   MemoryMailbox,
   type MessageSender,
@@ -27,6 +31,8 @@ import { IdentityStore } from './store.js';
 
 const REDIS = Symbol('REDIS');
 
+function sender(kind: IdentityConfig['smsAdapter'], directory: string): MessageSender {
+  return kind === 'memory' ? new MemoryMailbox() : new FileMailbox(directory);
 const log = new Logger('Identity');
 
 function providerReason(error: unknown): string {
@@ -80,6 +86,13 @@ function smsSender(config: IdentityConfig): MessageSender {
   }
   const provider = config.twilio ? new TwilioSms(config.twilio) : undefined;
   return messageSender(config, 'sms', provider, config.smsAdapter === 'memory' ? 'memory' : 'file');
+}
+
+function emailSender(config: IdentityConfig): MessageSender {
+  if (config.emailAdapter === 'resend' && config.resend)
+    return new ResendEmailSender(config.resend);
+  if (config.emailAdapter === 'resend') throw new Error('Resend is not configured');
+  return sender(config.emailAdapter, `${config.mailboxDirectory}/email`);
 }
 
 class RedisLifecycle implements OnModuleDestroy {

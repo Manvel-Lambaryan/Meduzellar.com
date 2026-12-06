@@ -1,4 +1,8 @@
+import { Logger } from '@nestjs/common';
 import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
+import type { Account, ChallengePurpose, Prisma } from '../generated/prisma/client.js';
+import { codeEmail } from '../notifications/code-email.js';
+import type { MessageSender, OutgoingMessage } from '../notifications/messaging.js';
 import type { Account } from '../generated/prisma/client.js';
 import type { MessageSender } from '../notifications/messaging.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
@@ -26,6 +30,24 @@ const argon = { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 } 
 const resendCooldownSeconds = 60;
 
 export type Requirement = 'email_verification' | 'phone' | 'phone_verification' | 'consent';
+
+const log = new Logger('Identity');
+
+/** The 6-digit email verification message (registration, Google sign-up and resend). */
+export function emailVerificationMessage(to: string, code: string): OutgoingMessage {
+  return {
+    channel: 'email',
+    to,
+    purpose: 'EMAIL_VERIFY',
+    ...codeEmail({
+      code,
+      label: 'verification code',
+      heading: 'Verify your email',
+      minutes: codeLifetime.EMAIL_VERIFY / minute,
+      notice: 'If you did not create a Meduzellar account, you can ignore this email.',
+    }),
+  };
+}
 
 export type RequestContext = {
   ip: string;
@@ -96,6 +118,9 @@ export class IdentityService {
   }
 
   /**
+   * What activation still needs (MA-DEC-019): a verified email, a phone number on file and
+   * current consent. Phone verification is required only when the policy switch is on; it is
+   * never satisfied by an email code.
    * What still stands between the account and ACTIVE (owner decision 2026-12-05: the phone is
    * optional). A phone someone chose to give must be verified, but only after the email: before
    * that, every pending account, real or decoy, shows the same list (no enumeration).
@@ -105,10 +130,170 @@ export class IdentityService {
     // A required phone that is missing (an account from Google sign-in): asked on completion.
     if (this.config.phoneRequired && !account.phoneE164) missing.push('phone');
     if (!account.emailVerifiedAt) missing.push('email_verification');
+    if (!account.phoneE164) missing.push('phone');
+    else if (!account.phoneVerifiedAt && this.config.phoneVerificationRequired)
     else if (this.config.phoneVerification && account.phoneE164 && !account.phoneVerifiedAt)
       missing.push('phone_verification');
     if (account.consentVersion !== this.config.consentVersion) missing.push('consent');
     return missing;
+  }
+
+  /** What a decoy (duplicate registration) shows: the same as a new password account. */
+  private decoyRequirements(): Requirement[] {
+    return this.config.phoneVerificationRequired
+      ? ['email_verification', 'phone_verification']
+      : ['email_verification'];
+  }
+
+  /**
+   * Sends an email. Delivery problems are logged without the address or code. `strict`
+   * reports them to the caller (503); otherwise the request continues, so answers that must
+   * not reveal whether an account exists stay identical, and the person can resend.
+   */
+  /** @internal shared with OAuthService */
+  async deliverEmail(message: OutgoingMessage, strict = false): Promise<void> {
+    try {
+      await this.email.send(message);
+    } catch {
+      log.warn(`Email delivery failed (${message.purpose})`);
+      if (strict) throw new IdentityError('DEPENDENCY_UNAVAILABLE');
+    }
+  }
+
+  /**
+   * Gate for sensitive operations (MA-DEC-019): a full session on an active account with a
+   * verified phone. An email code never satisfies it. Answers 403 PHONE_NOT_VERIFIED.
+   */
+  async requireVerifiedPhone(session: ResolvedSession | null): Promise<ActiveSession> {
+    const resolved = this.requireReal(session);
+    const account = await this.store.read((client) =>
+      client.account.findUniqueOrThrow({ where: { id: resolved.accountId } }),
+    );
+    if (resolved.kind !== 'FULL' || account.state !== 'ACTIVE')
+      throw new IdentityError('FORBIDDEN');
+    if (!account.phoneVerifiedAt || !account.phoneE164)
+      throw new IdentityError('FORBIDDEN', {
+        fields: [{ field: 'phone', code: 'PHONE_NOT_VERIFIED' }],
+      });
+    return resolved;
+  }
+
+  /** @internal shared with OAuthService */
+  async event(tx: Tx, accountId: string | null, type: string, ip?: string): Promise<void> {
+    await tx.securityEvent.create({
+      data: {
+        id: uuidv7(),
+        accountId,
+        type,
+        ipHash: ip ? keyedHash(this.config.codePepper, 'ip', ip) : null,
+      },
+    });
+  }
+
+  /** @internal shared with OAuthService */
+  async outbox(
+    tx: Tx,
+    type: string,
+    accountId: string,
+    payload: Prisma.InputJsonValue,
+    correlationId?: string,
+  ) {
+    await tx.outboxEvent.create({
+      data: {
+        id: uuidv7(),
+        type,
+        aggregateId: accountId,
+        payload,
+        correlationId: correlationId ?? null,
+      },
+    });
+  }
+
+  /** Replaces any live challenge of this purpose and returns the new code (sent after commit). */
+  /** @internal shared with OAuthService */
+  async newChallenge(
+    tx: Tx,
+    accountId: string,
+    purpose: ChallengePurpose,
+    destination: string,
+    bindingHash?: Bytes,
+  ): Promise<{ code: string; expiresAt: Date }> {
+    await tx.verificationChallenge.updateMany({
+      where: { accountId, purpose, consumedAt: null, invalidatedAt: null },
+      data: { invalidatedAt: new Date() },
+    });
+    const code = newCode();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + codeLifetime[purpose]);
+    await tx.verificationChallenge.create({
+      data: {
+        id: uuidv7(),
+        accountId,
+        purpose,
+        destinationHash: this.hashDestination(destination),
+        codeHash: this.hashCode(purpose, accountId, code),
+        bindingHash: bindingHash ?? null,
+        sentAt: now,
+        expiresAt,
+      },
+    });
+    return { code, expiresAt };
+  }
+
+  /**
+   * Checks a code atomically under the account lock. Wrong attempts are committed even though
+   * the request fails, so the attempt limit holds under concurrency and replays.
+   */
+  /** @internal shared with OAuthService */
+  async checkCode(
+    tx: Tx,
+    accountId: string,
+    purpose: ChallengePurpose,
+    code: string,
+    bindingHash?: Bytes,
+  ): Promise<{ ok: true } | { ok: false; attemptsLeft: number }> {
+    const challenge = await tx.verificationChallenge.findFirst({
+      where: {
+        accountId,
+        purpose,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { sentAt: 'desc' },
+    });
+    if (
+      !challenge ||
+      (bindingHash && (!challenge.bindingHash || !sameHash(challenge.bindingHash, bindingHash)))
+    ) {
+      return { ok: false, attemptsLeft: 0 };
+    }
+    if (sameHash(challenge.codeHash, this.hashCode(purpose, accountId, code))) {
+      await tx.verificationChallenge.update({
+        where: { id: challenge.id },
+        data: { consumedAt: new Date() },
+      });
+      return { ok: true };
+    }
+    const attempts = challenge.attempts + 1;
+    await tx.verificationChallenge.update({
+      where: { id: challenge.id },
+      data: { attempts, invalidatedAt: attempts >= challenge.maxAttempts ? new Date() : null },
+    });
+    return { ok: false, attemptsLeft: Math.max(0, challenge.maxAttempts - attempts) };
+  }
+
+  /** @internal shared with OAuthService */
+  codeFailure(attemptsLeft: number): IdentityError {
+    return attemptsLeft > 0
+      ? new IdentityError('VALIDATION_FAILED', {
+          fields: [{ field: 'code', code: 'CODE_INCORRECT' }],
+          attemptsLeft,
+        })
+      : new IdentityError('STATE_CONFLICT', {
+          fields: [{ field: 'code', code: 'CODE_EXPIRED' }],
+          attemptsLeft: 0,
+        });
   }
 
   /**
@@ -238,6 +423,7 @@ export class IdentityService {
     }
 
     if (created) {
+      await this.deliverEmail(emailVerificationMessage(email, created.code));
       // The account exists either way; if this send fails, the person resends from the next step.
       await deliver(this.email, {
         channel: 'email',
@@ -251,6 +437,7 @@ export class IdentityService {
     // The address already has an account. Answer exactly as for a new one and tell the owner.
     try {
       await this.limits.consume('sendDestination', `email:${email}`);
+      await this.deliverEmail({
       await deliver(this.email, {
         channel: 'email',
         to: email,
@@ -270,6 +457,9 @@ export class IdentityService {
       return {
         accountId: resolved.accountId,
         state: 'PENDING' as const,
+        requirements: this.decoyRequirements(),
+        emailVerified: false,
+        phoneVerified: false,
         requirements: ['email_verification'] as Requirement[],
         providers: [] as string[],
         hasPassword: true,
@@ -288,6 +478,9 @@ export class IdentityService {
       accountId: account.id,
       state: account.state,
       requirements: this.requirements(account),
+      // Separate security states: an email code never verifies a phone.
+      emailVerified: Boolean(account.emailVerifiedAt),
+      phoneVerified: Boolean(account.phoneVerifiedAt),
       providers: account.identities.map((identity) => identity.provider),
       hasPassword: Boolean(account.password),
     };
@@ -362,6 +555,7 @@ export class IdentityService {
       await lockAccount(tx, account.id);
       return this.codes.newChallenge(tx, account.id, 'EMAIL_VERIFY', account.emailCanonical);
     });
+    await this.deliverEmail(emailVerificationMessage(account.emailCanonical, challenge.code), true);
     const sent = await deliver(this.email, {
       channel: 'email',
       to: account.emailCanonical,
@@ -371,6 +565,43 @@ export class IdentityService {
     // An explicit resend that did not go out is a retryable outage, not a silent success.
     if (!sent) throw new IdentityError('DEPENDENCY_UNAVAILABLE');
     return { expiresAt: challenge.expiresAt, resendAvailableAt: nextAllowed() };
+  }
+
+  /**
+   * Sends the email code when the person reaches the code step without a usable one (social
+   * sign-up). Normal send limits apply; when throttled the person can still use "Resend code".
+   */
+  private async sendFirstEmailCode(accountId: string, ctx: RequestContext): Promise<void> {
+    const live = () => ({
+      accountId,
+      purpose: 'EMAIL_VERIFY' as const,
+      consumedAt: null,
+      invalidatedAt: null,
+      expiresAt: { gt: new Date() },
+    });
+    const existing = await this.store.read((client) =>
+      client.verificationChallenge.findFirst({ where: live(), select: { id: true } }),
+    );
+    if (existing) return;
+    const account = await this.store.read((client) =>
+      client.account.findUniqueOrThrow({ where: { id: accountId } }),
+    );
+    if (account.emailVerifiedAt) return;
+    try {
+      await this.sendAllowance(account.id, 'email', account.emailCanonical, ctx.ip);
+    } catch (error) {
+      if (error instanceof IdentityError && error.code === 'RATE_LIMITED') return;
+      throw error;
+    }
+    const challenge = await this.store.tx(async (tx) => {
+      await lockAccount(tx, account.id);
+      // A concurrent request may have sent one meanwhile.
+      if (await tx.verificationChallenge.findFirst({ where: live(), select: { id: true } }))
+        return null;
+      return this.newChallenge(tx, account.id, 'EMAIL_VERIFY', account.emailCanonical);
+    });
+    if (challenge)
+      await this.deliverEmail(emailVerificationMessage(account.emailCanonical, challenge.code));
   }
 
   // ─── account completion and phone verification ─────────────────────────────
@@ -392,6 +623,12 @@ export class IdentityService {
         fields: [{ field: 'consentVersion', code: 'CONSENT_OUTDATED' }],
       });
     }
+    const phone = input.phone === undefined ? undefined : normalizePhone(input.phone);
+    if (phone === null)
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'phone', code: 'PHONE_INVALID' }],
+      });
+    if (resolved.decoy) return { body: { requirements: this.decoyRequirements() } };
     const phone = this.optionalPhone(input.phone);
     if (resolved.decoy) return { body: { requirements: ['email_verification'] } };
 
@@ -440,6 +677,12 @@ export class IdentityService {
       return { requirements: this.requirements(updated), session };
     });
     if ('conflict' in result) throw new IdentityError('STATE_CONFLICT');
+    if ('missingPhone' in result)
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'phone', code: 'PHONE_REQUIRED' }],
+      });
+    if (!result.session && result.requirements.includes('email_verification'))
+      await this.sendFirstEmailCode(resolved.accountId, ctx);
     return {
       body: { requirements: result.session ? [] : result.requirements },
       ...(result.session ? { session: result.session } : {}),
@@ -699,6 +942,7 @@ export class IdentityService {
             sha256(binding),
           );
         });
+        await this.deliverEmail({
         await deliver(this.email, {
           channel: 'email',
           to: account.emailCanonical,
@@ -806,6 +1050,8 @@ export class IdentityService {
             ));
       return { email: account.emailCanonical, session };
     });
+    if ('check' in result) throw this.codeFailure(result.check.attemptsLeft);
+    await this.deliverEmail({
     if ('check' in result) throw this.codes.codeFailure(result.check.attemptsLeft);
     await deliver(this.email, {
       channel: 'email',

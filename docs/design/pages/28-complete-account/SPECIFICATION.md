@@ -6,15 +6,15 @@
 - **Responsible domain:** Shared Platform / Identity
 - **Route:** `/account/complete` (`noindex`).
 - **Proposed implementation package:** `apps/web`, inside the `(auth)` route group so it shares the authentication shell.
-- **Decisions:** [MA-DEC-016](../../../architecture/DECISION_REGISTER_HY.md) (phone), [MA-DEC-017](../../../architecture/DECISION_REGISTER_HY.md) (social authentication), [MA-DEC-018](../../../architecture/DECISION_REGISTER_HY.md) (codes).
+- **Decisions:** [MA-DEC-016](../../../architecture/DECISION_REGISTER_HY.md) (phone), [MA-DEC-017](../../../architecture/DECISION_REGISTER_HY.md) (social authentication), [MA-DEC-018](../../../architecture/DECISION_REGISTER_HY.md) (codes), [MA-DEC-019](../../../architecture/DECISION_REGISTER_HY.md) (temporary email-code activation).
 
 ## Purpose and contractual boundary
 
 Bring any `PENDING` account to `ACTIVE`: collect the missing required information, record consent, and verify email and phone. Social sign-up users land here after `completeOAuthSignIn` returns `completion_required`. Email/password users land here after `registerAccount` to enter their codes. The page shows only the steps that `getAccountStatus.requirements` lists, in this order:
 
 1. **Details** (`phone` and/or `consent` missing): the international phone picker from DSG-04, the account type choice (onboarding preference only), optional first and last name, and the Terms of Service and Privacy Policy checkbox. Submits `completeAccount`.
-2. **Email code** (`email_verification`): six single-digit inputs that behave as one field, paste of the whole code, `Resend code` with a visible countdown. Submits `verifyEmail`; resend calls `resendEmailVerification`. Skipped when the provider asserted a verified email.
-3. **Phone code** (`phone_verification`): the same code control; `Send code` calls `startPhoneVerification`, then `verifyPhone`. Shows the masked number (for example `+374 •• ••• 567`) and a `Change number` action that returns to step 1.
+2. **Email code** (`email_verification`): six single-digit inputs that behave as one field, paste of the whole code, `Resend code` with a visible countdown. Submits `verifyEmail`; resend calls `resendEmailVerification`. Not skipped for Google sign-up since MA-DEC-019, whatever the provider asserted. Password sign-up sends the code at registration; Google sign-up sends it when the details step is submitted and the person reaches this step without a valid code (send limits and the 60 s cooldown apply). The email carries the code in the subject, preview and body, with no links: the code is entered here.
+3. **Phone code** (`phone_verification`, listed only while `ACTIVATION_REQUIRES_PHONE_VERIFICATION=1`; under MA-DEC-019 activation needs Details and Email only, and the final screen says only the email is verified unless `phoneVerified` is true): the same code control; `Send code` calls `startPhoneVerification`, then `verifyPhone`. Shows the masked number (for example `+374 •• ••• 567`) and a `Change number` action that returns to step 1.
 
 When `requirements` is empty the page continues to the stored `returnPath` (default: the workspace choice or home). The page never shows the email or phone in full in errors, never reveals whether another account uses a number, and offers `Sign out` on every step.
 

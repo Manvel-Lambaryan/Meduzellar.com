@@ -588,6 +588,60 @@ test.describe('Complete your account (DSG-28)', () => {
     expect(body).toEqual({ phone: '+37491234567', consentVersion: 1 });
   });
 
+  test('email-code activation (MA-DEC-019): a Google account adds phone and consent, verifies its email, no phone step', async ({
+    page,
+  }) => {
+    let requirements = ['email_verification', 'phone', 'consent'];
+    let phoneVerified = false;
+    const calls: string[] = [];
+    await mockApi(page, {
+      'GET account': () => ({
+        json: {
+          ...pendingAccount,
+          requirements,
+          state: requirements.length ? 'PENDING' : 'ACTIVE',
+          emailVerified: !requirements.includes('email_verification'),
+          phoneVerified,
+          hasPassword: false,
+          providers: ['google'],
+        },
+      }),
+      'POST account/completion': () => {
+        calls.push('completion');
+        requirements = ['email_verification'];
+        return { json: { requirements } };
+      },
+      'POST email-verifications': () => {
+        calls.push('email');
+        requirements = [];
+        return { status: 204 };
+      },
+      'POST phone-verifications': () => {
+        calls.push('send-sms');
+        phoneVerified = true;
+        return { status: 500 };
+      },
+    });
+    await page.goto('/account/complete');
+    const progress = page.getByRole('list', { name: 'Account setup progress' });
+    await expect(progress.getByRole('listitem')).toHaveText(['1Details (current step)', '2Email']);
+    await page.getByLabel('Phone number').fill('091 23 45 67');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your email');
+    await expect(progress.getByRole('listitem')).toHaveText([
+      '✓Details (completed)',
+      '2Email (current step)',
+    ]);
+    await page.getByLabel('Email code').fill('111111');
+    await page.getByRole('button', { name: 'Verify email' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('You’re all set');
+    // The email code never claims a verified phone, and no SMS is requested.
+    await expect(page.getByText('Your email is verified.', { exact: false })).toBeVisible();
+    await expect(page.getByText(/phone are verified/)).toHaveCount(0);
+    expect(calls).toEqual(['completion', 'email']);
+  });
+
   test('an expired session returns to sign-in with a message', async ({ page }) => {
     await mockApi(page, {
       'GET account': { status: 401, json: { error: { code: 'UNAUTHENTICATED' } } },

@@ -42,12 +42,14 @@ const clientId = 'it-client';
 const clientSecret = 'it-secret';
 let issuer;
 let redis;
-let config;
+let config; // MA-DEC-019 default: activation by email code, phone verification optional
+let strictConfig; // ACTIVATION_REQUIRES_PHONE_VERIFICATION=1 (MA-DEC-016 policy, SMS path)
 const email = new MemoryMailbox();
 const sms = new MemoryMailbox();
 const instances = [];
 let a; // instance 1
 let b; // instance 2
+let s; // instance with phone verification required for activation
 let admin; // superuser connection for assertions only
 
 let ipCounter = 0;
@@ -88,6 +90,8 @@ function memoryStore() {
 }
 const sharedLimits = [];
 
+function build(settings = config, mailbox = email) {
+  const config = settings;
 function build(cfg = config) {
   const database = new OwnerDatabaseService();
   const store = new IdentityStore(database);
@@ -103,9 +107,11 @@ function build(cfg = config) {
     limits,
     { verify: async () => {} },
     { isBreached: async (password) => password === 'password1234-breached' },
-    email,
+    mailbox,
     sms,
   );
+  const providers = new Map([['google', new GoogleOidc(config.google, false)]]);
+  const oauth = new OAuthService(config, store, sessions, limits, identity, mailbox, providers);
   const providers = new Map(cfg.google ? [['google', new GoogleOidc(cfg.google, false)]] : []);
   const oauth = new OAuthService(cfg, store, sessions, limits, email, providers);
   const instance = { database, store, sessions, limits, identity, oauth };
@@ -124,30 +130,47 @@ async function register(instance = a, overrides = {}) {
   return { email: address, phone, result, token: result.session.token, session };
 }
 
-/** Registers and verifies email and phone: an ACTIVE account with a FULL session. */
-async function activeAccount() {
-  const account = await register();
-  await a.identity.verifyEmail(
+/**
+ * An ACTIVE account with a FULL session under the instance's policy: email code only by
+ * default (MA-DEC-019), email then phone code on the strict instance.
+ */
+async function activeAccount(instance = a) {
+  const account = await register(instance);
+  let done = await instance.identity.verifyEmail(
     account.session,
     codeIn(email, account.email, 'EMAIL_VERIFY'),
     ctx(),
   );
-  await a.identity.startPhoneVerification(account.session, ctx());
-  const done = await a.identity.verifyPhone(
-    account.session,
-    codeIn(sms, account.phone, 'PHONE_VERIFY'),
-    ctx(),
-  );
+  if (!done.session) {
+    await instance.identity.startPhoneVerification(account.session, ctx());
+    done = await instance.identity.verifyPhone(
+      account.session,
+      codeIn(sms, account.phone, 'PHONE_VERIFY'),
+      ctx(),
+    );
+  }
   return {
     ...account,
     full: done.session,
-    fullSession: await a.sessions.resolve(done.session.token),
+    fullSession: await instance.sessions.resolve(done.session.token),
   };
+}
+
+/** An ACTIVE account that has also verified its phone (optional step under MA-DEC-019). */
+async function verifiedPhoneAccount() {
+  const account = await activeAccount();
+  await a.identity.startPhoneVerification(account.fullSession, ctx());
+  await a.identity.verifyPhone(
+    account.fullSession,
+    codeIn(sms, account.phone, 'PHONE_VERIFY'),
+    ctx(),
+  );
+  return account;
 }
 
 before(async () => {
   issuer = await startMockIssuer({ clientId, clientSecret });
-  config = readIdentityConfig({
+  const settings = {
     IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
     IDENTITY_DATA_KEY: 'b2'.repeat(32),
     REDIS_URL: 'redis://127.0.0.1:6379/15',
@@ -157,11 +180,22 @@ before(async () => {
     GOOGLE_CLIENT_SECRET: clientSecret,
     GOOGLE_REDIRECT_URI: 'http://localhost:3000/api/v1/auth/oauth/google/callback',
     GOOGLE_ISSUER: issuer.issuer,
-  });
+  };
+  config = readIdentityConfig(settings);
+  strictConfig = readIdentityConfig({ ...settings, ACTIVATION_REQUIRES_PHONE_VERIFICATION: '1' });
+  assert.equal(config.phoneVerificationRequired, false);
   redis = memoryRedis ? memoryStore() : connectRedis(config.redisUrl);
+  // connectRedis disables the offline queue: wait for the connection before the first command.
+  if (!memoryRedis && redis.status !== 'ready') {
+    await new Promise((resolve, reject) => {
+      redis.once('ready', resolve);
+      redis.once('error', reject);
+    });
+  }
   await redis.flushdb();
   a = build();
   b = build();
+  s = build(strictConfig);
   admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
   await admin.connect();
 });
@@ -182,6 +216,8 @@ describe('registration and email verification', () => {
     const status = await a.identity.status(account.session);
     assert.equal(status.state, 'PENDING');
     assert.deepEqual(status.requirements, ['email_verification']);
+    assert.equal(status.emailVerified, false);
+    assert.equal(status.phoneVerified, false);
     const row = (
       await admin.query('SELECT phone_e164, email_canonical FROM identity.account WHERE id = $1', [
         status.accountId,
@@ -300,6 +336,11 @@ describe('registration and email verification', () => {
     const decoy = await a.sessions.resolve(second.session.token);
     assert.equal(decoy.decoy, true);
     const status = await a.identity.status(decoy);
+    assert.deepEqual(
+      status.requirements,
+      ['email_verification'],
+      'a decoy looks like a new account',
+    );
     assert.deepEqual(status.requirements, ['email_verification']);
     assert.equal(
       status.accountId,
@@ -417,6 +458,40 @@ describe('registration and email verification', () => {
   });
 });
 
+describe('email delivery (Resend outage)', () => {
+  const failing = {
+    sent: 0,
+    async send() {
+      this.sent += 1;
+      throw new Error('provider down');
+    },
+  };
+
+  test('registration and Google sign-up still succeed; resend reports the outage', async () => {
+    const broken = build(config, failing);
+    const account = await register(broken);
+    assert.equal(account.result.body.verificationPending, true);
+    assert.equal(account.session.kind, 'RESTRICTED');
+    assert.equal(failing.sent, 1);
+    await assert.rejects(
+      broken.identity.resendEmailVerification(account.session, ctx()),
+      is('DEPENDENCY_UNAVAILABLE'),
+    );
+  });
+
+  test('recovery answers the same whether or not delivery works (no account enumeration)', async () => {
+    const broken = build(config, failing);
+    const existing = await register();
+    const known = await broken.identity.startRecovery({ email: existing.email }, ctx());
+    const unknown = await broken.identity.startRecovery(
+      { email: `none-${unique()}@example.com` },
+      ctx(),
+    );
+    assert.deepEqual(Object.keys(known).sort(), Object.keys(unknown).sort());
+    assert.equal(known.body, null);
+  });
+});
+
 describe('phone verification and activation', () => {
   test('no SMS before the email is verified', async () => {
     const account = await register();
@@ -427,7 +502,7 @@ describe('phone verification and activation', () => {
     assert.equal(sms.last(account.phone), undefined);
   });
 
-  test('email + phone + consent activates the account and rotates to a full session', async () => {
+  test('MA-DEC-019: email code + phone number + consent activate; the phone stays unverified', async () => {
     const account = await activeAccount();
     assert.equal(account.fullSession.kind, 'FULL');
     assert.equal(
@@ -436,6 +511,77 @@ describe('phone verification and activation', () => {
       'the restricted session was revoked',
     );
     const status = await a.identity.status(account.fullSession);
+    assert.equal(status.state, 'ACTIVE');
+    assert.deepEqual(status.requirements, []);
+    assert.equal(status.emailVerified, true);
+    assert.equal(status.phoneVerified, false, 'an email code never verifies a phone');
+    const row = (
+      await admin.query(
+        'SELECT phone_e164, phone_verified_at, (SELECT count(*)::int FROM identity.verified_phone v WHERE v.account_id = a.id) AS owned FROM identity.account a WHERE id = $1',
+        [status.accountId],
+      )
+    ).rows[0];
+    assert.deepEqual(row, { phone_e164: account.phone, phone_verified_at: null, owned: 0 });
+    assert.equal(sms.last(account.phone), undefined, 'no SMS was sent');
+    const events = (
+      await admin.query(
+        'SELECT type FROM identity.outbox_event WHERE aggregate_id = $1 ORDER BY id',
+        [status.accountId],
+      )
+    ).rows.map((row) => row.type);
+    assert.deepEqual(events, [
+      'identity.user_registered',
+      'identity.email_verified',
+      'identity.account_activated',
+    ]);
+  });
+
+  test('phone verification stays available after activation and is a separate state', async () => {
+    const account = await verifiedPhoneAccount();
+    const status = await a.identity.status(account.fullSession);
+    assert.equal(status.state, 'ACTIVE');
+    assert.equal(status.emailVerified, true);
+    assert.equal(status.phoneVerified, true);
+  });
+
+  test('sensitive operations require a verified phone, never an email code', async () => {
+    const pending = await register();
+    await assert.rejects(a.identity.requireVerifiedPhone(pending.session), is('FORBIDDEN'));
+    const active = await activeAccount();
+    await assert.rejects(
+      a.identity.requireVerifiedPhone(active.fullSession),
+      is('FORBIDDEN', (d) => d.fields?.[0]?.code === 'PHONE_NOT_VERIFIED'),
+    );
+    await a.identity.startPhoneVerification(active.fullSession, ctx());
+    await a.identity.verifyPhone(
+      active.fullSession,
+      codeIn(sms, active.phone, 'PHONE_VERIFY'),
+      ctx(),
+    );
+    const allowed = await a.identity.requireVerifiedPhone(active.fullSession);
+    assert.equal(allowed.id, active.fullSession.id);
+  });
+
+  test('policy on (MA-DEC-016): email + phone + consent activates and rotates to a full session', async () => {
+    const pending = await register(s);
+    const afterEmail = await s.identity.verifyEmail(
+      pending.session,
+      codeIn(email, pending.email, 'EMAIL_VERIFY'),
+      pending.token,
+      ctx(),
+    );
+    assert.equal(afterEmail.session, undefined, 'the email code alone does not activate');
+    assert.deepEqual((await s.identity.status(pending.session)).requirements, [
+      'phone_verification',
+    ]);
+    const account = await activeAccount(s);
+    assert.equal(account.fullSession.kind, 'FULL');
+    assert.equal(
+      await s.sessions.resolve(account.token),
+      null,
+      'the restricted session was revoked',
+    );
+    const status = await s.identity.status(account.fullSession);
     assert.equal(status.state, 'ACTIVE');
     assert.deepEqual(status.requirements, []);
     const events = (
@@ -452,6 +598,8 @@ describe('phone verification and activation', () => {
     ]);
   });
 
+  test('a number verified by another account gets no SMS and the same answer', async () => {
+    const owner = await verifiedPhoneAccount();
   test('a number verified by another account gets a notice, no code, and the same answer', async () => {
     const owner = await activeAccount();
     const other = await register(a, { phone: owner.phone });
@@ -524,6 +672,25 @@ describe('phone verification and activation', () => {
 describe('sign-in and sessions', () => {
   test('wrong password and unknown email look the same', async () => {
     const account = await activeAccount();
+    const wrong = a.identity.signIn(
+      { email: account.email, password: 'not the password!' },
+      null,
+      ctx(),
+    );
+    const unknown = a.identity.signIn(
+      { email: `nobody-${unique()}@example.com`, password: 'not the password!' },
+      null,
+      ctx(),
+    );
+    // Both run concurrently: attach both handlers at once so neither rejection is unhandled.
+    await Promise.all(
+      [wrong, unknown].map((attempt) =>
+        assert.rejects(
+          attempt,
+          is('UNAUTHENTICATED', (d) => d.fields[0].code === 'INVALID_CREDENTIALS'),
+        ),
+      ),
+    );
     // Thunks: each attempt starts only when assert.rejects awaits it (no unhandled rejection).
     const wrong = () =>
       a.identity.signIn({ email: account.email, password: 'not the password!' }, null, ctx());
@@ -836,6 +1003,30 @@ describe('Google sign-in (mock issuer)', () => {
     const session = await a.sessions.resolve(result.session.token);
     assert.equal(session.kind, 'RESTRICTED');
     const status = await a.identity.status(session);
+    // MA-DEC-019: Google's email_verified is kept on the identity, but the mailbox is proven
+    // with a Meduzellar code.
+    assert.deepEqual(status.requirements, ['email_verification', 'phone', 'consent']);
+    // The code is sent when the person reaches the code step, not at the callback.
+    assert.equal(email.last(address, 'EMAIL_VERIFY'), undefined);
+    await a.identity.completeAccount(session, { phone: newPhone(), consentVersion: 1 }, ctx());
+    const sent = email.last(address, 'EMAIL_VERIFY');
+    const code = codeIn(email, address, 'EMAIL_VERIFY');
+    assert.match(code, /^\d{6}$/);
+    assert.ok(sent.subject.startsWith(code), 'the code leads the subject');
+    assert.ok(
+      sent.html.includes(code) && !/<a\s|href=/i.test(sent.html),
+      'HTML has the code, no links',
+    );
+    // Completing again while that code is valid does not send another one.
+    await a.identity.completeAccount(session, { consentVersion: 1 }, ctx());
+    assert.equal(email.messages.filter((m) => m.to === address).length, 1);
+    const identityRow = (
+      await admin.query(
+        'SELECT i.email_verified_by_provider, a.email_verified_at FROM identity.external_identity i JOIN identity.account a ON a.id = i.account_id WHERE a.id = $1',
+        [status.accountId],
+      )
+    ).rows[0];
+    assert.deepEqual(identityRow, { email_verified_by_provider: true, email_verified_at: null });
     assert.deepEqual(status.requirements, ['consent']);
     assert.equal(status.hasPassword, false);
     assert.deepEqual(status.providers, ['google']);
@@ -888,6 +1079,35 @@ describe('Google sign-in (mock issuer)', () => {
     const signedIn = await a.oauth.callback('google', again.query, again.binding, null, ctx());
     assert.match(signedIn.redirect, /outcome=signed_in/);
     assert.equal((await a.sessions.resolve(signedIn.session.token)).kind, 'FULL');
+  });
+
+  test('a second Google identity for an already-linked email fails without a pending link', async () => {
+    const owner = await activeAccount();
+    const first = await googleFlow({
+      sub: `sub-${unique()}`,
+      email: owner.email,
+      email_verified: true,
+    });
+    const link = (
+      await a.oauth.callback('google', first.query, first.binding, null, ctx())
+    ).bindings.find((item) => item.name === 'link').token;
+    await a.oauth.startPendingLinkProof(link, ctx());
+    await a.oauth.confirmPendingLink(link, codeIn(email, owner.email, 'LINK_PROOF'), null, ctx());
+
+    const before = email.messages.length;
+    const other = await googleFlow({
+      sub: `sub-${unique()}`,
+      email: owner.email,
+      email_verified: true,
+    });
+    const result = await a.oauth.callback('google', other.query, other.binding, null, ctx());
+    assert.match(result.redirect, /\/login\?outcome=failed$/);
+    assert.equal(result.session, undefined);
+    assert.equal(
+      result.bindings.find((item) => item.name === 'link'),
+      undefined,
+    );
+    assert.equal(email.messages.length, before, 'no proof email for a link that cannot complete');
   });
 
   test('a fresh password sign-in proves ownership for linking', async () => {
@@ -944,12 +1164,35 @@ describe('Google sign-in (mock issuer)', () => {
       { phone, consentVersion: 1 },
       ctx(),
     );
-    assert.deepEqual(completed.body.requirements, ['phone_verification']);
-    await a.identity.startPhoneVerification(session, ctx());
-    const done = await a.identity.verifyPhone(session, codeIn(sms, phone, 'PHONE_VERIFY'), ctx());
+    assert.deepEqual(completed.body.requirements, ['email_verification']);
+    const done = await a.identity.verifyEmail(
+      session,
+      codeIn(email, address, 'EMAIL_VERIFY'),
+      result.session.token,
+      ctx(),
+    );
     session = await a.sessions.resolve(done.session.token);
     assert.equal(session.kind, 'FULL');
-    assert.equal((await a.identity.status(session)).state, 'ACTIVE');
+    const status = await a.identity.status(session);
+    assert.equal(status.state, 'ACTIVE');
+    assert.equal(status.phoneVerified, false);
+    assert.equal(sms.last(phone), undefined, 'no SMS was sent');
+  });
+
+  test('policy on: a social account also needs its phone code after the email code', async () => {
+    const address = `st-${unique()}@example.com`;
+    issuer.state.next = { sub: `sub-${unique()}`, email: address, email_verified: true };
+    const started = await s.oauth.start('google', { returnPath: '/account/complete' }, ctx());
+    const response = await fetch(started.body.authorizationUrl, { redirect: 'manual' });
+    const query = new URL(response.headers.get('location')).searchParams;
+    const result = await s.oauth.callback('google', query, started.bindings[0].token, null, ctx());
+    const session = await s.sessions.resolve(result.session.token);
+    const completed = await s.identity.completeAccount(
+      session,
+      { phone: newPhone(), consentVersion: 1 },
+      ctx(),
+    );
+    assert.deepEqual(completed.body.requirements, ['email_verification', 'phone_verification']);
   });
 });
 
@@ -989,10 +1232,25 @@ describe('database guarantees (runtime role mdz_api_identity)', () => {
     await assert.rejects(insertAccount({ email: address }), { code: '23505' });
   });
 
-  test('an ACTIVE account must have verified email and phone and consent', async () => {
+  test('an ACTIVE account must have a verified email, a phone number and consent', async () => {
     await assert.rejects(insertAccount({ email: `act-${unique()}@example.com`, state: 'ACTIVE' }), {
       code: '23514',
     });
+    const complete = { state: 'ACTIVE', emailVerifiedAt: new Date(), consent: 1 };
+    await assert.rejects(insertAccount({ ...complete, email: `np-${unique()}@example.com` }), {
+      code: '23514',
+    });
+    await assert.rejects(
+      insertAccount({
+        ...complete,
+        email: `ne-${unique()}@example.com`,
+        phone: newPhone(),
+        emailVerifiedAt: null,
+      }),
+      { code: '23514' },
+    );
+    // MA-DEC-019: phone verification is not part of the activation floor.
+    await insertAccount({ ...complete, email: `ok-${unique()}@example.com`, phone: newPhone() });
   });
 
   test('a verified phone belongs to one account only', async () => {
@@ -1040,5 +1298,16 @@ describe('database guarantees (runtime role mdz_api_identity)', () => {
       ),
       { code: '23514' },
     );
+  });
+
+  test('timestamps are stored as the real instant whatever the server time zone', async () => {
+    await runtime.query("SET TIME ZONE 'Asia/Yerevan'");
+    const before = Date.now();
+    const created = await register();
+    const { rows } = await runtime.query(
+      'SELECT extract(epoch FROM created_at) * 1000 AS ms FROM identity.account WHERE email_canonical = $1',
+      [created.email],
+    );
+    assert.ok(Math.abs(Number(rows[0].ms) - before) < 60_000, 'created_at is not shifted');
   });
 });

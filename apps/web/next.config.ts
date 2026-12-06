@@ -30,6 +30,25 @@ const nextConfig: NextConfig = {
   ...(process.env.NODE_ENV === 'development' && {
     allowedDevOrigins: ['127.0.0.1', ...(lanHost && isIPv4(lanHost) ? [lanHost] : [])],
   }),
+  ...(process.env.NODE_ENV === 'development' && {
+    // The API's CSRF origin, the session cookies and the Google redirect URI are registered
+    // for http://localhost. On 127.0.0.1 or [::1] the page is another origin and every
+    // sign-in call is refused (403), so development sends loopback aliases to localhost.
+    async redirects() {
+      const port = process.env.PORT ?? '3000';
+      return [
+        {
+          source: '/:path*',
+          has: [{ type: 'host' as const, value: '(?:127\\.0\\.0\\.1|\\[::1\\])' }],
+          destination: `http://localhost:${port}/:path*`,
+          permanent: false,
+        },
+      ];
+    },
+  }),
+  async rewrites() {
+    return [{ source: '/api/v1/:path*', destination: `${apiOrigin}/api/v1/:path*` }];
+  },
   async headers() {
     return [
       {

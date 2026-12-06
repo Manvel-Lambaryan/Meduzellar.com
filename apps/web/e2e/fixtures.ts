@@ -135,6 +135,8 @@ export const pendingAccount = {
   accountId: '0193a000-0000-7000-8000-000000000001',
   state: 'PENDING',
   requirements: ['email_verification', 'phone_verification'],
+  emailVerified: false,
+  phoneVerified: false,
   providers: [],
   hasPassword: true,
 };
