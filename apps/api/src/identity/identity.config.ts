@@ -41,7 +41,7 @@ export interface GoogleConfig {
 }
 
 /**
- * GitHub OAuth App (MA-DEC-020, development only). GitHub is OAuth 2.0 without OpenID Connect:
+ * GitHub OAuth App (MA-DEC-020; production since MA-DEC-021). GitHub is OAuth 2.0 without OpenID Connect:
  * the identity comes from its REST API, the email from the verified-email list.
  */
 export interface GitHubConfig {
@@ -120,8 +120,6 @@ function githubConfig(
   production: boolean,
   publicOrigin: URL,
 ): GitHubConfig {
-  // Owner authorization 2026-12-06 covers development only (MA-DEC-020).
-  if (production) throw new Error('GitHub sign-in is authorized for development only');
   const clientId = env.GITHUB_CLIENT_ID ?? '';
   const clientSecret = env.GITHUB_CLIENT_SECRET ?? '';
   const redirectUri = env.GITHUB_REDIRECT_URI ?? '';
