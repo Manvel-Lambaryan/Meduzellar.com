@@ -20,10 +20,10 @@ export type AuthRoute = '/login' | '/register';
 type AuthMode = 'sign-in' | 'sign-up';
 
 /**
- * Digital Meduza, cut out from the owner-supplied artwork (see docs/design/brand/README.md).
+ * Glowing jellyfish Meduza, owner-supplied transparent artwork of 2026-12-06 (see docs/design/brand/README.md).
  * One element is rendered and kept mounted, so it stays visible while it travels.
  */
-const meduzaArtwork = { src: '/brand/auth/meduza-digital.webp', width: 970, height: 1100 };
+const meduzaArtwork = { src: '/brand/auth/meduza-jellyfish.webp', width: 970, height: 1205 };
 
 // Keep in step with the durations in auth.module.css.
 const formFadeMs = 250;
