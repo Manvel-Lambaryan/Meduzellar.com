@@ -340,6 +340,28 @@
 }
 
 @media (max-width: 42rem) {
+  /* Compact pill, as on the auth pages: 36 px to the eye, 44 px tall targets. */
+  .theme {
+    padding: 2px;
+  }
+
+  .theme button {
+    position: relative;
+    min-inline-size: 40px;
+    min-block-size: 32px;
+  }
+
+  .theme button::before {
+    position: absolute;
+    inset: -6px -2px;
+    content: '';
+  }
+
+  .theme svg {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+
   .main {
     padding-block-start: 1rem;
     row-gap: clamp(0.875rem, 3svh, 1.75rem);
