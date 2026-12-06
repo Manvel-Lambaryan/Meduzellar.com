@@ -59,8 +59,13 @@ export interface IdentityConfig {
   /** Set only when `emailAdapter` is `smtp`. */
   readonly smtp: SmtpConfig | undefined;
   readonly smsAdapter: SmsAdapter;
-  /** False when `smsAdapter` is `none`: phone numbers are neither collected nor verified. */
+  /** False when `smsAdapter` is `none`: no SMS codes; a phone given is kept unverified. */
   readonly phoneVerification: boolean;
+  /**
+   * `IDENTITY_PHONE_REQUIRED=1` (owner decision 2026-12-06): registration needs a phone number.
+   * Without SMS it is checked for format only and stored unverified, for the profile.
+   */
+  readonly phoneRequired: boolean;
   /** Set only when `smsAdapter` is `twilio`. */
   readonly twilio: TwilioConfig | undefined;
   readonly mailboxDirectory: string;
@@ -267,6 +272,7 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     smtp: emailAdapter === 'smtp' ? smtpConfig(env) : undefined,
     smsAdapter,
     phoneVerification: smsAdapter !== 'none',
+    phoneRequired: flag(env.IDENTITY_PHONE_REQUIRED, 'IDENTITY_PHONE_REQUIRED'),
     twilio: smsAdapter === 'twilio' ? twilioConfig(env) : undefined,
     mailboxDirectory: env.IDENTITY_MAILBOX_DIR ?? '.local/mailbox',
     smsCountryAllowlist: new Set(countries),
@@ -276,4 +282,10 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     breachedPasswordCheck: env.BREACHED_PASSWORD_CHECK !== '0',
     google,
   };
+}
+
+function flag(value: string | undefined, name: string): boolean {
+  if (value === undefined || value === '' || value === '0') return false;
+  if (value === '1') return true;
+  throw new Error(`Invalid ${name}: use 1 or 0`);
 }

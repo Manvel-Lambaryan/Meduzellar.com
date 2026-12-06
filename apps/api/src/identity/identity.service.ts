@@ -76,21 +76,19 @@ export class IdentityService {
     );
   }
 
-  /** Normalizes an optional phone; refuses it when phone numbers are off or not textable. */
+  /**
+   * Normalizes a phone the person gave. With SMS on it must be a number we can text (refused
+   * now, not after the email step). Without SMS (owner decision 2026-12-06) any valid number
+   * is kept, unverified, for the profile; it never counts as verified.
+   */
   private optionalPhone(raw: string | undefined): PhoneResult | undefined {
-    if (raw === undefined || raw === '') return undefined;
-    if (!this.config.phoneVerification) {
-      throw new IdentityError('VALIDATION_FAILED', {
-        fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
-      });
-    }
+    if (raw === undefined || raw.trim() === '') return undefined;
     const phone = normalizePhone(raw);
     if (!phone)
       throw new IdentityError('VALIDATION_FAILED', {
         fields: [{ field: 'phone', code: 'PHONE_INVALID' }],
       });
-    // Refuse a number we could never verify now, not after the email step.
-    if (!this.smsCapable(phone))
+    if (this.config.phoneVerification && !this.smsCapable(phone))
       throw new IdentityError('VALIDATION_FAILED', {
         fields: [{ field: 'phone', code: 'PHONE_NOT_SUPPORTED' }],
       });
@@ -104,6 +102,8 @@ export class IdentityService {
    */
   requirements(account: Account): Requirement[] {
     const missing: Requirement[] = [];
+    // A required phone that is missing (an account from Google sign-in): asked on completion.
+    if (this.config.phoneRequired && !account.phoneE164) missing.push('phone');
     if (!account.emailVerifiedAt) missing.push('email_verification');
     else if (this.config.phoneVerification && account.phoneE164 && !account.phoneVerifiedAt)
       missing.push('phone_verification');
@@ -186,6 +186,8 @@ export class IdentityService {
       if (!(error instanceof IdentityError)) throw error;
       fields.push(...(error.detail.fields ?? []));
     }
+    if (this.config.phoneRequired && !input.phone?.trim())
+      fields.push({ field: 'phone', code: 'PHONE_REQUIRED' });
     if (input.consentVersion !== this.config.consentVersion)
       fields.push({ field: 'consentVersion', code: 'CONSENT_OUTDATED' });
     const problem = passwordProblem(input.password);

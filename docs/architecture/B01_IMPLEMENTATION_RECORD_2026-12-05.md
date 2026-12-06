@@ -188,3 +188,29 @@ See the [G-11 authorization record](G11_PRODUCTION_AUTHORIZATION_2026-12-05.md).
   - An ES module entry failed with `Cannot find module '@prisma/client/runtime/client'`.
   - The `dist` output mode failed with `Cannot find module 'reflect-metadata'`.
 - Unit tests cover the ingress modes. The earlier two-project check, 8/8 through the proxy, still covers the proxy-secret mode.
+
+## 12. Phone required, no SMS until launch (owner decision, 2026-12-06; changes §10 and MA-DEC-016)
+
+Twilio is a Trial account with no balance, which cannot send to unverified numbers or from an alphanumeric sender, and no free SMS route exists. The owner decided:
+
+- Accounts are verified by the email code only.
+- Registration **requires** a phone number, kept for the user's profile and not verified by SMS.
+- SMS verification is to be decided before the final launch.
+
+| Part         | Behavior                                                                                                                                                                                                                                                                                                     | Where                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Switch       | `IDENTITY_PHONE_REQUIRED=1` (values `1` or `0`; anything else stops start-up) together with `SMS_ADAPTER=none`. `GET /auth/config` adds `phoneField`: `required`, `optional` (SMS on, not required) or `off`                                                                                                 | `identity.config.ts`, `identity.controller.ts`        |
+| Registration | Without a phone: `PHONE_REQUIRED`. With SMS off, any number valid for libphonenumber is kept, from any country, and `phone_verified_at` stays null. With SMS on, the earlier rules apply: mobile numbers in the allowlist only. A sent phone is no longer refused with `PHONE_NOT_SUPPORTED` when SMS is off | `identity.service.ts` (`optionalPhone`)               |
+| Requirements | `phone` while a required phone is missing (accounts from Google sign-in), plus `email_verification` and `consent`. `phone_verification` still appears only when SMS is on. An unverified phone never enters `verified_phone`, so it cannot claim a number                                                    | `requirements()`                                      |
+| Web          | The register form shows the phone field as required and checks it before sending. On Complete your account, the Phone step appears only when SMS is on. Without SMS the number is entered on Details                                                                                                         | `register-form.tsx`, `complete-account.tsx`, `api.ts` |
+| At launch    | Turning SMS on later (`SMS_ADAPTER=twilio`) asks PENDING accounts with a stored phone to verify it. ACTIVE accounts stay ACTIVE                                                                                                                                                                              | —                                                     |
+
+**Verification:**
+
+- Unit tests cover the config flag.
+- Integration tests 40/40, local Postgres, `IT_REDIS=memory`. A new test covers the required-phone case:
+  - Registration without a phone gives `PHONE_REQUIRED`.
+  - An invalid number gives `PHONE_INVALID`.
+  - A US number is kept unverified, and the email code alone activates the account.
+  - No SMS is sent, and starting phone verification is refused.
+- Web e2e behavior: 76 passed. A new test covers the required field. The 2 failures are the earlier Welcome theme test, which this change does not touch.

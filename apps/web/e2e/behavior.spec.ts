@@ -251,6 +251,44 @@ test.describe('Authentication UI', () => {
     });
   });
 
+  test('a required phone without SMS: asked, checked and sent, no SMS step (owner 2026-12-06)', async ({
+    page,
+  }) => {
+    let body: unknown;
+    await mockApi(page, {
+      'GET config': {
+        json: {
+          consentVersion: 1,
+          providers: [],
+          phoneVerification: false,
+          phoneField: 'required',
+        },
+      },
+      'POST register': (request) => {
+        body = request.postDataJSON();
+        return {
+          status: 201,
+          json: { accountId: pendingAccount.accountId, verificationPending: true },
+        };
+      },
+      'GET account': { json: pendingAccount },
+    });
+    await page.goto('/register');
+    await expect(page.getByLabel('Phone number', { exact: true })).toHaveAttribute('required');
+    await page.getByLabel('Email address').fill('person@example.com');
+    await page.getByLabel('Password', { exact: true }).fill('a-long-enough-password');
+    await page.getByLabel('Confirm password').fill('a-long-enough-password');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    await expect(page.getByText('Enter your phone number.')).toBeVisible();
+    expect(body).toBeUndefined();
+    await page.getByLabel('Phone number', { exact: true }).fill('091 23 45 67');
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    await expect(page).toHaveURL(/\/account\/complete$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your email');
+    expect(body).toMatchObject({ email: 'person@example.com', phone: '+37491234567' });
+  });
+
   test('registration enforces the account contract, then registers through the API', async ({
     page,
   }) => {

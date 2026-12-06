@@ -187,8 +187,14 @@ export class IdentityController {
       consentVersion: this.config.consentVersion,
       providers: this.oauth.enabledProviders(),
       turnstileSiteKey: this.config.turnstileSiteKey ?? null,
-      // False when phone numbers are off: the forms do not ask for one.
+      // True when numbers are confirmed by an SMS code.
       phoneVerification: this.config.phoneVerification,
+      // Whether the registration form asks for a phone: required, optional (SMS on), or off.
+      phoneField: this.config.phoneRequired
+        ? 'required'
+        : this.config.phoneVerification
+          ? 'optional'
+          : 'off',
     };
   }
 

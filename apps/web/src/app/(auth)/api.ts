@@ -77,9 +77,13 @@ export type IdentityConfig = {
   providers: string[];
   /** Public Turnstile site key; null when the API runs without a bot check. */
   turnstileSiteKey: string | null;
-  /** Whether the API can text codes. Off means email-only sign-up (phone optional, unasked). */
+  /** Whether the API confirms phone numbers with an SMS code. */
   phoneVerification: boolean;
+  /** Whether registration asks for a phone (owner decision 2026-12-06: required, no SMS). */
+  phoneField: PhoneFieldMode;
 };
+
+export type PhoneFieldMode = 'required' | 'optional' | 'off';
 
 let configRequest: Promise<IdentityConfig | null> | null = null;
 
@@ -103,6 +107,15 @@ export function identityConfig(): Promise<IdentityConfig | null> {
         turnstileSiteKey:
           typeof key === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(key) ? key : null,
         phoneVerification: data.phoneVerification === true,
+        // An older API without phoneField: optional when it texts codes, else off.
+        phoneField:
+          data.phoneField === 'required' ||
+          data.phoneField === 'optional' ||
+          data.phoneField === 'off'
+            ? data.phoneField
+            : data.phoneVerification === true
+              ? 'optional'
+              : 'off',
       };
     }
     configRequest = null;
