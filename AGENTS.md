@@ -135,6 +135,7 @@ If the conflict is inside an unapproved draft, leave the draft unapproved and as
 - Do not weaken security controls to make a check pass.
 - Do not invent accounts, vendor keys, or sample secrets.
 - Preserve unrelated user changes and keep edits scoped.
+- Store raster images only as WebP and icons only as SVG; convert supplied files before adding them. Playwright screenshot baselines stay PNG. `pnpm lint` enforces this through `scripts/check-image-formats.mjs`.
 - After meaningful changes, run project-appropriate validation and use `.agents/skills/verify-before-completion/`.
 
 Report checks that were not run and any remaining uncertainty instead of claiming unsupported success.

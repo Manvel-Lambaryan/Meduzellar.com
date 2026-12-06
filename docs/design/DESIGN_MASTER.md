@@ -57,12 +57,12 @@ If an image cannot be inspected, report that limitation.
 
 Each page may contain:
 
-- desktop-light.png
-- desktop-dark.png
-- mobile-light.png
-- mobile-dark.png
-- tablet-light.png
-- tablet-dark.png
+- desktop-light.webp
+- desktop-dark.webp
+- mobile-light.webp
+- mobile-dark.webp
+- tablet-light.webp
+- tablet-dark.webp
 
 Use the appropriate reference for the viewport and theme.
 
@@ -111,6 +111,8 @@ Do not substitute unrelated mascots.
 Do not distort brand proportions.
 
 During authorized implementation, prepare optimized runtime assets from the original sources.
+
+Image formats (owner decision, 2026-12-05): store every raster image — runtime assets, design references and sources — as WebP (lossless for references and masters), and every icon as SVG. Convert supplied PNG, JPEG or AVIF files before adding them. Playwright screenshot baselines are the only PNG exception. `pnpm images` (part of `pnpm lint`) enforces this.
 
 Do not expose documentation or unused design assets through the production application unnecessarily.
 

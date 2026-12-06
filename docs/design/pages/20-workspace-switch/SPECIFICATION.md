@@ -33,14 +33,14 @@ Plan desktop and mobile light/dark compositions separately. Document loading, em
 
 | View | Path | Status |
 | --- | --- | --- |
-| Desktop light | `desktop-light.png` | MISSING_REFERENCE |
-| Desktop dark | `desktop-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
-| Mobile light | `mobile-light.png` | MISSING_REFERENCE |
-| Mobile dark | `mobile-dark.png` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Desktop light | `desktop-light.webp` | MISSING_REFERENCE |
+| Desktop dark | `desktop-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
+| Mobile light | `mobile-light.webp` | MISSING_REFERENCE |
+| Mobile dark | `mobile-dark.webp` | REFERENCE_AVAILABLE; LOW_RESOLUTION; REVIEW_REQUIRED |
 
-Optional `tablet-light.png` and `tablet-dark.png` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
+Optional `tablet-light.webp` and `tablet-dark.webp` are absent. The source and extracted crop were visually inspected; no rendered implementation comparison or validation has occurred. Phase B remains NOT_GRANTED.
 
 ## Source and crop provenance
 
-- `desktop-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_18_28 PM.png`; crop `[36, 432, 451, 707]`; 415x275 px. Classification confidence: HIGH.
-- `mobile-dark.png`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_25 PM.png`; crop `[220, 419, 517, 748]`; 297x329 px. Classification confidence: HIGH.
+- `desktop-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_18_28 PM.webp`; crop `[36, 432, 451, 707]`; 415x275 px. Classification confidence: HIGH.
+- `mobile-dark.webp`: `docs/design/incoming/ChatGPT Image Dec 1, 2026, 01_43_25 PM.webp`; crop `[220, 419, 517, 748]`; 297x329 px. Classification confidence: HIGH.

@@ -42,9 +42,7 @@ function isWelcome(pathname: string): pathname is WelcomeRoute {
 
 function getMeduza(pathname: TransitionRoute) {
   const image = document.querySelector<HTMLImageElement>(
-    isWelcome(pathname)
-      ? '#welcome section img[src="/brand/welcome/meduza.webp"]'
-      : '[data-transition-meduza] img',
+    `img[data-transition-meduza="${pathname}"]`,
   );
   if (!image) return null;
 
