@@ -56,6 +56,7 @@ const exact = new Set([
   'TWILIO_FROM',
   'TWILIO_MESSAGING_SERVICE_SID',
   'SMS_ADAPTER',
+  'IDENTITY_PHONE_REQUIRED',
   'SMS_COUNTRY_ALLOWLIST',
   'SMS_DAILY_LIMIT',
   'BREACHED_PASSWORD_CHECK',
@@ -66,6 +67,9 @@ const exact = new Set([
   'GOOGLE_CLIENT_SECRET',
   'GOOGLE_REDIRECT_URI',
   'GOOGLE_ISSUER',
+  'GITHUB_CLIENT_ID',
+  'GITHUB_CLIENT_SECRET',
+  'GITHUB_REDIRECT_URI',
 ]);
 const env = Object.fromEntries(
   Object.entries(configuration).filter(([key]) => exact.has(key.toUpperCase())),

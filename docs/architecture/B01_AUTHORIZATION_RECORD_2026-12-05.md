@@ -57,3 +57,7 @@ All are free; none adds a postinstall script. Each is pinned exactly and recorde
 | G-11 | unchanged: CLOSED |
 
 **Implementation notes (2026-12-05):** `cookie` 2.0.2 was approved but **not kept**: it is ESM-only and the CommonJS test toolchain cannot load it, so a 30-line helper for identity's fixed cookie names (`apps/api/src/identity/cookies.ts`, tested against attribute injection) replaced it and the dependency was removed. Homebrew Redis now builds Rust and LLVM from source on macOS 13 (several hours); PostgreSQL 17 was installed first and Redis was queued after it. A source build of Redis was not performed.
+
+## Addendum (2026-12-06): GitHub in development
+
+The owner authorized GitHub sign-in and sign-up for the development environment ([MA-DEC-020](DECISION_REGISTER_HY.md)), with an OAuth App the owner registered and configured locally. This lifts the GitHub exclusion of §3.1 and §4 for development only. Production, Apple, paid services and every other exclusion stay as recorded. Implementation and verification: [B-01 record §14](B01_IMPLEMENTATION_RECORD_2026-12-05.md).

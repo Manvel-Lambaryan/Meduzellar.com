@@ -15,9 +15,16 @@ export interface OidcChecks {
   readonly verifier: string;
 }
 
-/** Port for an OpenID Connect provider; B-01 ships Google only. */
+export type ProviderName = 'google' | 'github';
+
+/**
+ * Port for a sign-in provider: Google (OpenID Connect) and GitHub (OAuth 2.0 with its REST API).
+ * `nonce` is used only by OpenID Connect providers.
+ */
 export interface OidcProvider {
-  readonly name: 'google';
+  readonly name: ProviderName;
+  /** Name shown to people (emails, messages). */
+  readonly label: string;
   /** Fresh PKCE verifier, state and nonce values. */
   randomChecks(): Promise<OidcChecks>;
   authorizationUrl(checks: OidcChecks): Promise<URL>;
@@ -43,6 +50,7 @@ function text(value: unknown): string | undefined {
 /** Google OIDC: Authorization Code + PKCE (S256), state, nonce, `prompt=select_account`. */
 export class GoogleOidc implements OidcProvider {
   readonly name = 'google' as const;
+  readonly label = 'Google';
   private configuration: Promise<Configuration> | undefined;
 
   constructor(

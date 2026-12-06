@@ -900,8 +900,9 @@
     block-size: 1.25rem;
   }
 
+  /* Clear of the button above, so the inline link keeps its 24 px target spacing (WCAG 2.5.8). */
   .switch {
-    margin: 0;
+    margin: 0.75rem 0 0;
     font-size: 0.9375rem;
   }
 
@@ -1110,24 +1111,85 @@
   cursor: progress;
 }
 
-.skeleton {
-  block-size: 9rem;
-  margin-block-start: 1.25rem;
-  border-radius: 0.875rem;
-  background: linear-gradient(90deg, var(--field), light-dark(#e3f0fb, #12284d), var(--field));
-  background-size: 200% 100%;
-  animation: skeleton 1.4s ease-in-out infinite;
+/*
+ * Branded progress: provider hand-offs and the account check after a callback. It reuses the
+ * heading style and the Meduza already on the page; nothing waits on a timer.
+ */
+.progress {
+  display: grid;
+  gap: 1.5rem;
+  animation: form-enter 300ms ease both;
 }
 
-@keyframes skeleton {
+.progressBar {
+  position: relative;
+  display: block;
+  inline-size: min(100%, 16rem);
+  block-size: 3px;
+  overflow: hidden;
+  border-radius: 99rem;
+  background: light-dark(#c4def3, #143461);
+}
+
+.progressBar::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: progress-sweep 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  content: '';
+}
+
+@keyframes progress-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+
   to {
-    background-position: -200% 0;
+    transform: translateX(250%);
+  }
+}
+
+/* Mobile centers the heading; the bar follows it. */
+@media (max-width: 48rem) {
+  .progress {
+    justify-items: center;
+  }
+}
+
+/* The Meduza drifts slowly while a progress state is on the page. */
+.card:has([data-auth-progress]) .meduza img {
+  animation: meduza-drift 3.2s ease-in-out infinite;
+}
+
+@keyframes meduza-drift {
+  50% {
+    transform: translateY(-2.5%) scale(1.015);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton {
+  .progress,
+  .card:has([data-auth-progress]) .meduza img {
     animation: none;
+  }
+
+  .progressBar::after {
+    inline-size: 100%;
+    opacity: 0.55;
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .progressBar {
+    background: CanvasText;
+  }
+
+  .progressBar::after {
+    background: Highlight;
   }
 }
 

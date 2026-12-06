@@ -8,12 +8,14 @@
  * database and Redis, so the concurrency tests race for real.
  */
 import process from 'node:process';
-import { URL } from 'node:url';
+import { URL, URLSearchParams } from 'node:url';
 /* global fetch -- Node 22 global, as used by the API at runtime */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { startMockGitHub } from './mock-github.mjs';
 import { startMockIssuer } from './mock-oidc-issuer.mjs';
 
 const databaseUrl = 'postgresql://mdz_api_identity@127.0.0.1:5432/meduzellar_test';
@@ -35,14 +37,19 @@ const { RateLimits, connectRedis } = require('../dist/identity/protection.js');
 const { IdentityService } = require('../dist/identity/identity.service.js');
 const { OAuthService } = require('../dist/identity/oauth.service.js');
 const { GoogleOidc } = require('../dist/identity/oidc.js');
+const { GitHubOAuth } = require('../dist/identity/github.js');
 const { MemoryMailbox } = require('../dist/notifications/messaging.js');
 const { readIdentityConfig } = require('../dist/identity/identity.config.js');
 
 const clientId = 'it-client';
 const clientSecret = 'it-secret';
+const githubClientId = 'Ov23liIntegration01';
+const githubClientSecret = 'g'.repeat(40);
 let issuer;
+let github;
 let redis;
 let config;
+let environment;
 const email = new MemoryMailbox();
 const sms = new MemoryMailbox();
 const instances = [];
@@ -106,7 +113,9 @@ function build(cfg = config) {
     email,
     sms,
   );
-  const providers = new Map(cfg.google ? [['google', new GoogleOidc(cfg.google, false)]] : []);
+  const providers = new Map();
+  if (cfg.google) providers.set('google', new GoogleOidc(cfg.google, false));
+  if (cfg.github) providers.set('github', new GitHubOAuth(cfg.github));
   const oauth = new OAuthService(cfg, store, sessions, limits, email, providers);
   const instance = { database, store, sessions, limits, identity, oauth };
   instances.push(instance);
@@ -147,17 +156,24 @@ async function activeAccount() {
 
 before(async () => {
   issuer = await startMockIssuer({ clientId, clientSecret });
-  config = readIdentityConfig({
+  github = await startMockGitHub({ clientId: githubClientId, clientSecret: githubClientSecret });
+  environment = {
     IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
     IDENTITY_DATA_KEY: 'b2'.repeat(32),
     REDIS_URL: 'redis://127.0.0.1:6379/15',
     SMS_COUNTRY_ALLOWLIST: 'AM',
-    AUTH_PROVIDERS_ENABLED: 'google',
+    AUTH_PROVIDERS_ENABLED: 'google,github',
     GOOGLE_CLIENT_ID: clientId,
     GOOGLE_CLIENT_SECRET: clientSecret,
     GOOGLE_REDIRECT_URI: 'http://localhost:3000/api/v1/auth/oauth/google/callback',
     GOOGLE_ISSUER: issuer.issuer,
-  });
+    GITHUB_CLIENT_ID: githubClientId,
+    GITHUB_CLIENT_SECRET: githubClientSecret,
+    GITHUB_REDIRECT_URI: 'http://localhost:3000/api/v1/auth/oauth/github/callback',
+    GITHUB_WEB_BASE: github.base,
+    GITHUB_API_BASE: github.base,
+  };
+  config = readIdentityConfig(environment);
   redis = memoryRedis ? memoryStore() : connectRedis(config.redisUrl);
   await redis.flushdb();
   a = build();
@@ -171,6 +187,7 @@ after(async () => {
   await admin?.end();
   redis?.disconnect();
   await issuer?.close();
+  await github?.close();
 });
 
 describe('registration and email verification', () => {
@@ -836,7 +853,10 @@ describe('Google sign-in (mock issuer)', () => {
     const session = await a.sessions.resolve(result.session.token);
     assert.equal(session.kind, 'RESTRICTED');
     const status = await a.identity.status(session);
-    assert.deepEqual(status.requirements, ['consent']);
+    // MA-DEC-019: Google's email_verified is not activation; a Meduzellar code is sent.
+    assert.deepEqual(status.requirements, ['email_verification', 'consent']);
+    assert.equal(status.emailVerified, false);
+    assert.match(codeIn(email, address, 'EMAIL_VERIFY'), /^\d{6}$/);
     assert.equal(status.hasPassword, false);
     assert.deepEqual(status.providers, ['google']);
     const replay = await a.oauth.callback('google', query, binding, null, ctx());
@@ -944,12 +964,192 @@ describe('Google sign-in (mock issuer)', () => {
       { phone, consentVersion: 1 },
       ctx(),
     );
-    assert.deepEqual(completed.body.requirements, ['phone_verification']);
+    assert.deepEqual(completed.body.requirements, ['email_verification']);
+    await a.identity.verifyEmail(session, codeIn(email, address, 'EMAIL_VERIFY'), ctx());
+    assert.deepEqual((await a.identity.status(session)).requirements, ['phone_verification']);
     await a.identity.startPhoneVerification(session, ctx());
     const done = await a.identity.verifyPhone(session, codeIn(sms, phone, 'PHONE_VERIFY'), ctx());
     session = await a.sessions.resolve(done.session.token);
     assert.equal(session.kind, 'FULL');
     assert.equal((await a.identity.status(session)).state, 'ACTIVE');
+  });
+});
+
+describe('GitHub sign-in (mock GitHub)', () => {
+  let nextId = 7_000_000 + Math.floor(Math.random() * 1_000_000);
+  const githubUser = (overrides = {}) => ({
+    user: { id: ++nextId, login: `dev${nextId}`, name: 'Ana Lee', ...overrides.user },
+    emails: overrides.emails ?? [],
+  });
+
+  async function githubFlow(identity, instance = a) {
+    github.state.next = identity;
+    const started = await instance.oauth.start(
+      'github',
+      { returnPath: '/account/complete' },
+      ctx(),
+    );
+    const authorize = new URL(started.body.authorizationUrl);
+    assert.equal(authorize.searchParams.get('scope'), 'user:email');
+    assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+    const binding = started.bindings[0].token;
+    const response = await fetch(authorize, { redirect: 'manual' });
+    const query = new URL(response.headers.get('location')).searchParams;
+    return { binding, query };
+  }
+
+  const identityRow = async (subject) =>
+    (
+      await admin.query(
+        `SELECT e.email_verified_by_provider, a.email_verified_at, a.phone_e164, a.phone_verified_at, a.state
+           FROM identity.external_identity e JOIN identity.account a ON a.id = e.account_id
+          WHERE e.provider = 'github' AND e.subject = $1`,
+        [subject],
+      )
+    ).rows[0];
+
+  test('a new GitHub identity registers with the verified primary email and a Meduzellar code', async () => {
+    const address = `gh-${unique()}@example.com`;
+    const identity = githubUser({
+      emails: [
+        { email: `old-${unique()}@example.com`, primary: false, verified: true },
+        { email: address, primary: true, verified: true },
+        { email: `claimed-${unique()}@example.com`, primary: false, verified: false },
+      ],
+    });
+    const revokedBefore = github.state.revoked.length;
+    const { binding, query } = await githubFlow(identity);
+    const result = await a.oauth.callback('github', query, binding, null, ctx());
+    assert.match(result.redirect, /\/account\/complete\?outcome=completion_required$/);
+    // Revocation runs after the redirect is answered; give it a moment.
+    for (let i = 0; i < 50 && github.state.revoked.length === revokedBefore; i++) await delay(20);
+    assert.equal(github.state.revoked.length, revokedBefore + 1, 'access token revoked');
+    const session = await a.sessions.resolve(result.session.token);
+    assert.equal(session.kind, 'RESTRICTED');
+    const status = await a.identity.status(session);
+    assert.deepEqual(status.requirements, ['email_verification', 'consent']);
+    assert.deepEqual(status.providers, ['github']);
+    assert.equal(status.hasPassword, false);
+    assert.match(codeIn(email, address, 'EMAIL_VERIFY'), /^\d{6}$/);
+    const row = await identityRow(String(identity.user.id));
+    assert.equal(row.email_verified_by_provider, true);
+    assert.equal(row.email_verified_at, null, 'provider verification is not activation');
+    const replay = await a.oauth.callback('github', query, binding, null, ctx());
+    assert.match(replay.redirect, /outcome=failed/);
+  });
+
+  test('with a required phone and no SMS: phone and email code activate; the phone stays unverified; GitHub signs in again', async () => {
+    const strict = build(
+      readIdentityConfig({ ...environment, IDENTITY_PHONE_REQUIRED: '1', SMS_ADAPTER: 'none' }),
+    );
+    const address = `gh-${unique()}@example.com`;
+    const identity = githubUser({ emails: [{ email: address, primary: true, verified: true }] });
+    const first = await githubFlow(identity, strict);
+    const result = await strict.oauth.callback('github', first.query, first.binding, null, ctx());
+    let session = await strict.sessions.resolve(result.session.token);
+    assert.deepEqual((await strict.identity.status(session)).requirements, [
+      'phone',
+      'email_verification',
+      'consent',
+    ]);
+    // Consent alone does not satisfy a required phone.
+    const consentOnly = await strict.identity.completeAccount(
+      session,
+      { consentVersion: 1 },
+      ctx(),
+    );
+    assert.deepEqual(consentOnly.body.requirements, ['phone', 'email_verification']);
+    const phone = '+12025550143';
+    const completed = await strict.identity.completeAccount(
+      session,
+      { phone, consentVersion: 1 },
+      ctx(),
+    );
+    assert.deepEqual(completed.body.requirements, ['email_verification']);
+    const done = await strict.identity.verifyEmail(
+      session,
+      codeIn(email, address, 'EMAIL_VERIFY'),
+      ctx(),
+    );
+    session = await strict.sessions.resolve(done.session.token);
+    assert.equal(session.kind, 'FULL');
+    const status = await strict.identity.status(session);
+    assert.equal(status.state, 'ACTIVE');
+    assert.equal(status.emailVerified, true);
+    assert.equal(status.phoneVerified, false, 'an email code never verifies a phone');
+    const row = await identityRow(String(identity.user.id));
+    assert.equal(row.phone_e164, phone);
+    assert.equal(row.phone_verified_at, null);
+    await assert.rejects(
+      strict.identity.requireVerifiedPhone(session),
+      is('FORBIDDEN', (detail) => detail.fields?.[0]?.code === 'PHONE_NOT_VERIFIED'),
+    );
+    assert.equal(sms.last(phone), undefined, 'no SMS was sent');
+
+    const again = await githubFlow(identity, strict);
+    const signedIn = await strict.oauth.callback('github', again.query, again.binding, null, ctx());
+    assert.match(signedIn.redirect, /\/account\/complete\?outcome=signed_in$/);
+    assert.equal((await strict.sessions.resolve(signedIn.session.token)).kind, 'FULL');
+  });
+
+  test('no verified, deliverable email: nothing is created and the person is told why', async () => {
+    for (const emails of [
+      [],
+      [{ email: `unverified-${unique()}@example.com`, primary: true, verified: false }],
+      [{ email: `${nextId}+dev@users.noreply.github.com`, primary: true, verified: true }],
+    ]) {
+      const identity = githubUser({ emails });
+      const { binding, query } = await githubFlow(identity);
+      const result = await a.oauth.callback('github', query, binding, null, ctx());
+      assert.match(result.redirect, /\/login\?outcome=email_unavailable&provider=github$/);
+      assert.equal(result.session, undefined);
+      assert.equal(await identityRow(String(identity.user.id)), undefined);
+    }
+  });
+
+  test('an email match never signs in: proof by code links GitHub', async () => {
+    const owner = await activeAccount();
+    const identity = githubUser({
+      emails: [{ email: owner.email, primary: true, verified: true }],
+    });
+    const { binding, query } = await githubFlow(identity);
+    const result = await a.oauth.callback('github', query, binding, null, ctx());
+    assert.match(result.redirect, /\/login\?outcome=link_required&provider=github$/);
+    assert.equal(result.session, undefined, 'no session for an email match');
+    const link = result.bindings.find((item) => item.name === 'link').token;
+    await a.oauth.startPendingLinkProof(link, ctx());
+    assert.equal(
+      email.last(owner.email, 'LINK_PROOF')?.subject,
+      'Confirm linking GitHub to your Meduzellar account',
+    );
+    const linked = await a.oauth.confirmPendingLink(
+      link,
+      codeIn(email, owner.email, 'LINK_PROOF'),
+      null,
+      ctx(),
+    );
+    assert.deepEqual(linked.body, { linked: true, provider: 'github' });
+    assert.equal(
+      email.last(owner.email, 'SECURITY_NOTICE')?.subject,
+      'GitHub was linked to your Meduzellar account',
+    );
+    const again = await githubFlow(identity);
+    const signedIn = await a.oauth.callback('github', again.query, again.binding, null, ctx());
+    assert.match(signedIn.redirect, /outcome=signed_in/);
+    assert.equal((await a.sessions.resolve(signedIn.session.token)).kind, 'FULL');
+  });
+
+  test('a GitHub callback cannot complete a Google transaction', async () => {
+    const google = await a.oauth.start('google', { returnPath: '/account/complete' }, ctx());
+    const state = new URL(google.body.authorizationUrl).searchParams.get('state');
+    const result = await a.oauth.callback(
+      'github',
+      new URLSearchParams({ code: 'x', state }),
+      google.bindings[0].token,
+      null,
+      ctx(),
+    );
+    assert.match(result.redirect, /outcome=failed/);
   });
 });
 

@@ -20,6 +20,7 @@ import {
 import type { IdentityConfig } from './identity.config.js';
 import { IdentityService } from './identity.service.js';
 import { OAuthService } from './oauth.service.js';
+import { GitHubOAuth } from './github.js';
 import { GoogleOidc, type OidcProvider } from './oidc.js';
 import { PwnedPasswordsRange, RateLimits, TurnstileCheck, connectRedis } from './protection.js';
 import { Sessions } from './sessions.js';
@@ -157,6 +158,7 @@ export class IdentityModule {
             const providers = new Map<string, OidcProvider>();
             if (config.google)
               providers.set('google', new GoogleOidc(config.google, config.production));
+            if (config.github) providers.set('github', new GitHubOAuth(config.github));
             return new OAuthService(config, store, sessions, limits, email, providers);
           },
         },

@@ -40,6 +40,20 @@ export interface GoogleConfig {
   readonly issuer: string;
 }
 
+/**
+ * GitHub OAuth App (MA-DEC-020, development only). GitHub is OAuth 2.0 without OpenID Connect:
+ * the identity comes from its REST API, the email from the verified-email list.
+ */
+export interface GitHubConfig {
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly redirectUri: string;
+  /** Authorization and token host; GitHub's unless a test overrides it outside production. */
+  readonly webBase: string;
+  /** REST API host; GitHub's unless a test overrides it outside production. */
+  readonly apiBase: string;
+}
+
 export interface IdentityConfig {
   readonly production: boolean;
   readonly publicOrigin: string;
@@ -76,9 +90,62 @@ export interface IdentityConfig {
   readonly turnstileSiteKey: string | undefined;
   readonly breachedPasswordCheck: boolean;
   readonly google: GoogleConfig | undefined;
+  readonly github: GitHubConfig | undefined;
 }
 
 const googleIssuer = 'https://accounts.google.com';
+const githubWeb = 'https://github.com';
+const githubApi = 'https://api.github.com';
+/** Providers the configuration may enable. Apple stays off (not authorized). */
+const knownProviders = ['google', 'github'];
+
+/** A test override of a provider host: loopback over plain HTTP, never in production. */
+function testHost(value: string | undefined, fallback: string, key: string, production: boolean) {
+  if (!value) return fallback;
+  if (production) throw new Error(`${key} cannot change in production`);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Invalid ${key}`);
+  }
+  const loopback = ['127.0.0.1', 'localhost'].includes(url.hostname);
+  if (url.origin !== value.replace(/\/$/, '') || (url.protocol !== 'https:' && !loopback))
+    throw new Error(`Invalid ${key}`);
+  return url.origin;
+}
+
+function githubConfig(
+  env: Record<string, string | undefined>,
+  production: boolean,
+  publicOrigin: URL,
+): GitHubConfig {
+  // Owner authorization 2026-12-06 covers development only (MA-DEC-020).
+  if (production) throw new Error('GitHub sign-in is authorized for development only');
+  const clientId = env.GITHUB_CLIENT_ID ?? '';
+  const clientSecret = env.GITHUB_CLIENT_SECRET ?? '';
+  const redirectUri = env.GITHUB_REDIRECT_URI ?? '';
+  if (!clientId || !clientSecret || !redirectUri)
+    throw new Error('GitHub client is not configured');
+  if (!/^[A-Za-z0-9.]{10,64}$/.test(clientId)) throw new Error('Invalid GITHUB_CLIENT_ID');
+  if (!/^[A-Za-z0-9_]{20,128}$/.test(clientSecret)) throw new Error('Invalid GITHUB_CLIENT_SECRET');
+  let redirect: URL;
+  try {
+    redirect = new URL(redirectUri);
+  } catch {
+    throw new Error('Invalid GITHUB_REDIRECT_URI');
+  }
+  if (redirect.origin !== publicOrigin.origin) {
+    throw new Error('GITHUB_REDIRECT_URI must be on PLATFORM_PUBLIC_ORIGIN');
+  }
+  return {
+    clientId,
+    clientSecret,
+    redirectUri,
+    webBase: testHost(env.GITHUB_WEB_BASE, githubWeb, 'GITHUB_WEB_BASE', production),
+    apiBase: testHost(env.GITHUB_API_BASE, githubApi, 'GITHUB_API_BASE', production),
+  };
+}
 
 function secret(env: Record<string, string | undefined>, key: string): Buffer {
   const raw = env[key] ?? '';
@@ -219,8 +286,8 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
 
   let google: GoogleConfig | undefined;
   const providers = (env.AUTH_PROVIDERS_ENABLED ?? '').split(',').filter(Boolean);
-  if (providers.some((provider) => provider !== 'google')) {
-    throw new Error('Only google can be enabled in B-01');
+  if (providers.some((provider) => !knownProviders.includes(provider))) {
+    throw new Error('Only google and github can be enabled');
   }
   if (providers.includes('google')) {
     const clientId = env.GOOGLE_CLIENT_ID ?? '';
@@ -236,6 +303,9 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     }
     google = { clientId, clientSecret, redirectUri, issuer };
   }
+  const github = providers.includes('github')
+    ? githubConfig(env, production, publicOrigin)
+    : undefined;
 
   const trustedOrigins = [publicOrigin.origin];
   const loopbackTwin = { localhost: '127.0.0.1', '127.0.0.1': 'localhost' }[publicOrigin.hostname];
@@ -281,6 +351,7 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     turnstileSiteKey,
     breachedPasswordCheck: env.BREACHED_PASSWORD_CHECK !== '0',
     google,
+    github,
   };
 }
 
