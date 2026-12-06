@@ -5,7 +5,8 @@ const lanHost = process.env.MEDUZELLAR_WEB_LAN_HOST;
 
 /**
  * Same-origin `/api` (G-4): the browser only ever talks to this origin, and the Identity
- * session cookie stays first-party. The API listens on loopback only.
+ * session cookie stays first-party. `src/proxy.ts` forwards `/api/v1/*` to this origin:
+ * loopback locally, the hosted API (with MDZ_PROXY_SECRET) on Vercel.
  */
 const apiOrigin = process.env.MEDUZELLAR_API_ORIGIN ?? 'http://127.0.0.1:4100';
 if (
@@ -13,6 +14,13 @@ if (
   !/^https:\/\/[a-z0-9.-]+(:\d{2,5})?$/.test(apiOrigin)
 ) {
   throw new Error('MEDUZELLAR_API_ORIGIN must be a loopback HTTP origin or an HTTPS origin');
+}
+// A hosted API accepts only calls that carry the shared proxy secret (apps/api web-proxy.ts).
+if (
+  apiOrigin.startsWith('https:') &&
+  !/^[0-9a-f]{64,128}$/i.test(process.env.MDZ_PROXY_SECRET ?? '')
+) {
+  throw new Error('MDZ_PROXY_SECRET (64-128 hex characters) is required with an HTTPS API origin');
 }
 
 const nextConfig: NextConfig = {

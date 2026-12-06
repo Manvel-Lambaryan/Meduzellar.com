@@ -4,9 +4,6 @@
  * localStorage or readable by scripts.
  */
 
-/** Current Terms of Service / Privacy Policy version; the API rejects a stale one. */
-export const consentVersion = 1;
-
 export type FieldProblem = { field: string; code: string };
 
 export type ApiError = {
@@ -34,7 +31,12 @@ export type AccountStatus = {
 
 export async function api<T = null>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
+  init: {
+    method?: 'GET' | 'POST' | 'DELETE';
+    body?: unknown;
+    /** Turnstile token for the endpoints that run the bot check. */
+    botToken?: string | undefined;
+  } = {},
 ): Promise<ApiResult<T>> {
   const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
   let response: Response;
@@ -46,6 +48,7 @@ export async function api<T = null>(
       headers: {
         Accept: 'application/json',
         ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.botToken ? { 'X-Turnstile-Token': init.botToken } : {}),
       },
       ...(method === 'POST' ? { body: JSON.stringify(init.body ?? {}) } : {}),
     });
@@ -69,6 +72,64 @@ export async function api<T = null>(
         ? error
         : { code: response.status >= 500 ? 'UNAVAILABLE' : 'UNKNOWN' },
   };
+}
+
+/** Server settings the forms depend on (`GET /auth/config`). */
+export type IdentityConfig = {
+  consentVersion: number;
+  providers: string[];
+  /** Public Turnstile site key; null when the API runs without a bot check. */
+  turnstileSiteKey: string | null;
+  /** Whether the API confirms phone numbers with an SMS code. */
+  phoneVerification: boolean;
+  /** Whether registration asks for a phone (owner decision 2026-12-06: required, no SMS). */
+  phoneField: PhoneFieldMode;
+};
+
+export type PhoneFieldMode = 'required' | 'optional' | 'off';
+
+let configRequest: Promise<IdentityConfig | null> | null = null;
+
+/**
+ * The current Terms of Service / Privacy Policy version and enabled providers, read once per
+ * page load. A failed read is not cached, so the next call retries.
+ */
+export function identityConfig(): Promise<IdentityConfig | null> {
+  configRequest ??= api<IdentityConfig>('config').then((result) => {
+    const data = result.ok ? result.data : null;
+    if (
+      data &&
+      Number.isInteger(data.consentVersion) &&
+      data.consentVersion > 0 &&
+      Array.isArray(data.providers)
+    ) {
+      const key = data.turnstileSiteKey;
+      return {
+        consentVersion: data.consentVersion,
+        providers: data.providers,
+        turnstileSiteKey:
+          typeof key === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(key) ? key : null,
+        phoneVerification: data.phoneVerification === true,
+        // An older API without phoneField: optional when it texts codes, else off.
+        phoneField:
+          data.phoneField === 'required' ||
+          data.phoneField === 'optional' ||
+          data.phoneField === 'off'
+            ? data.phoneField
+            : data.phoneVerification === true
+              ? 'optional'
+              : 'off',
+      };
+    }
+    configRequest = null;
+    return null;
+  });
+  return configRequest;
+}
+
+/** Forget the cached settings (after the API reports CONSENT_OUTDATED). */
+export function refreshIdentityConfig(): void {
+  configRequest = null;
 }
 
 function minutes(seconds: number | undefined): string {
@@ -101,7 +162,8 @@ export const fieldMessages: Record<string, string> = {
   EMAIL_INVALID: 'Enter a valid email address, like name@example.com.',
   PHONE_INVALID: 'Enter a valid phone number.',
   PHONE_REQUIRED: 'Enter your phone number.',
-  PHONE_NOT_SUPPORTED: 'We can’t send a code to this number right now.',
+  PHONE_NOT_SUPPORTED:
+    'Use a mobile number from a supported country. We can’t text a code to this one.',
   PHONE_UNAVAILABLE: 'This number can’t be used. Try another number.',
   PASSWORD_TOO_SHORT: 'Use at least 12 characters.',
   PASSWORD_TOO_LONG: 'This password is too long.',
@@ -109,6 +171,8 @@ export const fieldMessages: Record<string, string> = {
   CONSENT_OUTDATED: 'The Terms of Service changed. Reload the page and accept them again.',
   CODE_EXPIRED: 'Request a new code.',
   EMAIL_NOT_VERIFIED: 'Verify your email first.',
+  ACCOUNT_UNAVAILABLE: 'This account can’t be used right now. Contact support for help.',
+  NAME_INVALID: 'Use up to 100 characters.',
 };
 
 export function codeMessage(error: ApiError): string {

@@ -7,9 +7,10 @@ import { CodeField, maskPhone, Steps, useCountdown, type Step } from './account-
 import {
   api,
   codeMessage,
-  consentVersion,
   fieldMessages,
   generalMessage,
+  identityConfig,
+  refreshIdentityConfig,
   type AccountStatus,
   type ApiError,
   type Requirement,
@@ -17,6 +18,7 @@ import {
 import styles from './auth.module.css';
 import { focusFirstError, type Errors } from './form-parts';
 import { countryOf, phoneError, resolvePhone, type CountryCode } from './phone';
+import { useBotCheck } from './bot-check';
 import { PhoneField } from './phone-field';
 
 type View = 'loading' | 'details' | 'email' | 'phone' | 'ready' | 'unavailable';
@@ -34,12 +36,20 @@ function viewFor(requirements: Requirement[], changingPhone: boolean): View {
 
 /** Steps this account needs now. The phone step appears only when the API requires phone verification. */
 function neededSteps(requirements: Requirement[]): Array<(typeof stepOrder)[number]> {
+/** Steps this account needs, fixed on first load so finished steps keep their check mark. */
+function neededSteps(
+  requirements: Requirement[],
+  textsCodes: boolean,
+): Array<(typeof stepOrder)[number]> {
   return stepOrder.filter((step) =>
     step === 'details'
       ? requirements.includes('phone') || requirements.includes('consent')
       : step === 'email'
         ? requirements.includes('email_verification')
         : requirements.includes('phone_verification'),
+        : // Without SMS (owner decision 2026-12-06) a phone is only entered on Details.
+          requirements.includes('phone_verification') ||
+          (textsCodes && requirements.includes('phone')),
   );
 }
 
@@ -69,6 +79,7 @@ export function CompleteAccount() {
   const id = useId();
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
+  const phoneBot = useBotCheck('phone');
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [steps, setSteps] = useState<Array<(typeof stepOrder)[number]> | null>(null);
   const [changingPhone, setChangingPhone] = useState(false);
@@ -96,11 +107,13 @@ export function CompleteAccount() {
       : 'loading';
 
   const load = useCallback(async () => {
-    const result = await api<AccountStatus>('account');
+    const [result, config] = await Promise.all([api<AccountStatus>('account'), identityConfig()]);
     if (result.ok) {
       setLoadError(null);
       setAccount(result.data);
       setSteps((current) => mergeSteps(current, result.data.requirements));
+      const textsCodes = config?.phoneVerification === true;
+      setSteps((current) => current ?? neededSteps(result.data.requirements, textsCodes));
       return result.data;
     }
     if (result.status === 401) {
@@ -155,17 +168,29 @@ export function CompleteAccount() {
     const resolved = needsPhone ? resolvePhone(country as CountryCode, phone) : undefined;
     const intent = readWorkspaceIntent();
     setBusy(true);
+    const config = await identityConfig();
+    if (!config) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'UNAVAILABLE' }));
+      return;
+    }
     const result = await api<{ requirements: Requirement[] }>('account/completion', {
       body: {
         ...(resolved ? { phone: resolved.e164 } : {}),
-        consentVersion,
+        consentVersion: config.consentVersion,
         ...(intent ? { intent } : {}),
       },
     });
     setBusy(false);
     if (!result.ok) {
       const phoneProblem = result.error.fields?.find((problem) => problem.field === 'phone');
-      if (phoneProblem) {
+      const consentProblem = result.error.fields?.find(
+        (problem) => problem.code === 'CONSENT_OUTDATED',
+      );
+      if (consentProblem) {
+        refreshIdentityConfig();
+        setStatus(fieldMessages.CONSENT_OUTDATED!);
+      } else if (phoneProblem) {
         const fieldErrors = {
           [field.phone]: fieldMessages[phoneProblem.code] ?? 'Check your phone number.',
         };
@@ -209,7 +234,17 @@ export function CompleteAccount() {
   async function sendPhoneCode() {
     if (busy || wait > 0) return;
     setBusy(true);
-    const result = await api<{ resendAvailableAt: string }>('phone-verifications', { body: {} });
+    const botToken = await phoneBot.token();
+    if (botToken === null) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'BOT_CHECK_FAILED' }));
+      return;
+    }
+    const result = await api<{ resendAvailableAt: string }>('phone-verifications', {
+      body: {},
+      botToken,
+    });
+    phoneBot.reset();
     setBusy(false);
     if (result.ok) {
       setPhoneSent(true);
@@ -418,6 +453,9 @@ export function CompleteAccount() {
         )
       ) : null}
 
+      {/* Outside the send/confirm switch, so the check survives it. */}
+      {view === 'phone' ? phoneBot.view : null}
+
       {view === 'ready' ? (
         <div className={styles.form}>
           <p className={styles.notice}>
@@ -425,6 +463,7 @@ export function CompleteAccount() {
               ? 'Your email and phone are verified.'
               : 'Your email is verified.'}{' '}
             The Meduzellar workspace will open here when it launches.
+            Your account is verified. The Meduzellar workspace will open here when it launches.
           </p>
         </div>
       ) : null}

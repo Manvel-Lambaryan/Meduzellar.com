@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import type { SessionKind } from '../generated/prisma/client.js';
+import type { AccountState, SessionKind } from '../generated/prisma/client.js';
 import { b64, newToken, sha256, uuidv7 } from './crypto.js';
 import type { IdentityStore, Tx } from './store.js';
 
@@ -20,8 +20,18 @@ export type ActiveSession = {
   authenticatedAt: Date;
   createdAt: Date;
 };
-export type DecoySession = { decoy: true; id: string; accountId: string };
+/** `key` is the Redis key of the decoy state (internal; never sent to the browser). */
+export type DecoySession = { decoy: true; id: string; accountId: string; key: string };
 export type ResolvedSession = ActiveSession | DecoySession;
+
+/** Account states whose sessions stop working at once (sign-in refuses them too). */
+export const blockedStates: ReadonlySet<AccountState> = new Set(['LOCKED', 'SUSPENDED']);
+
+const decoyLifetimeSeconds = 24 * 60 * 60;
+/** Same as the default `max_attempts` of a real verification challenge. */
+const decoyMaxAttempts = 5;
+type DecoyState = { id: string; accountId: string; attempts: number };
+const decoyKey = (tokenHash: Uint8Array) => `mz:decoy:${b64(tokenHash)}`;
 
 export type IssuedSession = {
   token: string;
@@ -74,50 +84,72 @@ export class Sessions {
    * A session for a registration that collided with an existing email: behaves like a fresh
    * pending account to the browser, grants nothing and never touches the database.
    */
-  async issueDecoy(): Promise<IssuedSession> {
+  async issueDecoy(): Promise<IssuedSession & { accountId: string }> {
     if (!this.redis) throw new Error('Decoy sessions need Redis');
     const token = newToken();
     const id = uuidv7();
+    // The same accountId is returned by registration and by GET /account, as for a real account.
     const accountId = uuidv7();
-    await this.redis.set(
-      `mz:decoy:${b64(sha256(token))}`,
-      JSON.stringify({ id, accountId, attempts: 0 }),
-      'EX',
-      24 * 60 * 60,
-    );
+    await this.writeDecoy(decoyKey(sha256(token)), { id, accountId, attempts: 0 });
     return {
       token,
       id,
+      accountId,
       expiresAt: new Date(Date.now() + lifetimes.RESTRICTED.idle),
       cookieExpiresAt: new Date(Date.now() + lifetimes.RESTRICTED.absolute),
     };
   }
 
-  async decoyAttempt(token: string): Promise<number> {
-    const key = `mz:decoy:${b64(sha256(token))}`;
+  private async readDecoy(key: string): Promise<DecoyState | null> {
     const raw = await this.redis?.get(key);
-    if (!raw) return 0;
-    const state = JSON.parse(raw) as { id: string; accountId: string; attempts: number };
-    state.attempts += 1;
-    await this.redis!.set(key, JSON.stringify(state), 'EX', 24 * 60 * 60);
-    return Math.max(0, 5 - state.attempts);
+    return raw ? (JSON.parse(raw) as DecoyState) : null;
   }
 
-  /** Validates a cookie token. Expired, revoked or unknown tokens resolve to null. */
+  private async writeDecoy(key: string, state: DecoyState): Promise<void> {
+    await this.redis!.set(key, JSON.stringify(state), 'EX', decoyLifetimeSeconds);
+  }
+
+  /** Records a wrong code on a decoy; returns attempts left, like a real challenge. */
+  async decoyAttempt(session: DecoySession): Promise<number> {
+    const state = await this.readDecoy(session.key);
+    if (!state) return 0;
+    state.attempts += 1;
+    await this.writeDecoy(session.key, state);
+    return Math.max(0, decoyMaxAttempts - state.attempts);
+  }
+
+  /** A resend gives a real account a fresh code with full attempts; a decoy must match. */
+  async resetDecoyAttempts(session: DecoySession): Promise<void> {
+    const state = await this.readDecoy(session.key);
+    if (state) await this.writeDecoy(session.key, { ...state, attempts: 0 });
+  }
+
+  /**
+   * Validates a cookie token. Expired, revoked or unknown tokens resolve to null, and so do
+   * sessions of a LOCKED or SUSPENDED account: suspension takes effect on every open device.
+   */
   async resolve(token: string | undefined): Promise<ResolvedSession | null> {
     if (!token || token.length !== 43) return null;
     const hash = sha256(token);
     const now = new Date();
     const session = await this.store.read((client) =>
-      client.session.findUnique({ where: { tokenHash: hash } }),
+      client.session.findUnique({
+        where: { tokenHash: hash },
+        include: { account: { select: { state: true } } },
+      }),
     );
     if (!session) {
-      const raw = await this.redis?.get(`mz:decoy:${b64(hash)}`);
-      if (!raw) return null;
-      const decoy = JSON.parse(raw) as { id: string; accountId: string };
-      return { decoy: true, id: decoy.id, accountId: decoy.accountId };
+      const key = decoyKey(hash);
+      const decoy = await this.readDecoy(key);
+      if (!decoy) return null;
+      return { decoy: true, id: decoy.id, accountId: decoy.accountId, key };
     }
-    if (session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now)
+    if (
+      session.revokedAt ||
+      session.idleExpiresAt <= now ||
+      session.absoluteExpiresAt <= now ||
+      blockedStates.has(session.account.state)
+    )
       return null;
     // Sliding idle expiry, written at most once an hour.
     if (now.getTime() - session.lastUsedAt.getTime() > hour) {
@@ -150,6 +182,6 @@ export class Sessions {
   }
 
   async forgetDecoy(token: string | undefined): Promise<void> {
-    if (token) await this.redis?.del(`mz:decoy:${b64(sha256(token))}`);
+    if (token) await this.redis?.del(decoyKey(sha256(token)));
   }
 }

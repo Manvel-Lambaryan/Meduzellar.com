@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
 import { Redis } from 'ioredis';
 import {
   RateLimiterMemory,
@@ -9,9 +10,15 @@ import {
 import { b64, keyedHash } from './crypto.js';
 import { IdentityError } from './errors.js';
 
-/** Initial rate policy (B-01 plan §10); versioned configuration later. */
+/**
+ * Rate policy (B-01 plan §10, revised 2026-12-05; see the implementation record).
+ * Sign-in: 5 per account from one IP, so one attacker cannot lock a person out from every
+ * network; 20 per account across all IPs against distributed guessing; 20 per IP, where
+ * successful sign-ins are given back, so people sharing a NAT are not blocked by each other.
+ */
 export const limits = {
-  signInAccount: { points: 5, duration: 15 * 60 },
+  signInAccountIp: { points: 5, duration: 15 * 60 },
+  signInAccount: { points: 20, duration: 15 * 60 },
   signInIp: { points: 20, duration: 15 * 60 },
   anonymousIp: { points: 10, duration: 15 * 60 },
   sendAccount: { points: 5, duration: 15 * 60 },
@@ -84,6 +91,15 @@ export class RateLimits {
     }
   }
 
+  /** Gives back points consumed for an attempt that turned out legitimate. */
+  async reward(name: LimitName, subject: string, points = 1): Promise<void> {
+    try {
+      await this.limiters.get(name)!.reward(this.key(subject), points);
+    } catch {
+      throw new IdentityError('DEPENDENCY_UNAVAILABLE');
+    }
+  }
+
   async reset(name: LimitName, subject: string): Promise<void> {
     try {
       await this.limiters.get(name)!.delete(this.key(subject));
@@ -93,30 +109,66 @@ export class RateLimits {
   }
 }
 
+/** The form a bot-check token was issued for (Turnstile `action`). */
+export type BotAction = 'register' | 'recovery' | 'phone';
+
 export interface BotCheck {
-  /** Resolves when the token is valid; throws FORBIDDEN otherwise. */
-  verify(token: string | undefined, ip: string): Promise<void>;
+  /** Resolves when the token is valid; throws BOT_CHECK_FAILED or DEPENDENCY_UNAVAILABLE. */
+  verify(token: string | undefined, ip: string, action: BotAction): Promise<void>;
 }
 
-/** Cloudflare Turnstile. Without a secret (development) every request passes. */
-export class TurnstileCheck implements BotCheck {
-  constructor(private readonly secret: string | undefined) {}
+const siteverify = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+/** Cloudflare errors that mean our side or theirs is broken, not the visitor. */
+const serviceErrors = new Set(['missing-input-secret', 'invalid-input-secret', 'internal-error']);
 
-  async verify(token: string | undefined, ip: string): Promise<void> {
-    if (!this.secret) return;
+type SiteverifyResult = {
+  success?: unknown;
+  hostname?: unknown;
+  action?: unknown;
+  'error-codes'?: unknown;
+};
+
+/**
+ * Cloudflare Turnstile server-side validation. Without a secret (local development) every
+ * request passes. With `strict` (production) the token must also have been issued on the
+ * public hostname for this exact form, so a token from another site or another form is
+ * refused. Cloudflare's test secrets answer `example.com` and no action, so development
+ * with test keys runs without `strict`.
+ */
+export class TurnstileCheck implements BotCheck {
+  constructor(
+    private readonly options: { secret: string | undefined; hostname: string; strict: boolean },
+    private readonly fetcher: typeof fetch = fetch,
+  ) {}
+
+  async verify(token: string | undefined, ip: string, action: BotAction): Promise<void> {
+    if (!this.options.secret) return;
+    // Tokens are at most 2048 characters (Cloudflare limit).
     if (!token || token.length > 2048) throw new IdentityError('BOT_CHECK_FAILED');
+    const body = new URLSearchParams({ secret: this.options.secret, response: token });
+    if (isIP(ip)) body.set('remoteip', ip);
+    let result: SiteverifyResult;
     try {
-      const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      const response = await this.fetcher(siteverify, {
         method: 'POST',
-        body: new URLSearchParams({ secret: this.secret, response: token, remoteip: ip }),
+        body,
         signal: AbortSignal.timeout(3000),
       });
-      const result = (await response.json()) as { success?: boolean };
-      if (result.success === true) return;
+      result = (await response.json()) as SiteverifyResult;
     } catch {
       throw new IdentityError('DEPENDENCY_UNAVAILABLE');
     }
-    throw new IdentityError('BOT_CHECK_FAILED');
+    const errors = Array.isArray(result['error-codes']) ? result['error-codes'] : [];
+    if (errors.some((code) => serviceErrors.has(String(code)))) {
+      throw new IdentityError('DEPENDENCY_UNAVAILABLE');
+    }
+    if (result.success !== true) throw new IdentityError('BOT_CHECK_FAILED');
+    if (
+      this.options.strict &&
+      (result.hostname !== this.options.hostname || result.action !== action)
+    ) {
+      throw new IdentityError('BOT_CHECK_FAILED');
+    }
   }
 }
 
@@ -148,11 +200,19 @@ export class PwnedPasswordsRange implements BreachedPasswords {
   }
 }
 
+/**
+ * Hosted on Vercel the API starts on the first request, and Nest's start-up keeps the CPU busy
+ * while the TLS connection to Redis is still being made; a suspended instance can also wake with
+ * a dropped socket. So a command waits briefly for the connection instead of failing at once.
+ * It is still bounded: a command that cannot run fails, and the caller answers 503 (fail closed).
+ */
 export function connectRedis(url: string): Redis {
   return new Redis(url, {
     lazyConnect: false,
-    enableOfflineQueue: false,
+    enableOfflineQueue: true,
     maxRetriesPerRequest: 1,
-    connectTimeout: 2000,
+    connectTimeout: 10_000,
+    commandTimeout: 5_000,
+    keepAlive: 30_000,
   });
 }

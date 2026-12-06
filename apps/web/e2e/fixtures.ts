@@ -63,14 +63,14 @@ export const routes = [
 export const test = base.extend<{ consoleErrors: string[]; identityApi: void }>({
   /**
    * No API server runs in the browser suite. Every `/api/v1` call is answered here: the
-   * provider list is empty (so pages render as without an API) and anything a test did not
-   * mock is a 503, which fails the test through the console check.
+   * config has Terms version 1 and no providers (so pages render as without an API) and
+   * anything a test did not mock is a 503, which fails the test through the console check.
    */
   identityApi: [
     async ({ page }, use) => {
       await page.route('**/api/v1/**', (route) =>
-        route.request().url().endsWith('/api/v1/auth/providers')
-          ? route.fulfill({ json: { providers: [] } })
+        route.request().url().endsWith('/api/v1/auth/config')
+          ? route.fulfill({ json: { consentVersion: 1, providers: [] } })
           : route.fulfill({ status: 503, json: { error: { code: 'DEPENDENCY_UNAVAILABLE' } } }),
       );
       await use();
@@ -84,7 +84,7 @@ export const test = base.extend<{ consoleErrors: string[]; identityApi: void }>(
         // Expected contract answers (4xx from the mocked API) are handled by the page itself.
         const expectedApiAnswer =
           message.location().url.includes('/api/v1/') &&
-          /status of (400|401|409|429)/.test(message.text());
+          /status of (400|401|403|409|429)/.test(message.text());
         if (
           message.type() === 'error' &&
           !/status of 404/.test(message.text()) &&

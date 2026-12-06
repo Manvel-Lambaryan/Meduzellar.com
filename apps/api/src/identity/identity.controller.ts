@@ -20,6 +20,7 @@ import type { z } from 'zod';
 import { errorBody } from '../safe-exception.filter.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import { IdentityRoute } from '../security.js';
+import { clientIp } from '../web-proxy.js';
 import { readCookie, setCookie } from './cookies.js';
 import { IdentityError, statusOf } from './errors.js';
 import type { IdentityConfig } from './identity.config.js';
@@ -141,7 +142,7 @@ function context(req: Request, res: Response): RequestContext {
   const id = res.getHeader('X-Request-Id');
   const bot = req.headers['x-turnstile-token'];
   return {
-    ip: req.ip ?? 'unknown',
+    ip: clientIp(req, res),
     userAgent: String(req.headers['user-agent'] ?? '').slice(0, 200),
     correlationId: typeof id === 'string' ? id : '',
     botToken: typeof bot === 'string' ? bot : undefined,
@@ -156,7 +157,7 @@ export class IdentityController {
   private readonly cookies: CookieJar;
 
   constructor(
-    @Inject(IDENTITY_CONFIG) config: IdentityConfig,
+    @Inject(IDENTITY_CONFIG) private readonly config: IdentityConfig,
     @Inject(IDENTITY_SERVICE) private readonly identity: IdentityService,
     @Inject(OAUTH_SERVICE) private readonly oauth: OAuthService,
     @Inject(SESSIONS) private readonly sessions: Sessions,
@@ -175,10 +176,26 @@ export class IdentityController {
     return outcome.body ?? undefined;
   }
 
-  @Get('providers')
-  providers(@Res({ passthrough: true }) res: Response) {
+  /**
+   * What the sign-in and registration forms need from the server: the Terms version to
+   * accept (so a version change never needs a web release) and the enabled providers.
+   */
+  @Get('config')
+  publicConfig(@Res({ passthrough: true }) res: Response) {
     res.setHeader('Cache-Control', 'no-store');
-    return { providers: this.oauth.enabledProviders() };
+    return {
+      consentVersion: this.config.consentVersion,
+      providers: this.oauth.enabledProviders(),
+      turnstileSiteKey: this.config.turnstileSiteKey ?? null,
+      // True when numbers are confirmed by an SMS code.
+      phoneVerification: this.config.phoneVerification,
+      // Whether the registration form asks for a phone: required, optional (SMS on), or off.
+      phoneField: this.config.phoneRequired
+        ? 'required'
+        : this.config.phoneVerification
+          ? 'optional'
+          : 'off',
+    };
   }
 
   @Post('register')
@@ -219,15 +236,9 @@ export class IdentityController {
     @Body() body: unknown,
   ) {
     const { code } = parse(schemas.code, body);
-    const token = this.cookies.read(req, 'session');
     this.send(
       res,
-      await this.identity.verifyEmail(
-        await this.sessions.resolve(token),
-        code,
-        token,
-        context(req, res),
-      ),
+      await this.identity.verifyEmail(await this.session(req), code, context(req, res)),
       204,
     );
   }
@@ -333,8 +344,9 @@ export class IdentityController {
     this.send(res, await this.identity.startRecovery(input, context(req, res)), 202);
   }
 
+  /** Sets the new password and signs this browser in (`signedIn`); other devices are signed out. */
   @Post('recovery/complete')
-  @HttpCode(204)
+  @HttpCode(200)
   async completeRecovery(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -346,7 +358,7 @@ export class IdentityController {
       this.cookies.read(req, 'recovery'),
       context(req, res),
     );
-    this.send(res, outcome, 204);
+    return this.send(res, outcome, 200);
   }
 
   @Post('oauth/:provider/start')

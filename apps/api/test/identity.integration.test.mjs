@@ -92,15 +92,16 @@ const sharedLimits = [];
 
 function build(settings = config, mailbox = email) {
   const config = settings;
+function build(cfg = config) {
   const database = new OwnerDatabaseService();
   const store = new IdentityStore(database);
   const sessions = new Sessions(store, redis);
   // In memory mode both instances share one limiter set, so per-account limits still hold.
   const limits = memoryRedis
-    ? (sharedLimits[0] ??= new RateLimits(config.codePepper, undefined))
-    : new RateLimits(config.codePepper, redis);
+    ? (sharedLimits[0] ??= new RateLimits(cfg.codePepper, undefined))
+    : new RateLimits(cfg.codePepper, redis);
   const identity = new IdentityService(
-    config,
+    cfg,
     store,
     sessions,
     limits,
@@ -111,6 +112,8 @@ function build(settings = config, mailbox = email) {
   );
   const providers = new Map([['google', new GoogleOidc(config.google, false)]]);
   const oauth = new OAuthService(config, store, sessions, limits, identity, mailbox, providers);
+  const providers = new Map(cfg.google ? [['google', new GoogleOidc(cfg.google, false)]] : []);
+  const oauth = new OAuthService(cfg, store, sessions, limits, email, providers);
   const instance = { database, store, sessions, limits, identity, oauth };
   instances.push(instance);
   return instance;
@@ -136,7 +139,6 @@ async function activeAccount(instance = a) {
   let done = await instance.identity.verifyEmail(
     account.session,
     codeIn(email, account.email, 'EMAIL_VERIFY'),
-    account.token,
     ctx(),
   );
   if (!done.session) {
@@ -231,6 +233,81 @@ describe('registration and email verification', () => {
     assert.equal(challenge.code_hash.length, 32, 'codes are stored only as keyed hashes');
   });
 
+  test('without a phone, the email code alone activates the account (phone optional)', async () => {
+    const address = `user-${unique()}@example.com`;
+    const result = await a.identity.register(
+      { password: 'correct horse battery', consentVersion: 1, email: address },
+      ctx(),
+    );
+    const session = await a.sessions.resolve(result.session.token);
+    assert.deepEqual((await a.identity.status(session)).requirements, ['email_verification']);
+    const done = await a.identity.verifyEmail(
+      session,
+      codeIn(email, address, 'EMAIL_VERIFY'),
+      ctx(),
+    );
+    const full = await a.sessions.resolve(done.session.token);
+    assert.equal(full.kind, 'FULL');
+    const status = await a.identity.status(full);
+    assert.equal(status.state, 'ACTIVE');
+    assert.deepEqual(status.requirements, []);
+    const row = (
+      await admin.query('SELECT phone_e164 FROM identity.account WHERE id = $1', [status.accountId])
+    ).rows[0];
+    assert.equal(row.phone_e164, null);
+  });
+
+  test('phone required without SMS: kept unverified, the email code activates (owner 2026-12-06)', async () => {
+    const strict = build(
+      readIdentityConfig({
+        IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
+        IDENTITY_DATA_KEY: 'b2'.repeat(32),
+        REDIS_URL: 'redis://127.0.0.1:6379/15',
+        SMS_ADAPTER: 'none',
+        IDENTITY_PHONE_REQUIRED: '1',
+      }),
+    );
+    const base = { password: 'correct horse battery', consentVersion: 1 };
+    await assert.rejects(
+      strict.identity.register({ ...base, email: `user-${unique()}@example.com` }, ctx()),
+      is('VALIDATION_FAILED', (d) => d.fields?.some((f) => f.code === 'PHONE_REQUIRED')),
+    );
+    await assert.rejects(
+      strict.identity.register(
+        { ...base, email: `user-${unique()}@example.com`, phone: '+374 12' },
+        ctx(),
+      ),
+      is('VALIDATION_FAILED', (d) => d.fields?.some((f) => f.code === 'PHONE_INVALID')),
+    );
+    // Any valid number, not only the SMS country allowlist: a US number is kept.
+    const address = `user-${unique()}@example.com`;
+    const phone = `+1202555${String(phoneCounter++).padStart(4, '0').slice(-4)}`;
+    const result = await strict.identity.register({ ...base, email: address, phone }, ctx());
+    const session = await strict.sessions.resolve(result.session.token);
+    assert.deepEqual((await strict.identity.status(session)).requirements, ['email_verification']);
+    const done = await strict.identity.verifyEmail(
+      session,
+      codeIn(email, address, 'EMAIL_VERIFY'),
+      ctx(),
+    );
+    const full = await strict.sessions.resolve(done.session.token);
+    const status = await strict.identity.status(full);
+    assert.equal(status.state, 'ACTIVE');
+    assert.deepEqual(status.requirements, []);
+    const row = (
+      await admin.query(
+        'SELECT phone_e164, phone_verified_at FROM identity.account WHERE id = $1',
+        [status.accountId],
+      )
+    ).rows[0];
+    assert.deepEqual(row, { phone_e164: phone, phone_verified_at: null });
+    assert.ok(!sms.last(phone, 'PHONE_VERIFY'), 'no SMS is sent');
+    await assert.rejects(
+      strict.identity.startPhoneVerification(full, ctx()),
+      is('VALIDATION_FAILED'),
+    );
+  });
+
   test('a duplicate email gets the same answer, a decoy session, and the owner is told', async () => {
     const first = await register();
     const before = email.messages.length;
@@ -264,8 +341,20 @@ describe('registration and email verification', () => {
       ['email_verification'],
       'a decoy looks like a new account',
     );
+    assert.deepEqual(status.requirements, ['email_verification']);
+    assert.equal(
+      status.accountId,
+      second.body.accountId,
+      'registration and GET /account report the same id, as for a real account',
+    );
     await assert.rejects(
-      a.identity.verifyEmail(decoy, '000000', second.session.token, ctx()),
+      a.identity.verifyEmail(decoy, '000000', ctx()),
+      is('VALIDATION_FAILED', (d) => d.attemptsLeft === 4),
+    );
+    // A resend restores full attempts, exactly like a real account's fresh code.
+    await a.identity.resendEmailVerification(decoy, ctx());
+    await assert.rejects(
+      a.identity.verifyEmail(decoy, '000000', ctx()),
       is('VALIDATION_FAILED', (d) => d.attemptsLeft === 4),
     );
   });
@@ -302,16 +391,16 @@ describe('registration and email verification', () => {
     const wrong = right === '000000' ? '111111' : '000000';
     for (const left of [4, 3, 2, 1]) {
       await assert.rejects(
-        a.identity.verifyEmail(account.session, wrong, account.token, ctx()),
+        a.identity.verifyEmail(account.session, wrong, ctx()),
         is('VALIDATION_FAILED', (d) => d.attemptsLeft === left),
       );
     }
     await assert.rejects(
-      a.identity.verifyEmail(account.session, wrong, account.token, ctx()),
+      a.identity.verifyEmail(account.session, wrong, ctx()),
       is('STATE_CONFLICT', (d) => d.attemptsLeft === 0),
     );
     await assert.rejects(
-      a.identity.verifyEmail(account.session, right, account.token, ctx()),
+      a.identity.verifyEmail(account.session, right, ctx()),
       is('STATE_CONFLICT'),
     );
   });
@@ -322,7 +411,7 @@ describe('registration and email verification', () => {
     const wrong = right === '999999' ? '888888' : '999999';
     const results = await Promise.allSettled(
       Array.from({ length: 12 }, (_, i) =>
-        (i % 2 ? a : b).identity.verifyEmail(account.session, wrong, account.token, ctx()),
+        (i % 2 ? a : b).identity.verifyEmail(account.session, wrong, ctx()),
       ),
     );
     assert.ok(results.every((result) => result.status === 'rejected'));
@@ -340,8 +429,8 @@ describe('registration and email verification', () => {
     const account = await register();
     const code = codeIn(email, account.email, 'EMAIL_VERIFY');
     const results = await Promise.allSettled([
-      a.identity.verifyEmail(account.session, code, account.token, ctx()),
-      b.identity.verifyEmail(account.session, code, account.token, ctx()),
+      a.identity.verifyEmail(account.session, code, ctx()),
+      b.identity.verifyEmail(account.session, code, ctx()),
     ]);
     assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
     const events = (
@@ -363,9 +452,9 @@ describe('registration and email verification', () => {
       is('RATE_LIMITED', (d) => d.retryAfter > 0 && d.retryAfter <= 60),
     );
     if (original !== fresh) {
-      await assert.rejects(a.identity.verifyEmail(account.session, original, account.token, ctx()));
+      await assert.rejects(a.identity.verifyEmail(account.session, original, ctx()));
     }
-    await a.identity.verifyEmail(account.session, fresh, account.token, ctx());
+    await a.identity.verifyEmail(account.session, fresh, ctx());
   });
 });
 
@@ -511,17 +600,20 @@ describe('phone verification and activation', () => {
 
   test('a number verified by another account gets no SMS and the same answer', async () => {
     const owner = await verifiedPhoneAccount();
+  test('a number verified by another account gets a notice, no code, and the same answer', async () => {
+    const owner = await activeAccount();
     const other = await register(a, { phone: owner.phone });
-    await a.identity.verifyEmail(
-      other.session,
-      codeIn(email, other.email, 'EMAIL_VERIFY'),
-      other.token,
-      ctx(),
-    );
+    await a.identity.verifyEmail(other.session, codeIn(email, other.email, 'EMAIL_VERIFY'), ctx());
     const sentBefore = sms.messages.length;
     const answer = await a.identity.startPhoneVerification(other.session, ctx());
     assert.deepEqual(Object.keys(answer).sort(), ['expiresAt', 'resendAvailableAt']);
-    assert.equal(sms.messages.length, sentBefore, 'no SMS was sent');
+    const sent = sms.messages.slice(sentBefore);
+    assert.deepEqual(
+      sent.map((m) => [m.to, m.purpose]),
+      [[owner.phone, 'PHONE_TAKEN_NOTICE']],
+      'only a notice went to the number',
+    );
+    assert.doesNotMatch(sent[0].text, /\d{6}/, 'the notice carries no code');
     await assert.rejects(a.identity.verifyPhone(other.session, '123456', ctx()));
   });
 
@@ -533,7 +625,6 @@ describe('phone verification and activation', () => {
       await a.identity.verifyEmail(
         account.session,
         codeIn(email, account.email, 'EMAIL_VERIFY'),
-        account.token,
         ctx(),
       );
     }
@@ -557,17 +648,23 @@ describe('phone verification and activation', () => {
     assert.equal(owners, 1);
   });
 
-  test('numbers outside the SMS allowlist or not mobile are refused', async () => {
-    const account = await register(a, { phone: '+447400123456' });
-    await a.identity.verifyEmail(
-      account.session,
-      codeIn(email, account.email, 'EMAIL_VERIFY'),
-      account.token,
-      ctx(),
+  test('numbers outside the SMS allowlist or not mobile are refused at registration', async () => {
+    const notSupported = is('VALIDATION_FAILED', (d) =>
+      d.fields.some((f) => f.field === 'phone' && f.code === 'PHONE_NOT_SUPPORTED'),
     );
+    // A valid UK mobile (outside the AM allowlist) and a valid Armenian fixed line.
+    for (const phone of ['+447400123456', '+37410123456']) {
+      await assert.rejects(register(a, { phone }), notSupported);
+    }
+    // The completion step applies the same rule to a changed number.
+    const account = await register();
     await assert.rejects(
-      a.identity.startPhoneVerification(account.session, ctx()),
-      is('VALIDATION_FAILED', (d) => d.fields[0].code === 'PHONE_NOT_SUPPORTED'),
+      a.identity.completeAccount(
+        account.session,
+        { phone: '+447400123456', consentVersion: 1 },
+        ctx(),
+      ),
+      notSupported,
     );
   });
 });
@@ -594,6 +691,31 @@ describe('sign-in and sessions', () => {
         ),
       ),
     );
+    // Thunks: each attempt starts only when assert.rejects awaits it (no unhandled rejection).
+    const wrong = () =>
+      a.identity.signIn({ email: account.email, password: 'not the password!' }, null, ctx());
+    const unknown = () =>
+      a.identity.signIn(
+        { email: `nobody-${unique()}@example.com`, password: 'not the password!' },
+        null,
+        ctx(),
+      );
+    for (const attempt of [wrong, unknown]) {
+      await assert.rejects(
+        attempt,
+        is('UNAUTHENTICATED', (d) => d.fields[0].code === 'INVALID_CREDENTIALS'),
+      );
+    }
+  });
+
+  test('suspending an account ends its open sessions at once', async () => {
+    const account = await activeAccount();
+    assert.equal((await a.sessions.resolve(account.full.token)).kind, 'FULL');
+    await admin.query("UPDATE identity.account SET state = 'SUSPENDED' WHERE id = $1", [
+      account.fullSession.accountId,
+    ]);
+    assert.equal(await a.sessions.resolve(account.full.token), null);
+    assert.equal(await b.sessions.resolve(account.full.token), null);
   });
 
   test('sign-in issues a full session and rotates the presented one', async () => {
@@ -609,9 +731,38 @@ describe('sign-in and sessions', () => {
     assert.equal(list.items.filter((item) => item.current).length, 1);
   });
 
-  test('an account is locked out after repeated failures, across IP addresses', async () => {
+  test('one address guessing locks only itself; its victim still signs in from elsewhere', async () => {
     const account = await activeAccount();
+    const attacker = { ...ctx(), ip: '10.200.0.1' };
     for (let i = 0; i < 5; i += 1) {
+      await assert.rejects(
+        a.identity.signIn(
+          { email: account.email, password: `wrong password ${i}` },
+          null,
+          attacker,
+        ),
+        is('UNAUTHENTICATED'),
+      );
+    }
+    await assert.rejects(
+      a.identity.signIn(
+        { email: account.email, password: 'correct horse battery' },
+        null,
+        attacker,
+      ),
+      is('RATE_LIMITED'),
+    );
+    const signedIn = await a.identity.signIn(
+      { email: account.email, password: 'correct horse battery' },
+      null,
+      ctx(),
+    );
+    assert.equal((await a.sessions.resolve(signedIn.session.token)).kind, 'FULL');
+  });
+
+  test('an account is locked out after 20 failures spread across IP addresses', async () => {
+    const account = await activeAccount();
+    for (let i = 0; i < 20; i += 1) {
       await assert.rejects(
         a.identity.signIn({ email: account.email, password: `wrong password ${i}` }, null, ctx()),
         is('UNAUTHENTICATED'),
@@ -620,6 +771,33 @@ describe('sign-in and sessions', () => {
     await assert.rejects(
       a.identity.signIn({ email: account.email, password: 'correct horse battery' }, null, ctx()),
       is('RATE_LIMITED'),
+    );
+  });
+
+  test('successful sign-ins do not use up a shared address (NAT)', async () => {
+    const office = { ...ctx(), ip: '10.201.0.1' };
+    for (let i = 0; i < 22; i += 1) {
+      const account = await register();
+      await a.identity.signIn(
+        { email: account.email, password: 'correct horse battery' },
+        null,
+        office,
+      );
+    }
+  });
+
+  test('a suspended account is told so only after the right password', async () => {
+    const account = await activeAccount();
+    await admin.query("UPDATE identity.account SET state = 'SUSPENDED' WHERE id = $1", [
+      account.fullSession.accountId,
+    ]);
+    await assert.rejects(
+      a.identity.signIn({ email: account.email, password: 'not the password!' }, null, ctx()),
+      is('UNAUTHENTICATED', (d) => d.fields[0].code === 'INVALID_CREDENTIALS'),
+    );
+    await assert.rejects(
+      a.identity.signIn({ email: account.email, password: 'correct horse battery' }, null, ctx()),
+      is('FORBIDDEN', (d) => d.fields[0].code === 'ACCOUNT_UNAVAILABLE'),
     );
   });
 
@@ -660,12 +838,18 @@ describe('password recovery', () => {
         ctx(),
       ),
     );
-    await a.identity.completeRecovery(
+    const done = await a.identity.completeRecovery(
       { challenge: code, newPassword: 'a brand new password' },
       binding,
       ctx(),
     );
     assert.equal(await a.sessions.resolve(account.full.token), null, 'all sessions revoked');
+    assert.deepEqual(done.body, { signedIn: true });
+    assert.equal(
+      (await a.sessions.resolve(done.session.token)).kind,
+      'FULL',
+      'the browser that proved the code is signed in',
+    );
     assert.equal(
       email.last(account.email, 'SECURITY_NOTICE')?.subject,
       'Your Meduzellar password was changed',
@@ -685,6 +869,113 @@ describe('password recovery', () => {
       { email: account.email, password: 'a brand new password' },
       null,
       ctx(),
+    );
+  });
+});
+
+describe('recovery and delivery', () => {
+  test('recovery proves the email of a pending account and signs it in', async () => {
+    const account = await register();
+    const started = await a.identity.startRecovery({ email: account.email }, ctx());
+    const done = await a.identity.completeRecovery(
+      {
+        challenge: codeIn(email, account.email, 'RECOVERY'),
+        newPassword: 'a recovered password',
+      },
+      started.bindings[0].token,
+      ctx(),
+    );
+    assert.deepEqual(done.body, { signedIn: true });
+    const session = await a.sessions.resolve(done.session.token);
+    assert.equal(session.kind, 'RESTRICTED', 'phone still unverified, so not yet active');
+    const status = await a.identity.status(session);
+    assert.deepEqual(status.requirements, ['phone_verification']);
+  });
+
+  test('a failed verification email does not fail a committed registration', async () => {
+    const send = email.send;
+    email.send = async () => {
+      throw new Error('provider down');
+    };
+    let account;
+    try {
+      account = await register();
+    } finally {
+      email.send = send;
+    }
+    assert.equal(account.session.kind, 'RESTRICTED', 'the session still lets the person resend');
+    assert.equal(codeIn(email, account.email, 'EMAIL_VERIFY'), undefined, 'nothing arrived');
+    await a.identity.resendEmailVerification(account.session, ctx());
+    await a.identity.verifyEmail(
+      account.session,
+      codeIn(email, account.email, 'EMAIL_VERIFY'),
+      ctx(),
+    );
+  });
+
+  test('an explicit resend that cannot be delivered reports a retryable outage', async () => {
+    const account = await register();
+    const send = email.send;
+    email.send = async () => {
+      throw new Error('provider down');
+    };
+    try {
+      await assert.rejects(
+        a.identity.resendEmailVerification(account.session, ctx()),
+        is('DEPENDENCY_UNAVAILABLE'),
+      );
+    } finally {
+      email.send = send;
+    }
+  });
+});
+
+describe('terms updates', () => {
+  test('an active account accepts a new Terms version and stays active', async () => {
+    const account = await activeAccount();
+    const v2 = new IdentityService(
+      { ...config, consentVersion: 2 },
+      a.store,
+      a.sessions,
+      a.limits,
+      { verify: async () => {} },
+      { isBreached: async () => false },
+      email,
+      sms,
+    );
+    assert.deepEqual((await v2.status(account.fullSession)).requirements, ['consent']);
+    await assert.rejects(
+      v2.completeAccount(account.fullSession, { consentVersion: 1 }, ctx()),
+      is('VALIDATION_FAILED', (d) => d.fields[0].code === 'CONSENT_OUTDATED'),
+    );
+    const done = await v2.completeAccount(account.fullSession, { consentVersion: 2 }, ctx());
+    assert.deepEqual(done.body, { requirements: [] });
+    assert.equal(done.session, undefined, 'the full session is kept');
+    const status = await v2.status(account.fullSession);
+    assert.equal(status.state, 'ACTIVE');
+    assert.deepEqual(status.requirements, []);
+    const records = await admin.query(
+      'SELECT version, source FROM identity.consent_record WHERE account_id = $1 ORDER BY version',
+      [account.fullSession.accountId],
+    );
+    assert.deepEqual(
+      records.rows.map((r) => [r.version, r.source]),
+      [
+        [1, 'register'],
+        [2, 'completion'],
+      ],
+    );
+  });
+
+  test('an active account cannot swap its verified phone through completion', async () => {
+    const account = await activeAccount();
+    await assert.rejects(
+      a.identity.completeAccount(
+        account.fullSession,
+        { phone: newPhone(), consentVersion: 1 },
+        ctx(),
+      ),
+      is('STATE_CONFLICT'),
     );
   });
 });
@@ -736,6 +1027,7 @@ describe('Google sign-in (mock issuer)', () => {
       )
     ).rows[0];
     assert.deepEqual(identityRow, { email_verified_by_provider: true, email_verified_at: null });
+    assert.deepEqual(status.requirements, ['consent']);
     assert.equal(status.hasPassword, false);
     assert.deepEqual(status.providers, ['google']);
     const replay = await a.oauth.callback('google', query, binding, null, ctx());

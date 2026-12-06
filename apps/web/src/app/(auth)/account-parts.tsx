@@ -46,7 +46,9 @@ export function CodeField({
         />
         <span className={styles.codeCells} aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
-            <span key={index} data-filled={value[index] ? true : undefined} />
+            <span key={index} data-filled={value[index] ? true : undefined}>
+              {value[index] ?? ''}
+            </span>
           ))}
         </span>
       </div>

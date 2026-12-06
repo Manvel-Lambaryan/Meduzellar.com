@@ -1,15 +1,23 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useId, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore, type FormEvent } from 'react';
 import {
   readWorkspaceIntent,
   saveWorkspaceIntent,
   subscribeToWorkspaceIntent,
   type WorkspaceIntent,
 } from '../../components/workspace-intent';
-import { api, consentVersion, fieldMessages, generalMessage } from './api';
+import {
+  api,
+  fieldMessages,
+  generalMessage,
+  identityConfig,
+  refreshIdentityConfig,
+  type PhoneFieldMode,
+} from './api';
 import { AuthSwitchLink } from './auth-shell';
+import { useBotCheck } from './bot-check';
 import styles from './auth.module.css';
 import {
   emailError,
@@ -48,6 +56,20 @@ export function RegisterForm() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState('');
+  const bot = useBotCheck('register');
+  // Whether the form asks for a phone comes from the API (owner decision 2026-12-06: required,
+  // kept for the profile, no SMS code until launch).
+  const [phoneMode, setPhoneMode] = useState<PhoneFieldMode>('off');
+  const phoneOn = phoneMode !== 'off';
+  useEffect(() => {
+    let live = true;
+    void identityConfig().then((config) => {
+      if (live) setPhoneMode(config?.phoneField ?? 'off');
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const field = {
     first: `${id}first-name`,
     last: `${id}last-name`,
@@ -65,11 +87,11 @@ export function RegisterForm() {
     const data = new FormData(form);
     const password = String(data.get(field.password) ?? '');
     const confirm = String(data.get(field.confirm) ?? '');
-    const phone = String(data.get(field.phone) ?? '');
+    const phone = phoneOn ? String(data.get(field.phone) ?? '').trim() : '';
     const country = String(data.get(field.country) ?? '');
     const next: Errors = {
       [field.email]: emailError(String(data.get(field.email) ?? '')),
-      [field.phone]: phoneError(country, phone),
+      [field.phone]: phone || phoneMode === 'required' ? phoneError(country, phone) : undefined,
       [field.password]: !password
         ? 'Create a password.'
         : password.length < passwordMin
@@ -92,37 +114,58 @@ export function RegisterForm() {
       focusFirstError(form, next);
       return;
     }
-    const resolved = resolvePhone(country as CountryCode, phone);
-    if (busy || !resolved) return;
+    const resolved = phone ? resolvePhone(country as CountryCode, phone) : undefined;
+    if (busy || (phone && !resolved)) return;
     setBusy(true);
     setStatus('Creating your account…');
+    const config = await identityConfig();
+    if (!config) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'UNAVAILABLE' }));
+      return;
+    }
+    const botToken = await bot.token();
+    if (botToken === null) {
+      setBusy(false);
+      setStatus(generalMessage({ code: 'BOT_CHECK_FAILED' }));
+      return;
+    }
     const optional = (key: string) => String(data.get(key) ?? '').trim() || undefined;
     const result = await api('register', {
       body: {
         email: String(data.get(field.email) ?? '').trim(),
-        phone: resolved.e164,
+        ...(resolved ? { phone: resolved.e164 } : {}),
         password,
-        consentVersion,
+        consentVersion: config.consentVersion,
         givenName: optional(field.first),
         familyName: optional(field.last),
         intent,
       },
+      botToken,
     });
     if (result.ok) {
       router.push('/account/complete');
       return;
     }
+    bot.reset();
     setBusy(false);
+    if (result.error.fields?.some((problem) => problem.code === 'CONSENT_OUTDATED'))
+      refreshIdentityConfig();
     const keys: Record<string, string> = {
       email: field.email,
       phone: field.phone,
       password: field.password,
       consentVersion: field.consent,
+      givenName: field.first,
+      familyName: field.last,
     };
     const fromServer: Errors = {};
     for (const problem of result.error.fields ?? []) {
       const key = keys[problem.field];
-      if (key) fromServer[key] = fieldMessages[problem.code] ?? 'Check this field.';
+      if (!key) continue;
+      const isName = problem.field === 'givenName' || problem.field === 'familyName';
+      fromServer[key] =
+        fieldMessages[isName ? 'NAME_INVALID' : problem.code] ?? 'Check this field.';
     }
     if (Object.keys(fromServer).length) {
       setErrors(fromServer);
@@ -163,17 +206,29 @@ export function RegisterForm() {
           ))}
         </fieldset>
         <div className={styles.row}>
-          <Field id={field.first} label="First name (optional)" icon="user" hideLabel>
+          <Field
+            id={field.first}
+            label="First name (optional)"
+            icon="user"
+            hideLabel
+            error={errors[field.first]}
+          >
             <input
-              {...inputProps(field.first, undefined)}
+              {...inputProps(field.first, errors[field.first])}
               autoComplete="given-name"
               maxLength={100}
               placeholder="First Name"
             />
           </Field>
-          <Field id={field.last} label="Last name (optional)" icon="user" hideLabel>
+          <Field
+            id={field.last}
+            label="Last name (optional)"
+            icon="user"
+            hideLabel
+            error={errors[field.last]}
+          >
             <input
-              {...inputProps(field.last, undefined)}
+              {...inputProps(field.last, errors[field.last])}
               autoComplete="family-name"
               maxLength={100}
               placeholder="Last Name"
@@ -197,7 +252,14 @@ export function RegisterForm() {
             required
           />
         </Field>
-        <PhoneField id={field.phone} countryName={field.country} error={errors[field.phone]} />
+        {phoneOn ? (
+          <PhoneField
+            id={field.phone}
+            countryName={field.country}
+            error={errors[field.phone]}
+            optional={phoneMode === 'optional'}
+          />
+        ) : null}
         <Field
           id={field.password}
           label="Password"
@@ -262,6 +324,7 @@ export function RegisterForm() {
             </p>
           ) : null}
         </div>
+        {bot.view}
         <button type="submit" className={styles.primary}>
           Create Account
         </button>

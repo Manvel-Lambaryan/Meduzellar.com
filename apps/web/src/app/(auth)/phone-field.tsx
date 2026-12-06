@@ -12,7 +12,7 @@ import {
 } from './phone';
 
 /**
- * Required phone number with a searchable international country picker.
+ * Phone number with a searchable international country picker; optional when `optional` is set.
  * The picker follows the WAI-ARIA combobox pattern: a search box that controls
  * a listbox, with Arrow keys, Enter, Escape and Tab.
  */
@@ -20,8 +20,11 @@ export function PhoneField({
   id,
   countryName,
   error,
+  optional = false,
 }: {
   id: string;
+  /** Empty is allowed; the placeholder says so. */
+  optional?: boolean;
   /** Form field name that carries the selected ISO country code. */
   countryName: string;
   error?: string | undefined;
@@ -121,7 +124,7 @@ export function PhoneField({
   return (
     <div className={`${styles.field} ${styles.phone}`} ref={root}>
       <label htmlFor={id} className={styles.visuallyHidden}>
-        Phone number
+        {optional ? 'Phone number (optional)' : 'Phone number'}
       </label>
       <div className={styles.control} data-invalid={error ? true : undefined}>
         <Icon name="phone" />
@@ -134,8 +137,8 @@ export function PhoneField({
           autoComplete="tel"
           inputMode="tel"
           maxLength={24}
-          placeholder="Phone Number"
-          required
+          placeholder={optional ? 'Phone Number (optional)' : 'Phone Number'}
+          required={!optional}
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onBlur={settle}

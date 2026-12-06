@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { readWorkspaceIntent } from '../../components/workspace-intent';
-import { api, generalMessage } from './api';
+import { api, generalMessage, identityConfig } from './api';
 import styles from './auth.module.css';
 
 /*
@@ -215,6 +215,8 @@ function useEnabledProviders() {
     let active = true;
     void fetchEnabledProviders().then((providers) => {
       if (active && providers) setEnabled(providers);
+    void identityConfig().then((config) => {
+      if (active && config) setEnabled(config.providers);
     });
     return () => {
       active = false;

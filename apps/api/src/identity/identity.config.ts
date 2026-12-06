@@ -5,10 +5,33 @@
 export type MessagingAdapter = 'file' | 'memory';
 /** Email may also use Resend (MA-DEC-019); SMS has no approved provider (EV-13). */
 export type EmailAdapter = MessagingAdapter | 'resend';
+/**
+ * Real providers (owner direction 2026-12-05, G-5): email through SMTP (Gmail with an app
+ * password, no domain needed) or Resend; SMS through Twilio. `file` and `memory` are
+ * development and test adapters and are refused in production.
+ */
+export type EmailAdapter = MessagingAdapter | 'resend' | 'smtp';
+/** `none` turns phone numbers off entirely (owner decision 2026-12-05: phone optional, no paid SMS). */
+export type SmsAdapter = MessagingAdapter | 'twilio' | 'none';
 
 export interface ResendConfig {
   readonly apiKey: string;
   readonly from: string;
+}
+
+export interface SmtpConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly user: string;
+  readonly password: string;
+  readonly from: string;
+}
+
+export interface TwilioConfig {
+  readonly accountSid: string;
+  readonly authToken: string;
+  /** An E.164 number or alphanumeric sender ID, or a Messaging Service (`MG…`). */
+  readonly sender: { readonly from: string } | { readonly messagingServiceSid: string };
 }
 
 export interface GoogleConfig {
@@ -22,6 +45,11 @@ export interface GoogleConfig {
 export interface IdentityConfig {
   readonly production: boolean;
   readonly publicOrigin: string;
+  /**
+   * Origins accepted on unsafe requests (CSRF guard): the public origin, plus outside
+   * production its loopback twin (`localhost` and `127.0.0.1` name the same local server).
+   */
+  readonly trustedOrigins: readonly string[];
   readonly cookieSecure: boolean;
   readonly codePepper: Buffer;
   readonly dataKey: Buffer;
@@ -36,10 +64,26 @@ export interface IdentityConfig {
    * that sensitive operations require. On: phone verification is also required (MA-DEC-016).
    */
   readonly phoneVerificationRequired: boolean;
+  /** Set only when `emailAdapter` is `resend`. */
+  readonly resend: ResendConfig | undefined;
+  /** Set only when `emailAdapter` is `smtp`. */
+  readonly smtp: SmtpConfig | undefined;
+  readonly smsAdapter: SmsAdapter;
+  /** False when `smsAdapter` is `none`: no SMS codes; a phone given is kept unverified. */
+  readonly phoneVerification: boolean;
+  /**
+   * `IDENTITY_PHONE_REQUIRED=1` (owner decision 2026-12-06): registration needs a phone number.
+   * Without SMS it is checked for format only and stored unverified, for the profile.
+   */
+  readonly phoneRequired: boolean;
+  /** Set only when `smsAdapter` is `twilio`. */
+  readonly twilio: TwilioConfig | undefined;
   readonly mailboxDirectory: string;
   readonly smsCountryAllowlist: ReadonlySet<string>;
   readonly smsDailyLimit: number;
   readonly turnstileSecret: string | undefined;
+  /** Public Turnstile site key, given to the web app by `GET /auth/config`. */
+  readonly turnstileSiteKey: string | undefined;
   readonly breachedPasswordCheck: boolean;
   readonly google: GoogleConfig | undefined;
 }
@@ -53,7 +97,14 @@ function secret(env: Record<string, string | undefined>, key: string): Buffer {
   return value;
 }
 
-function adapter(raw: string | undefined, production: boolean, key: string): MessagingAdapter {
+const developmentAdapters: readonly string[] = ['file', 'memory'];
+
+function adapter<T extends string>(
+  raw: string | undefined,
+  production: boolean,
+  key: string,
+  allowed: readonly T[],
+): T {
   const value = raw ?? 'file';
   if (value !== 'file' && value !== 'memory') throw new Error(`Invalid ${key}`);
   // Development adapters never run in production (email there uses Resend; SMS has no provider yet).
@@ -85,6 +136,76 @@ function flag(raw: string | undefined, key: string, fallback: boolean): boolean 
   if (raw === undefined || raw === '') return fallback;
   if (raw !== '0' && raw !== '1') throw new Error(`Invalid ${key}`);
   return raw === '1';
+  if (!(allowed as readonly string[]).includes(value)) throw new Error(`Invalid ${key}`);
+  // Development adapters write codes to disk or memory; they never run in production.
+  if (production && developmentAdapters.includes(value)) {
+    throw new Error(`${key}: ${value} is a development adapter; production needs a real provider`);
+  }
+  return value as T;
+}
+
+// `address@domain.tld` or `Display Name <address@domain.tld>`; no quotes, angle brackets or
+// line breaks, so the header cannot be split.
+const emailAddress = /[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+/.source;
+const senderPattern = new RegExp(`^(${emailAddress}|[^<>"\\r\\n]{1,64} <${emailAddress}>)$`);
+
+function sender(value: string): string {
+  if (value.length > 200 || !senderPattern.test(value)) throw new Error('Invalid EMAIL_FROM');
+  return value;
+}
+
+function smtpConfig(env: Record<string, string | undefined>): SmtpConfig {
+  const host = env.SMTP_HOST || 'smtp.gmail.com';
+  if (!/^[a-z0-9.-]{1,253}$/i.test(host)) throw new Error('Invalid SMTP_HOST');
+  const port = Number(env.SMTP_PORT || '465');
+  // 465 is TLS from the first byte; 587 upgrades with STARTTLS, which the sender requires.
+  if (port !== 465 && port !== 587) throw new Error('SMTP_PORT must be 465 or 587');
+  const user = env.SMTP_USER ?? '';
+  if (!new RegExp(`^${emailAddress}$`).test(user) || user.length > 254) {
+    throw new Error('EMAIL_ADAPTER=smtp needs SMTP_USER (the sending mailbox address)');
+  }
+  // Gmail app passwords are shown as four groups of four letters; spaces are not part of them.
+  const password = (env.SMTP_PASSWORD ?? '').replace(/\s/g, '');
+  if (password.length < 8 || password.length > 200) {
+    throw new Error('EMAIL_ADAPTER=smtp needs SMTP_PASSWORD');
+  }
+  return { host, port, user, password, from: sender(env.EMAIL_FROM || `Meduzellar <${user}>`) };
+}
+
+function twilioConfig(env: Record<string, string | undefined>): TwilioConfig {
+  const accountSid = env.TWILIO_ACCOUNT_SID ?? '';
+  const authToken = env.TWILIO_AUTH_TOKEN ?? '';
+  if (!/^AC[0-9a-f]{32}$/.test(accountSid)) throw new Error('Invalid TWILIO_ACCOUNT_SID');
+  if (!/^[0-9a-f]{32}$/.test(authToken)) throw new Error('Invalid TWILIO_AUTH_TOKEN');
+  const service = env.TWILIO_MESSAGING_SERVICE_SID || '';
+  const from = env.TWILIO_FROM || '';
+  if (Boolean(service) === Boolean(from)) {
+    throw new Error('Set exactly one of TWILIO_FROM and TWILIO_MESSAGING_SERVICE_SID');
+  }
+  if (service) {
+    if (!/^MG[0-9a-f]{32}$/.test(service)) throw new Error('Invalid TWILIO_MESSAGING_SERVICE_SID');
+    return { accountSid, authToken, sender: { messagingServiceSid: service } };
+  }
+  // E.164 number, or an alphanumeric sender ID (up to 11 characters, at least one letter).
+  if (!/^\+[1-9]\d{6,14}$/.test(from) && !/^(?=.*[A-Za-z])[A-Za-z0-9 ]{1,11}$/.test(from)) {
+    throw new Error('Invalid TWILIO_FROM');
+  }
+  return { accountSid, authToken, sender: { from } };
+}
+
+/** Resend's shared test sender: delivers only to the Resend account's own address. */
+const resendTestSender = 'Meduzellar <onboarding@resend.dev>';
+
+function resendConfig(env: Record<string, string | undefined>, production: boolean): ResendConfig {
+  const apiKey = env.RESEND_API_KEY ?? '';
+  if (!/^re_[A-Za-z0-9_]{8,200}$/.test(apiKey)) {
+    throw new Error('EMAIL_ADAPTER=resend needs a valid RESEND_API_KEY');
+  }
+  // The shared test sender reaches only the Resend account owner: useless for real people.
+  if (production && !env.EMAIL_FROM) {
+    throw new Error('EMAIL_ADAPTER=resend needs EMAIL_FROM on a verified domain in production');
+  }
+  return { apiKey, from: sender(env.EMAIL_FROM || resendTestSender) };
 }
 
 export function readIdentityConfig(env: Record<string, string | undefined>): IdentityConfig {
@@ -113,8 +234,17 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
   }
 
   const turnstileSecret = env.TURNSTILE_SECRET_KEY || undefined;
+  const turnstileSiteKey = env.TURNSTILE_SITE_KEY || undefined;
   if (production && !turnstileSecret)
     throw new Error('TURNSTILE_SECRET_KEY is required in production');
+  // Both or neither: a secret without a site key would refuse every form, a site key without a
+  // secret would show a widget whose answer nobody checks.
+  if (Boolean(turnstileSecret) !== Boolean(turnstileSiteKey))
+    throw new Error('TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must be set together');
+  if (turnstileSiteKey && !/^[A-Za-z0-9_-]{10,100}$/.test(turnstileSiteKey))
+    throw new Error('Invalid TURNSTILE_SITE_KEY');
+  if (turnstileSecret && !/^[A-Za-z0-9_-]{10,200}$/.test(turnstileSecret))
+    throw new Error('Invalid TURNSTILE_SECRET_KEY');
 
   const countries = (env.SMS_COUNTRY_ALLOWLIST ?? 'AM')
     .split(',')
@@ -147,9 +277,31 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
     google = { clientId, clientSecret, redirectUri, issuer };
   }
 
+  const trustedOrigins = [publicOrigin.origin];
+  const loopbackTwin = { localhost: '127.0.0.1', '127.0.0.1': 'localhost' }[publicOrigin.hostname];
+  if (!production && loopbackTwin) {
+    const twin = new URL(publicOrigin.origin);
+    twin.hostname = loopbackTwin;
+    trustedOrigins.push(twin.origin);
+  }
+
+  const emailAdapter = adapter(env.EMAIL_ADAPTER, production, 'EMAIL_ADAPTER', [
+    'file',
+    'memory',
+    'resend',
+    'smtp',
+  ] as const);
+  const smsAdapter = adapter(env.SMS_ADAPTER, production, 'SMS_ADAPTER', [
+    'file',
+    'memory',
+    'twilio',
+    'none',
+  ] as const);
+
   return {
     production,
     publicOrigin: publicOrigin.origin,
+    trustedOrigins,
     cookieSecure: production || env.IDENTITY_COOKIE_SECURE === '1',
     codePepper: secret(env, 'IDENTITY_CODE_PEPPER'),
     dataKey: secret(env, 'IDENTITY_DATA_KEY').subarray(0, 32),
@@ -162,11 +314,25 @@ export function readIdentityConfig(env: Record<string, string | undefined>): Ide
       'ACTIVATION_REQUIRES_PHONE_VERIFICATION',
       false,
     ),
+    emailAdapter,
+    resend: emailAdapter === 'resend' ? resendConfig(env, production) : undefined,
+    smtp: emailAdapter === 'smtp' ? smtpConfig(env) : undefined,
+    smsAdapter,
+    phoneVerification: smsAdapter !== 'none',
+    phoneRequired: flag(env.IDENTITY_PHONE_REQUIRED, 'IDENTITY_PHONE_REQUIRED'),
+    twilio: smsAdapter === 'twilio' ? twilioConfig(env) : undefined,
     mailboxDirectory: env.IDENTITY_MAILBOX_DIR ?? '.local/mailbox',
     smsCountryAllowlist: new Set(countries),
     smsDailyLimit,
     turnstileSecret,
+    turnstileSiteKey,
     breachedPasswordCheck: env.BREACHED_PASSWORD_CHECK !== '0',
     google,
   };
+}
+
+function flag(value: string | undefined, name: string): boolean {
+  if (value === undefined || value === '' || value === '0') return false;
+  if (value === '1') return true;
+  throw new Error(`Invalid ${name}: use 1 or 0`);
 }
