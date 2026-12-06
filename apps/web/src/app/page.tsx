@@ -47,7 +47,7 @@ export default function ComingSoonPage() {
               <img
                 className={styles.titleArt}
                 src="/art/coming-soon.webp"
-                srcSet="/art/coming-soon-compact.webp 560w, /art/coming-soon.webp 1112w"
+                srcSet="/art/coming-soon-compact.webp 560w, /art/coming-soon-840.webp 840w, /art/coming-soon.webp 1112w"
                 sizes="(max-width: 580px) 75vw, (max-width: 900px) 390px, 31vw"
                 alt=""
                 aria-hidden="true"

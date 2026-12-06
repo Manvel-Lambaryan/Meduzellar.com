@@ -15,8 +15,8 @@ import styles from './selection.module.css';
 type ChoiceKey = keyof typeof workspaceChoices;
 
 const choiceArtwork = {
-  personal: { src: '/brand/identity/user.webp', width: 600, height: 435 },
-  organization: { src: '/brand/identity/office.webp', width: 600, height: 420 },
+  personal: { src: '/brand/identity/user.webp', width: 400, height: 290 },
+  organization: { src: '/brand/identity/office.webp', width: 400, height: 280 },
 } as const;
 
 const choiceIntent = { personal: 'USER', organization: 'OFFICE' } as const;

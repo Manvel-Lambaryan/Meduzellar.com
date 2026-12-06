@@ -8,6 +8,8 @@ alwaysApply: false
 
 For future Platform pages, first follow the mandatory discovery workflow in [`AGENTS.md`](../../AGENTS.md) using the [canonical design directory](../../docs/design/README.md). Its references and asset status are recorded per page. The design documents do not authorize Phase B.
 
+Images: raster files are WebP only, icons are SVG only (see [`DESIGN_MASTER.md`](../../docs/design/DESIGN_MASTER.md) section 6); `pnpm images` checks it.
+
 For the complete design-analysis, implementation, and visual-verification workflow, use [`figma-to-production`](../../.agents/skills/figma-to-production/SKILL.md).
 
 - Use **design tokens** (CSS variables / Tailwind theme) — avoid one-off hex in many places.
