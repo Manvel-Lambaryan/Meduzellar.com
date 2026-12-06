@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CodeField } from './account-parts';
-import { api, codeMessage, fieldMessages, generalMessage } from './api';
+import { api, codeMessage, fieldMessages, generalMessage, type AccountStatus } from './api';
 import { AuthSwitchLink } from './auth-shell';
 import styles from './auth.module.css';
 import {
@@ -19,6 +19,15 @@ import {
 } from './form-parts';
 
 type LinkState = { provider: string; codeSent: boolean };
+
+/**
+ * Where a signed-in person goes: an active account to the home page, an account that still
+ * needs steps (email code, phone, terms) to Complete your account.
+ */
+async function destinationAfterSignIn(): Promise<'/' | '/account/complete'> {
+  const result = await api<AccountStatus>('account');
+  return result.ok && result.data.state === 'ACTIVE' ? '/' : '/account/complete';
+}
 
 /** Reads the outcome the API's OAuth callback put in the URL (303 → /login?outcome=…). */
 function useOAuthOutcome(setStatus: (message: string) => void) {
@@ -59,7 +68,7 @@ export function SignInForm() {
   async function finishLink(body: { code?: string }) {
     const result = await api<{ linked: true }>('links/pending/confirm', { body });
     if (result.ok) {
-      router.push('/account/complete');
+      router.push(await destinationAfterSignIn());
       return true;
     }
     if (body.code) {
@@ -137,7 +146,7 @@ export function SignInForm() {
       setBusy(false);
       return;
     }
-    router.push('/account/complete');
+    router.push(await destinationAfterSignIn());
   }
 
   return (
