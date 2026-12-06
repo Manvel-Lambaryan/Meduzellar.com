@@ -20,6 +20,8 @@ import {
 
 type LinkState = { provider: string; codeSent: boolean };
 
+const providerNames: Record<string, string> = { google: 'Google', github: 'GitHub' };
+
 /** Reads the outcome the API's OAuth callback put in the URL (303 → /login?outcome=…). */
 function useOAuthOutcome(setStatus: (message: string) => void) {
   const [link, setLink] = useState<LinkState | null>(null);
@@ -28,9 +30,14 @@ function useOAuthOutcome(setStatus: (message: string) => void) {
     const outcome = params.get('outcome');
     if (outcome === 'link_required') {
       setLink({
-        provider: params.get('provider') === 'google' ? 'Google' : 'your provider',
+        provider: providerNames[params.get('provider') ?? ''] ?? 'your provider',
         codeSent: false,
       });
+    } else if (outcome === 'email_unavailable') {
+      const name = providerNames[params.get('provider') ?? ''] ?? 'Your provider';
+      setStatus(
+        `${name} didn’t share a verified email address. Verify an email in your ${name} settings, then try again, or sign up with email.`,
+      );
     } else if (outcome === 'failed') {
       setStatus('Sign-in with your provider didn’t complete. Try again.');
     } else if (outcome === 'expired') {

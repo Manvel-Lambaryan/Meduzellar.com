@@ -50,10 +50,10 @@ describe('Identity emails', () => {
     verification: identityEmails.verification('123456', true),
     resend: identityEmails.verification('123456', false),
     recovery: identityEmails.recovery('123456'),
-    linkProof: identityEmails.linkProof('123456'),
+    linkProof: identityEmails.linkProof('123456', 'GitHub'),
     duplicate: identityEmails.duplicateRegistration(origin),
     passwordChanged: identityEmails.passwordChanged(origin),
-    googleLinked: identityEmails.googleLinked(origin),
+    providerLinked: identityEmails.providerLinked(origin, 'GitHub'),
   };
 
   it('gives each email a subject, a text twin and HTML', () => {
@@ -68,7 +68,7 @@ describe('Identity emails', () => {
     for (const email of [all.verification, all.resend, all.recovery, all.linkProof]) {
       expect(email.text).toMatch(/\b123456\b/);
     }
-    for (const email of [all.duplicate, all.passwordChanged, all.googleLinked]) {
+    for (const email of [all.duplicate, all.passwordChanged, all.providerLinked]) {
       expect(email.text).not.toMatch(/\d{6}/);
       // Six digits that are not a #RRGGBB color.
       expect(email.html).not.toMatch(/(?<!#)\b\d{6}\b/);

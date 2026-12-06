@@ -22,15 +22,18 @@ import { lockAccount, type IdentityStore } from './store.js';
 const transactionLifetime = 10 * 60 * 1000;
 const pendingLinkLifetime = 10 * 60 * 1000;
 
-export type OAuthOutcome = 'signed_in' | 'completion_required' | 'link_required' | 'failed';
+export type OAuthOutcome =
+  'signed_in' | 'completion_required' | 'link_required' | 'email_unavailable' | 'failed';
 
 /** Result of the provider callback: where the browser goes next (303) and cookie changes. */
 export type CallbackResult = Outcome<null> & { redirect: string };
 
 /**
- * Google sign-in and sign-up (MA-DEC-017). The provider `sub` is the identity key; an email
- * match never links accounts and never creates a session: it creates a pending link that
- * needs proof of ownership of the existing account.
+ * Google and GitHub sign-in and sign-up (MA-DEC-017, MA-DEC-020). The provider subject is the
+ * identity key; an email match never links accounts and never creates a session: it creates a
+ * pending link that needs proof of ownership of the existing account. A new account confirms
+ * its email with a Meduzellar code (MA-DEC-019); the provider's own verification is kept only
+ * in `emailVerifiedByProvider`.
  */
 export class OAuthService {
   private readonly codes: VerificationCodes;
@@ -56,6 +59,11 @@ export class OAuthService {
     const provider = this.providers.get(name);
     if (!provider) throw new IdentityError('NOT_FOUND');
     return provider;
+  }
+
+  /** The provider's display name for emails, from the configured providers. */
+  private label(name: string): string {
+    return this.providers.get(name)?.label ?? name;
   }
 
   private web(path: string, outcome: OAuthOutcome, extra: Record<string, string> = {}): string {
@@ -189,7 +197,8 @@ export class OAuthService {
             session,
           };
         }
-        if (!email) return { outcome: 'failed' as const };
+        // No usable address (GitHub without a verified, deliverable email): nothing is created.
+        if (!email) return { outcome: 'email_unavailable' as const };
 
         const existing = await tx.account.findUnique({
           where: { emailCanonical: email },
@@ -223,7 +232,8 @@ export class OAuthService {
             id: accountId,
             emailCanonical: email,
             emailDisplay: claims.email!.normalize('NFC').trim().slice(0, 254),
-            emailVerifiedAt: claims.emailVerified ? new Date() : null,
+            // Confirmed by the Meduzellar code below, whatever the provider says (MA-DEC-019).
+            emailVerifiedAt: null,
             givenName: claims.givenName ?? null,
             familyName: claims.familyName ?? null,
             onboardingIntent: transaction.intent,
@@ -260,9 +270,24 @@ export class OAuthService {
             { id: current.id, accountId: current.accountId },
             'rotated',
           );
+        const challenge = await this.codes.newChallenge(tx, accountId, 'EMAIL_VERIFY', email);
         const session = await this.sessions.issue(tx, accountId, 'RESTRICTED', ctx.userAgent);
-        return { outcome: 'completion_required' as const, session };
+        return {
+          outcome: 'completion_required' as const,
+          session,
+          verification: { to: email, code: challenge.code },
+        };
       });
+
+      // After commit, as on registration: a lost email is resent from the Email step.
+      if (result.outcome === 'completion_required' && 'verification' in result) {
+        await deliver(this.email, {
+          channel: 'email',
+          to: result.verification.to,
+          purpose: 'EMAIL_VERIFY',
+          ...identityEmails.verification(result.verification.code, true),
+        });
+      }
 
       const clearOAuth = { name: 'oauth' as const, token: null };
       switch (result.outcome) {
@@ -285,6 +310,12 @@ export class OAuthService {
             body: null,
             redirect: this.web('/login', 'link_required', { provider: provider.name }),
             bindings: [clearOAuth, { name: 'link', token: result.link }],
+          };
+        case 'email_unavailable':
+          return {
+            body: null,
+            redirect: this.web('/login', 'email_unavailable', { provider: provider.name }),
+            bindings: [clearOAuth],
           };
         default:
           return failed();
@@ -341,7 +372,7 @@ export class OAuthService {
       channel: 'email',
       to: link.account.emailCanonical,
       purpose: 'LINK_PROOF',
-      ...identityEmails.linkProof(challenge.code),
+      ...identityEmails.linkProof(challenge.code, this.label(link.provider)),
     });
     return { body: null };
   }
@@ -430,7 +461,7 @@ export class OAuthService {
       channel: 'email',
       to: result.email,
       purpose: 'SECURITY_NOTICE',
-      ...identityEmails.googleLinked(this.config.publicOrigin),
+      ...identityEmails.providerLinked(this.config.publicOrigin, this.label(link.provider)),
     });
     return {
       body: { linked: true, provider: link.provider },
