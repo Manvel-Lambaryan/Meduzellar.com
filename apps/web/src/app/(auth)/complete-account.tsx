@@ -21,6 +21,7 @@ import { focusFirstError, type Errors } from './form-parts';
 import { countryOf, phoneError, resolvePhone, type CountryCode } from './phone';
 import { useBotCheck } from './bot-check';
 import { PhoneField } from './phone-field';
+import { ProfileInvitation } from './profile-invitation';
 
 type View = 'loading' | 'details' | 'email' | 'phone' | 'ready' | 'unavailable';
 
@@ -82,6 +83,8 @@ export function CompleteAccount() {
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [steps, setSteps] = useState<Array<(typeof stepOrder)[number]> | null>(null);
   const [changingPhone, setChangingPhone] = useState(false);
+  // Whether this visit is the one that activated the account (a new registration).
+  const [wasInactive, setWasInactive] = useState(false);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
@@ -110,6 +113,7 @@ export function CompleteAccount() {
     if (result.ok) {
       setLoadError(null);
       setAccount(result.data);
+      if (result.data.state !== 'ACTIVE') setWasInactive(true);
       const textsCodes = config?.phoneVerification === true;
       setSteps((current) => mergeSteps(current, result.data.requirements, textsCodes));
       return result.data;
@@ -353,7 +357,14 @@ export function CompleteAccount() {
                 aria-describedby={errors[field.consent] ? `${field.consent}-error` : undefined}
               />
               <span>
-                I agree to the <strong>Terms of Service</strong> and <strong>Privacy Policy</strong>
+                I agree to the{' '}
+                <a className={styles.inlineLink} href="/terms" target="_blank" rel="noopener">
+                  Terms of Service
+                </a>{' '}
+                and{' '}
+                <a className={styles.inlineLink} href="/privacy" target="_blank" rel="noopener">
+                  Privacy Policy
+                </a>
               </span>
             </label>
             {errors[field.consent] ? (
@@ -464,6 +475,7 @@ export function CompleteAccount() {
               : 'Your email is verified.'}{' '}
             The Meduzellar workspace will open here when it launches.
           </p>
+          <ProfileInvitation justActivated={wasInactive} />
         </div>
       ) : null}
 

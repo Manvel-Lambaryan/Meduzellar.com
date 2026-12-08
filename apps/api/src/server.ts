@@ -7,6 +7,7 @@ import { AppModule } from './app.module.js';
 import { readApiConfig, type ApiConfig } from './config.js';
 import { readIdentityConfig } from './identity/identity.config.js';
 import { SafeLogger } from './logger.js';
+import { professionalProfileEnabled } from './professional-network/enabled.js';
 import { SafeExceptionFilter } from './safe-exception.filter.js';
 import {
   guardUnsafeMethods,
@@ -27,7 +28,9 @@ export async function createApi(
   const ingress = readIngress(env);
   // Identity is opt-in; without it the API keeps its read-only infrastructure surface.
   const identity = env.IDENTITY_ENABLED === '1' ? readIdentityConfig(env) : undefined;
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.create(identity), {
+  const profiles = professionalProfileEnabled(env, identity !== undefined);
+  const modules = AppModule.create(identity, profiles);
+  const app = await NestFactory.create<NestExpressApplication>(modules, {
     logger: new SafeLogger(),
     bodyParser: false,
   });

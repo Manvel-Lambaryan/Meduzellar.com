@@ -32,7 +32,9 @@ export type AccountStatus = {
 export async function api<T = null>(
   path: string,
   init: {
-    method?: 'GET' | 'POST' | 'DELETE';
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    /** Version precondition for `PATCH`. */
+    ifMatch?: number;
     body?: unknown;
     /** Turnstile token for the endpoints that run the bot check. */
     botToken?: string | undefined;
@@ -41,16 +43,20 @@ export async function api<T = null>(
   const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
   let response: Response;
   try {
-    response = await fetch(`/api/v1/auth/${path}`, {
+    // A bare path is an Identity route; another domain passes its full `/api/v1/...` path.
+    response = await fetch(path.startsWith('/') ? path : `/api/v1/auth/${path}`, {
       method,
       credentials: 'same-origin',
       cache: 'no-store',
       headers: {
         Accept: 'application/json',
-        ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        ...(method === 'POST' || method === 'PATCH' ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.ifMatch !== undefined ? { 'If-Match': String(init.ifMatch) } : {}),
         ...(init.botToken ? { 'X-Turnstile-Token': init.botToken } : {}),
       },
-      ...(method === 'POST' ? { body: JSON.stringify(init.body ?? {}) } : {}),
+      ...(method === 'POST' || method === 'PATCH'
+        ? { body: JSON.stringify(init.body ?? {}) }
+        : {}),
     });
   } catch {
     return { ok: false, status: 0, error: { code: 'NETWORK' } };

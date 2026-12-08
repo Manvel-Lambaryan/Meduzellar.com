@@ -36,6 +36,7 @@ import {
 } from './form-parts';
 import { phoneError, resolvePhone, type CountryCode } from './phone';
 import { PhoneField } from './phone-field';
+import { ProfessionalPicker } from './professional-picker';
 
 const intentOptions: Array<{ value: WorkspaceIntent; label: string; icon: keyof typeof icons }> = [
   { value: 'USER', label: 'Individual (User)', icon: 'user' },
@@ -71,8 +72,7 @@ export function RegisterForm() {
     };
   }, []);
   const field = {
-    first: `${id}first-name`,
-    last: `${id}last-name`,
+    name: `${id}name`,
     email: `${id}email`,
     country: `${id}country`,
     phone: `${id}phone`,
@@ -130,15 +130,18 @@ export function RegisterForm() {
       setStatus(generalMessage({ code: 'BOT_CHECK_FAILED' }));
       return;
     }
-    const optional = (key: string) => String(data.get(key) ?? '').trim() || undefined;
+    // Identity stores two name parts: a person's full name splits at the first space, a company
+    // name stays whole.
+    const name = String(data.get(field.name) ?? '').trim();
+    const [first = '', ...rest] = intent === 'OFFICE' ? [name] : name.split(/\s+/);
     const result = await api('register', {
       body: {
         email: String(data.get(field.email) ?? '').trim(),
         ...(resolved ? { phone: resolved.e164 } : {}),
         password,
         consentVersion: config.consentVersion,
-        givenName: optional(field.first),
-        familyName: optional(field.last),
+        givenName: first || undefined,
+        familyName: rest.join(' ') || undefined,
         intent,
       },
       botToken,
@@ -156,8 +159,8 @@ export function RegisterForm() {
       phone: field.phone,
       password: field.password,
       consentVersion: field.consent,
-      givenName: field.first,
-      familyName: field.last,
+      givenName: field.name,
+      familyName: field.name,
     };
     const fromServer: Errors = {};
     for (const problem of result.error.fields ?? []) {
@@ -205,36 +208,22 @@ export function RegisterForm() {
             </label>
           ))}
         </fieldset>
-        <div className={styles.row}>
-          <Field
-            id={field.first}
-            label="First name (optional)"
-            icon="user"
-            hideLabel
-            error={errors[field.first]}
-          >
-            <input
-              {...inputProps(field.first, errors[field.first])}
-              autoComplete="given-name"
-              maxLength={100}
-              placeholder="First Name"
-            />
-          </Field>
-          <Field
-            id={field.last}
-            label="Last name (optional)"
-            icon="user"
-            hideLabel
-            error={errors[field.last]}
-          >
-            <input
-              {...inputProps(field.last, errors[field.last])}
-              autoComplete="family-name"
-              maxLength={100}
-              placeholder="Last Name"
-            />
-          </Field>
-        </div>
+        {intent === 'USER' ? <ProfessionalPicker /> : null}
+        <Field
+          id={field.name}
+          label={intent === 'OFFICE' ? 'Company name (optional)' : 'Full name (optional)'}
+          icon={intent === 'OFFICE' ? 'building' : 'user'}
+          hideLabel
+          error={errors[field.name]}
+        >
+          <input
+            key={intent}
+            {...inputProps(field.name, errors[field.name])}
+            autoComplete={intent === 'OFFICE' ? 'organization' : 'name'}
+            maxLength={100}
+            placeholder={intent === 'OFFICE' ? 'Company Name' : 'Full Name'}
+          />
+        </Field>
         <Field
           id={field.email}
           label="Email address"
@@ -315,7 +304,14 @@ export function RegisterForm() {
               aria-describedby={errors[field.consent] ? `${field.consent}-error` : undefined}
             />
             <span>
-              I agree to the <strong>Terms of Service</strong> and <strong>Privacy Policy</strong>
+              I agree to the{' '}
+              <a className={styles.inlineLink} href="/terms" target="_blank" rel="noopener">
+                Terms of Service
+              </a>{' '}
+              and{' '}
+              <a className={styles.inlineLink} href="/privacy" target="_blank" rel="noopener">
+                Privacy Policy
+              </a>
             </span>
           </label>
           {errors[field.consent] ? (
