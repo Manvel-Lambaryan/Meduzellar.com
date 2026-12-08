@@ -304,7 +304,14 @@ export function RegisterForm() {
               aria-describedby={errors[field.consent] ? `${field.consent}-error` : undefined}
             />
             <span>
-              I agree to the <strong>Terms of Service</strong> and <strong>Privacy Policy</strong>
+              I agree to the{' '}
+              <a className={styles.inlineLink} href="/terms" target="_blank" rel="noopener">
+                Terms of Service
+              </a>{' '}
+              and{' '}
+              <a className={styles.inlineLink} href="/privacy" target="_blank" rel="noopener">
+                Privacy Policy
+              </a>
             </span>
           </label>
           {errors[field.consent] ? (
