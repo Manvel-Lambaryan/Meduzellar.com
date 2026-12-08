@@ -17,6 +17,7 @@ import {
   OAUTH_SERVICE,
   SESSIONS,
 } from './identity.controller.js';
+import { IDENTITY_ACTORS, IdentityActors } from './actor.js';
 import type { IdentityConfig } from './identity.config.js';
 import { IdentityService } from './identity.service.js';
 import { OAuthService } from './oauth.service.js';
@@ -97,6 +98,8 @@ export class IdentityModule {
   static register(config: IdentityConfig): DynamicModule {
     return {
       module: IdentityModule,
+      global: true,
+      exports: [IDENTITY_ACTORS, IDENTITY_CONFIG],
       controllers: [IdentityController],
       providers: [
         { provide: IDENTITY_CONFIG, useValue: config },
@@ -111,6 +114,12 @@ export class IdentityModule {
           provide: SESSIONS,
           inject: [IdentityStore, REDIS],
           useFactory: (store: IdentityStore, redis: Redis) => new Sessions(store, redis),
+        },
+        {
+          provide: IDENTITY_ACTORS,
+          inject: [SESSIONS, IdentityStore],
+          useFactory: (sessions: Sessions, store: IdentityStore) =>
+            new IdentityActors(sessions, store),
         },
         {
           provide: RateLimits,

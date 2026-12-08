@@ -97,6 +97,8 @@ export const schemas = {
     .strict(),
 };
 
+export const intentSchema = z.object({ intent: z.enum(['USER', 'OFFICE']) }).strict();
+
 /** Paths the web app may return to after authentication (no open redirect). */
 export const returnPaths = new Set([
   '/account/complete',

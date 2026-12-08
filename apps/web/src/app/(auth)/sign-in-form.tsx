@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { activeDestination } from '../../components/professional-profile';
 import { CodeField } from './account-parts';
 import { api, codeMessage, fieldMessages, generalMessage, type AccountStatus } from './api';
 import { AuthSwitchLink } from './auth-shell';
@@ -24,9 +25,9 @@ type LinkState = { provider: string; codeSent: boolean };
  * Where a signed-in person goes: an active account to the home page, an account that still
  * needs steps (email code, phone, terms) to Complete your account.
  */
-async function destinationAfterSignIn(): Promise<'/' | '/account/complete'> {
+async function destinationAfterSignIn() {
   const result = await api<AccountStatus>('account');
-  return result.ok && result.data.state === 'ACTIVE' ? '/' : '/account/complete';
+  return result.ok && result.data.state === 'ACTIVE' ? activeDestination() : '/account/complete';
 }
 
 const providerNames: Record<string, string> = { google: 'Google', github: 'GitHub' };

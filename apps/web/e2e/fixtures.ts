@@ -68,11 +68,15 @@ export const test = base.extend<{ consoleErrors: string[]; identityApi: void }>(
    */
   identityApi: [
     async ({ page }, use) => {
-      await page.route('**/api/v1/**', (route) =>
-        route.request().url().endsWith('/api/v1/auth/config')
-          ? route.fulfill({ json: { consentVersion: 1, providers: [] } })
-          : route.fulfill({ status: 503, json: { error: { code: 'DEPENDENCY_UNAVAILABLE' } } }),
-      );
+      await page.route('**/api/v1/**', (route) => {
+        const url = route.request().url();
+        if (url.endsWith('/api/v1/auth/config'))
+          return route.fulfill({ json: { consentVersion: 1, providers: [] } });
+        // Professional profiles are off unless a test turns them on, as in production.
+        if (/\/api\/v1\/network\/(me\/onboarding|taxonomy)$/.test(url))
+          return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } });
+        return route.fulfill({ status: 503, json: { error: { code: 'DEPENDENCY_UNAVAILABLE' } } });
+      });
       await use();
     },
     { auto: true },

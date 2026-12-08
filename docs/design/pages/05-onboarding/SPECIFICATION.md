@@ -7,6 +7,8 @@
 - **Proposed route:** `/onboarding` (not an approved public route).
 - **Proposed implementation package:** `apps/web` (future Phase B target; directory not created).
 
+**2026-12-08:** the [B-03a authorization](../../../architecture/B03A_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md) allows a development-only `/onboarding` for the User professional profile, derived from the auth pages. This supersedes the status above for that scope; references are still missing.
+
 ## Purpose and contractual boundary
 
 Progress through profile and workspace setup only as approved; allow pending verification states.

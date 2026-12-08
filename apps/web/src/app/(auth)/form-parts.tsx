@@ -36,6 +36,12 @@ export function focusFirstError(form: HTMLFormElement, errors: Errors) {
 }
 
 export const icons = {
+  briefcase: (
+    <>
+      <rect x="3.5" y="7.5" width="17" height="12" rx="2" />
+      <path d="M9 7.5V5.5h6v2M3.5 12.5h17" />
+    </>
+  ),
   mail: <path d="M3.5 6.5h17v11h-17zM4 7l8 6 8-6" />,
   lock: (
     <>

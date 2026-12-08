@@ -182,6 +182,40 @@ function migrate(migratorUrl) {
   }
 }
 
+/** B-03a (development only): the Professional Network runtime role, before its migration. */
+async function provisionNetworkRole(admin, secrets) {
+  const name = 'mdz_api_professional_network';
+  const existing = await admin.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name]);
+  const exists = existing.rows.length === 1;
+  await admin.query('BEGIN');
+  try {
+    if (!exists || !secrets.network) {
+      secrets.network = randomBytes(32).toString('hex');
+      await admin.query("SELECT set_config('meduzellar.provision_password', $1, true)", [
+        secrets.network,
+      ]);
+      await admin.query(`
+        DO $provision$
+        BEGIN
+          EXECUTE format(
+            '${exists ? 'ALTER' : 'CREATE'} ROLE ${name} ${exists ? '' : 'LOGIN NOINHERIT NOCREATEDB NOCREATEROLE NOBYPASSRLS CONNECTION LIMIT 10 '}PASSWORD %L',
+            current_setting('meduzellar.provision_password')
+          );
+        EXCEPTION WHEN OTHERS THEN
+          RAISE EXCEPTION USING ERRCODE = SQLSTATE, MESSAGE = 'Login role provisioning failed';
+        END
+        $provision$;
+      `);
+    }
+    await admin.query(`ALTER ROLE ${name} SET statement_timeout = '15s'`);
+    await admin.query('GRANT CONNECT ON DATABASE neondb TO ' + name);
+    await admin.query('COMMIT');
+  } catch (error) {
+    await admin.query('ROLLBACK');
+    throw error;
+  }
+}
+
 async function verifyRole(url) {
   const client = await connect(url, role);
   try {
@@ -214,6 +248,9 @@ async function verifyRole(url) {
 let stage = 'configuration';
 try {
   if (process.argv.length > 3 || !branch) throw new Error('usage');
+  // `migrate deploy` applies every pending migration. B-03a is authorized for development only
+  // (owner 2026-12-08), so production stays stopped until the owner opens it explicitly.
+  if (target === 'production') throw new Error('production closed');
   const secretsDir = new URL('.local/database/', root);
   const secretsFile = fileURLToPath(new URL(target + '.env', secretsDir));
   mkdirSync(secretsDir, { recursive: true });
@@ -223,6 +260,15 @@ try {
   const secrets = {};
   if (stored.MDZ_DATABASE_IDENTITY_URL) {
     secrets.identity = checkedUrl(stored.MDZ_DATABASE_IDENTITY_URL, role, true).password;
+  }
+
+  const networkName = 'mdz_api_professional_network';
+  if (stored.MDZ_DATABASE_PROFESSIONAL_NETWORK_URL) {
+    secrets.network = checkedUrl(
+      stored.MDZ_DATABASE_PROFESSIONAL_NETWORK_URL,
+      networkName,
+      true,
+    ).password;
   }
 
   stage = 'Neon branch verification';
@@ -246,15 +292,18 @@ try {
   try {
     stage = 'role provisioning';
     await provision(admin, secrets);
+    await provisionNetworkRole(admin, secrets);
   } finally {
     await admin.end();
   }
   const identityUrl = roleUrl(role, secrets.identity, true);
-  writeEnvKeys(secretsFile, { MDZ_DATABASE_IDENTITY_URL: identityUrl.href });
+  const urls = {
+    MDZ_DATABASE_IDENTITY_URL: identityUrl.href,
+    MDZ_DATABASE_PROFESSIONAL_NETWORK_URL: roleUrl(networkName, secrets.network, true).href,
+  };
+  writeEnvKeys(secretsFile, urls);
   if (target === 'development') {
-    writeEnvKeys(fileURLToPath(new URL('.env.local', root)), {
-      MDZ_DATABASE_IDENTITY_URL: identityUrl.href,
-    });
+    writeEnvKeys(fileURLToPath(new URL('.env.local', root)), urls);
   }
 
   stage = 'Prisma migration';
@@ -270,7 +319,9 @@ try {
   if (typeof error?.code === 'string' && /^[0-9A-Z]{5}$/u.test(error.code)) {
     console.error('PostgreSQL SQLSTATE: ' + error.code);
   }
-  if (error?.message === 'usage') {
+  if (error?.message === 'production closed') {
+    console.error('Production migration is closed: B-03a is authorized for development only.');
+  } else if (error?.message === 'usage') {
     console.error('Usage: node scripts/identity-database.mjs [development|production]');
   } else if (error?.message === 'missing migrator secret') {
     console.error(`Run db:early-access ${target} first; no mdz_migrator credential is stored.`);
