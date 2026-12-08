@@ -23,6 +23,7 @@ import { IdentityRoute } from '../security.js';
 import { clientIp } from '../web-proxy.js';
 import { readCookie, setCookie } from './cookies.js';
 import { IdentityError, statusOf } from './errors.js';
+import type { IdentityAccess } from './access.js';
 import type { IdentityConfig } from './identity.config.js';
 import type { BindingName, IdentityService, Outcome, RequestContext } from './identity.service.js';
 import type { OAuthService } from './oauth.service.js';
@@ -33,6 +34,7 @@ export const IDENTITY_CONFIG = Symbol('IDENTITY_CONFIG');
 export const IDENTITY_SERVICE = Symbol('IDENTITY_SERVICE');
 export const OAUTH_SERVICE = Symbol('OAUTH_SERVICE');
 export const SESSIONS = Symbol('SESSIONS');
+export const IDENTITY_ACCESS = Symbol('IDENTITY_ACCESS');
 
 const publicMessages: Record<string, string> = {
   VALIDATION_FAILED: 'Request is not valid',
@@ -161,6 +163,7 @@ export class IdentityController {
     @Inject(IDENTITY_SERVICE) private readonly identity: IdentityService,
     @Inject(OAUTH_SERVICE) private readonly oauth: OAuthService,
     @Inject(SESSIONS) private readonly sessions: Sessions,
+    @Inject(IDENTITY_ACCESS) private readonly access: IdentityAccess,
   ) {
     this.cookies = new CookieJar(config);
   }
@@ -313,6 +316,8 @@ export class IdentityController {
         await this.identity.revokeSession(session, session.id, context(req, res)),
         204,
       );
+      // Other modules (Messenger's sockets) end their use of this session at once.
+      this.access.sessionEnded(session.id);
     } else {
       this.send(res, { body: null, session: null }, 204);
     }
@@ -331,6 +336,7 @@ export class IdentityController {
       await this.identity.revokeSession(await this.session(req), id, context(req, res)),
       204,
     );
+    this.access.sessionEnded(id);
   }
 
   @Post('recovery')

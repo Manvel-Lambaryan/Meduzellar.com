@@ -14,6 +14,10 @@ const IDENTITY_ROUTE = 'identity_route';
  */
 export const IdentityRoute = () => SetMetadata(IDENTITY_ROUTE, true);
 
+const MESSENGER_ROUTE = 'messenger_route';
+/** Marks Messenger endpoints; each handler requires a FULL session itself (MA-DEC-022). */
+export const MessengerRoute = () => SetMetadata(MESSENGER_ROUTE, true);
+
 @Injectable()
 export class DenyByDefaultGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
@@ -22,7 +26,8 @@ export class DenyByDefaultGuard implements CanActivate {
     const targets = [context.getHandler(), context.getClass()];
     return (
       this.reflector.getAllAndOverride<boolean>(PUBLIC_INFRASTRUCTURE, targets) === true ||
-      this.reflector.getAllAndOverride<boolean>(IDENTITY_ROUTE, targets) === true
+      this.reflector.getAllAndOverride<boolean>(IDENTITY_ROUTE, targets) === true ||
+      this.reflector.getAllAndOverride<boolean>(MESSENGER_ROUTE, targets) === true
     );
   }
 }

@@ -229,3 +229,124 @@ model OutboxEvent {
   @@map("outbox_event")
   @@schema("identity")
 }
+
+// ─── Messenger (MA-DEC-022, private messaging MVP). Written only by the Messenger module. ───
+// Indexes not modeled here (migration only): profile_display_name_prefix, outbox_event_unpublished.
+
+model MessengerProfile {
+  accountId    String    @id @map("account_id") @db.Uuid
+  username     String    @unique(map: "profile_username_key") @db.VarChar(32)
+  displayName  String    @map("display_name") @db.VarChar(64)
+  discoverable Boolean   @default(true)
+  showLastSeen Boolean   @default(true) @map("show_last_seen")
+  lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("profile")
+  @@schema("messenger")
+}
+
+model Conversation {
+  id            String               @id @db.Uuid
+  kind          String               @default("PRIVATE") @db.VarChar(8)
+  pairKey       String?              @unique(map: "conversation_pair_key_key") @map("pair_key") @db.VarChar(73)
+  lastSequence  BigInt               @default(0) @map("last_sequence")
+  lastMessageAt DateTime?            @map("last_message_at") @db.Timestamptz(3)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  members       ConversationMember[]
+  messages      Message[]
+  reports       MessengerReport[]
+
+  @@map("conversation")
+  @@schema("messenger")
+}
+
+model ConversationMember {
+  conversationId    String       @map("conversation_id") @db.Uuid
+  accountId         String       @map("account_id") @db.Uuid
+  joinedAt          DateTime     @default(now()) @map("joined_at") @db.Timestamptz(3)
+  deliveredSequence BigInt       @default(0) @map("delivered_sequence")
+  readSequence      BigInt       @default(0) @map("read_sequence")
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "conversation_member_conversation_id_fkey")
+
+  @@id([conversationId, accountId])
+  @@index([accountId, conversationId], map: "conversation_member_account_id_idx")
+  @@map("conversation_member")
+  @@schema("messenger")
+}
+
+model Message {
+  id              String            @id @db.Uuid
+  conversationId  String            @map("conversation_id") @db.Uuid
+  sequence        BigInt
+  senderAccountId String            @map("sender_account_id") @db.Uuid
+  clientMessageId String            @map("client_message_id") @db.Uuid
+  requestHash     Bytes?            @map("request_hash")
+  revision        Int               @default(1)
+  state           String            @default("VISIBLE") @db.VarChar(8)
+  ciphertext      Bytes?
+  wrappedKey      Bytes?            @map("wrapped_key")
+  keyId           String?           @map("key_id") @db.VarChar(32)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt        DateTime?         @map("edited_at") @db.Timestamptz(3)
+  deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  conversation    Conversation      @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  hiddenFor       MessageHidden[]
+  reports         MessengerReport[]
+
+  @@unique([conversationId, sequence], map: "message_conversation_id_sequence_key")
+  @@unique([conversationId, senderAccountId, clientMessageId], map: "message_conversation_id_sender_account_id_client_message_id_key")
+  @@map("message")
+  @@schema("messenger")
+}
+
+model MessageHidden {
+  messageId String   @map("message_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  hiddenAt  DateTime @default(now()) @map("hidden_at") @db.Timestamptz(3)
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([messageId, accountId])
+  @@map("message_hidden")
+  @@schema("messenger")
+}
+
+model MessengerBlock {
+  blockerAccountId String   @map("blocker_account_id") @db.Uuid
+  blockedAccountId String   @map("blocked_account_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([blockerAccountId, blockedAccountId])
+  @@index([blockedAccountId], map: "block_blocked_account_id_idx")
+  @@map("block")
+  @@schema("messenger")
+}
+
+model MessengerReport {
+  id                String       @id @db.Uuid
+  reporterAccountId String       @map("reporter_account_id") @db.Uuid
+  conversationId    String       @map("conversation_id") @db.Uuid
+  messageId         String?      @map("message_id") @db.Uuid
+  reason            String       @db.VarChar(16)
+  status            String       @default("RECEIVED") @db.VarChar(12)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message           Message?     @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([reporterAccountId, createdAt], map: "report_reporter_account_id_created_at_idx")
+  @@map("report")
+  @@schema("messenger")
+}
+
+model MessengerOutboxEvent {
+  id          String    @id @db.Uuid
+  type        String    @db.VarChar(48)
+  aggregateId String    @map("aggregate_id") @db.Uuid
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+
+  @@map("outbox_event")
+  @@schema("messenger")
+}

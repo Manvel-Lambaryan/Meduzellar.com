@@ -68,11 +68,14 @@ export const test = base.extend<{ consoleErrors: string[]; identityApi: void }>(
    */
   identityApi: [
     async ({ page }, use) => {
-      await page.route('**/api/v1/**', (route) =>
-        route.request().url().endsWith('/api/v1/auth/config')
-          ? route.fulfill({ json: { consentVersion: 1, providers: [] } })
-          : route.fulfill({ status: 503, json: { error: { code: 'DEPENDENCY_UNAVAILABLE' } } }),
-      );
+      await page.route('**/api/v1/**', (route) => {
+        if (route.request().url().endsWith('/api/v1/auth/config'))
+          return route.fulfill({ json: { consentVersion: 1, providers: [] } });
+        const messenger = messengerAnswer(route.request());
+        return messenger
+          ? route.fulfill(messenger)
+          : route.fulfill({ status: 503, json: { error: { code: 'DEPENDENCY_UNAVAILABLE' } } });
+      });
       await use();
     },
     { auto: true },
@@ -113,6 +116,108 @@ export const accountRoutes = [
 export type MockAnswer = { status?: number; json?: unknown };
 
 /**
+ * Messenger answers for the browser suite: one private conversation, so the live private
+ * chat UI renders without a server. This checks layout and controls only. That real
+ * messaging works is shown by the two-user test against the real API, socket and database
+ * (docs/architecture/MESSENGER_PRIVATE_MVP_AUTHORIZATION_2026-12-08.md).
+ */
+export const liveChat = {
+  id: '0193a000-0000-7000-8000-0000000000c1',
+  name: 'Arman Grigoryan',
+};
+const viewer = '0193a000-0000-7000-8000-000000000001';
+const peerId = '0193a000-0000-7000-8000-0000000000a1';
+const liveMessages = [
+  [1, peerId, 'Hi! 👋\nHow is the homepage going?'],
+  [2, viewer, 'Hi, Arman!\nIt’s almost ready. The new futuristic version looks amazing. 🚀'],
+  [3, peerId, 'The new design looks great! 👌\nLet’s review it together in a call?'],
+].map(([sequence, sender, text]) => ({
+  id: `0193a000-0000-7000-8000-00000000010${sequence}`,
+  conversationId: liveChat.id,
+  sequence,
+  senderAccountId: sender,
+  mine: sender === viewer,
+  clientMessageId: null,
+  state: 'VISIBLE',
+  text,
+  revision: 1,
+  createdAt: `2026-12-08T14:${20 + Number(sequence) * 8}:00.000Z`,
+  editedAt: null,
+  deletedAt: null,
+}));
+const liveConversation = {
+  id: liveChat.id,
+  kind: 'private',
+  peer: {
+    accountId: peerId,
+    username: 'arman',
+    displayName: liveChat.name,
+    online: true,
+    lastSeenAt: null,
+  },
+  lastSequence: 3,
+  lastMessageAt: liveMessages[2]!.createdAt,
+  delivered: 3,
+  read: 3,
+  peerDelivered: 2,
+  peerRead: 2,
+  unread: 0,
+  lastMessage: liveMessages[2],
+  blockedByMe: false,
+  canSend: true,
+};
+
+function messengerAnswer(request: PwRequest): MockAnswer | null {
+  const { pathname } = new URL(request.url());
+  const method = request.method();
+  const conversation = `/api/v1/conversations/${liveChat.id}`;
+  if (method === 'GET' && pathname === '/api/v1/messenger/profile')
+    return {
+      json: {
+        profile: {
+          accountId: viewer,
+          username: 'you',
+          displayName: 'You',
+          discoverable: true,
+          showLastSeen: true,
+        },
+      },
+    };
+  if (method === 'GET' && pathname === '/api/v1/conversations')
+    return { json: { items: [liveConversation], nextCursor: null } };
+  if (method === 'GET' && pathname === conversation)
+    return { json: { conversation: liveConversation } };
+  if (method === 'GET' && pathname === `${conversation}/messages`)
+    return {
+      json: {
+        items: new URL(request.url()).searchParams.has('after') ? [] : liveMessages,
+        hasMore: false,
+      },
+    };
+  if (method === 'POST' && pathname === `${conversation}/receipts`)
+    return { json: { delivered: 3, read: 3 } };
+  if (method === 'POST' && pathname === `${conversation}/messages`) {
+    const body = request.postDataJSON() as { clientMessageId: string; text: string };
+    return {
+      status: 201,
+      json: {
+        message: {
+          ...liveMessages[1],
+          id: '0193a000-0000-7000-8000-000000000199',
+          sequence: 4,
+          clientMessageId: body.clientMessageId,
+          text: body.text,
+          createdAt: new Date().toISOString(),
+        },
+      },
+    };
+  }
+  if (pathname.startsWith('/api/v1/conversations/') && method === 'GET')
+    return { status: 404, json: { error: { code: 'NOT_FOUND' } } };
+  return null;
+}
+
+/**
  * Answers Identity API calls (`'POST register'`, `'GET account'`, …). A function answer
  * sees the request (for body assertions). Later mocks take precedence over earlier ones.
  */
@@ -143,6 +248,16 @@ export const pendingAccount = {
 
 export async function setColorScheme(page: Page, scheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+}
+
+/**
+ * Gives the browser a session that the server-side check behind /chat accepts
+ * (e2e/mock-identity-api.mjs). Browser-side API calls are still mocked per test.
+ */
+export async function activeServerSession(page: Page) {
+  await page
+    .context()
+    .addCookies([{ name: 'mdz_e2e', value: 'active', domain: '127.0.0.1', path: '/' }]);
 }
 
 export { expect };

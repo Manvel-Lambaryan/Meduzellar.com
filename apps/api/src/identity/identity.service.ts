@@ -2,6 +2,7 @@ import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import type { Account } from '../generated/prisma/client.js';
 import type { MessageSender } from '../notifications/messaging.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
+import { AccountActivation, type Requirement } from './activation.js';
 import { IdentityAudit } from './audit.js';
 import { codeLifetime, VerificationCodes } from './challenges.js';
 import { newToken, sha256, uuidv7 } from './crypto.js';
@@ -25,7 +26,7 @@ const argon = { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 } 
 
 const resendCooldownSeconds = 60;
 
-export type Requirement = 'email_verification' | 'phone' | 'phone_verification' | 'consent';
+export type { Requirement };
 
 export type RequestContext = {
   ip: string;
@@ -49,6 +50,7 @@ export class IdentityService {
   private readonly dummyHash: Promise<string>;
   private readonly codes: VerificationCodes;
   private readonly audit: IdentityAudit;
+  private readonly activation: AccountActivation;
 
   constructor(
     private readonly config: IdentityConfig,
@@ -63,6 +65,7 @@ export class IdentityService {
     this.dummyHash = argonHash(newToken(), argon);
     this.codes = new VerificationCodes(config.codePepper);
     this.audit = new IdentityAudit(config.codePepper);
+    this.activation = new AccountActivation(config, sessions, this.audit);
   }
 
   // ─── helpers ───────────────────────────────────────────────────────────────
@@ -95,49 +98,18 @@ export class IdentityService {
     return phone;
   }
 
-  /**
-   * What still stands between the account and ACTIVE (owner decision 2026-12-05: the phone is
-   * optional). A phone someone chose to give must be verified, but only after the email: before
-   * that, every pending account, real or decoy, shows the same list (no enumeration).
-   */
   requirements(account: Account): Requirement[] {
-    const missing: Requirement[] = [];
-    // A required phone that is missing (an account from Google sign-in): asked on completion.
-    if (this.config.phoneRequired && !account.phoneE164) missing.push('phone');
-    if (!account.emailVerifiedAt) missing.push('email_verification');
-    else if (this.config.phoneVerification && account.phoneE164 && !account.phoneVerifiedAt)
-      missing.push('phone_verification');
-    if (account.consentVersion !== this.config.consentVersion) missing.push('consent');
-    return missing;
+    return this.activation.requirements(account);
   }
 
-  /**
-   * Activates the account when every requirement is met (MA-DEC-016) and rotates the
-   * restricted session to a full one. Must run under the account lock.
-   */
-  private async activateIfReady(
+  /** Activates when every requirement is met; must run under the account lock. */
+  private activateIfReady(
     tx: Tx,
     accountId: string,
     current: ResolvedSession | null,
     ctx: RequestContext,
   ) {
-    const account = await tx.account.findUniqueOrThrow({ where: { id: accountId } });
-    if (account.state !== 'PENDING' || this.requirements(account).length) return null;
-    await tx.account.update({
-      where: { id: accountId },
-      data: { state: 'ACTIVE', activatedAt: new Date(), version: { increment: 1 } },
-    });
-    await this.audit.outbox(
-      tx,
-      'identity.account_activated',
-      accountId,
-      { accountId, activationVersion: account.version + 1 },
-      ctx.correlationId,
-    );
-    await this.audit.event(tx, accountId, 'account_activated', ctx.ip);
-    if (current && !current.decoy)
-      await this.sessions.revoke(tx, { id: current.id, accountId }, 'rotated');
-    return this.sessions.issue(tx, accountId, 'FULL', ctx.userAgent);
+    return this.activation.activateIfReady(tx, accountId, current, ctx);
   }
 
   private requireSession(session: ResolvedSession | null): ResolvedSession {
@@ -631,12 +603,8 @@ export class IdentityService {
       if (current && !current.decoy)
         await this.sessions.revoke(tx, { id: current.id, accountId: current.accountId }, 'rotated');
       await this.audit.event(tx, account.id, 'signed_in', ctx.ip);
-      return this.sessions.issue(
-        tx,
-        account.id,
-        account.state === 'ACTIVE' ? 'FULL' : 'RESTRICTED',
-        ctx.userAgent,
-      );
+      // Activates an account whose requirements are already met (see AccountActivation).
+      return this.activation.signInSession(tx, account.id, ctx);
     });
     return { body: { sessionId: session.id, expiresAt: session.expiresAt }, session };
   }

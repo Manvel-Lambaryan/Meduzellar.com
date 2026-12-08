@@ -16,6 +16,7 @@
 | ESLint / typescript-eslint | `10.16.0` / `8.74.0` | ESLint 9 was deprecated at install; moved to supported 10. The TypeScript ESLint peer allows ESLint 10. |
 | Prettier | `3.10.1` | Scoped format gate for Platform foundation files. |
 | Playwright Test / axe-core Playwright | `1.65.2` / `4.14.1` | Added 2026-12-04 as `apps/web` dev dependencies for browser acceptance, WCAG and visual regression tests. Node `>=20` and `>=22.12.0` engines are met by Node 22.22. `@axe-core/playwright` peers `playwright-core >=1.0.0`. Neither package has an install script. Uses the locally installed Chromium revision 1255; no production bundle impact. |
+| Socket.IO server / client / Redis adapter; Nest websockets | `4.8.3` / `4.8.3` / `8.3.0`; `@nestjs/websockets` and `@nestjs/platform-socket.io` `11.2.12` | Added 2026-12-08 for Messenger real time ([MA-DEC-022](DECISION_REGISTER_HY.md), development only). Nest packages match the core patch; server and client share a minor. `socket.io-client` pulls `ws` 8.21.3 (GHSA-37g9-w4hg-h9qr), forced to `8.23.1` by a `pnpm-workspace.yaml` override; `pnpm audit --prod` clean after the override. |
 
 The first install halted because pnpm's strict build policy flagged the optional `@parcel/watcher` install script. The workspace explicitly denies that script; the JS fallback must be validated by build. Strict build checking stays enabled.
 

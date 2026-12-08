@@ -10,7 +10,10 @@ import { ResendEmail, ResendError } from '../notifications/resend.js';
 import { SmtpEmail, SmtpError } from '../notifications/smtp.js';
 import { TwilioError, TwilioSms } from '../notifications/twilio.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
+import { IdentityAccess } from './access.js';
 import {
+  CookieJar,
+  IDENTITY_ACCESS,
   IDENTITY_CONFIG,
   IDENTITY_SERVICE,
   IdentityController,
@@ -91,12 +94,17 @@ class RedisLifecycle implements OnModuleDestroy {
   }
 }
 
-/** Identity (B-01). Built only when IDENTITY_ENABLED=1, from a validated configuration. */
+/**
+ * Identity (B-01). Built only when IDENTITY_ENABLED=1, from a validated configuration.
+ * Global so other modules can inject its one public contract, IDENTITY_ACCESS.
+ */
 @Module({})
 export class IdentityModule {
   static register(config: IdentityConfig): DynamicModule {
     return {
       module: IdentityModule,
+      global: true,
+      exports: [IDENTITY_ACCESS],
       controllers: [IdentityController],
       providers: [
         { provide: IDENTITY_CONFIG, useValue: config },
@@ -111,6 +119,12 @@ export class IdentityModule {
           provide: SESSIONS,
           inject: [IdentityStore, REDIS],
           useFactory: (store: IdentityStore, redis: Redis) => new Sessions(store, redis),
+        },
+        {
+          provide: IDENTITY_ACCESS,
+          inject: [IdentityStore, SESSIONS],
+          useFactory: (store: IdentityStore, sessions: Sessions) =>
+            new IdentityAccess(new CookieJar(config), sessions, store),
         },
         {
           provide: RateLimits,

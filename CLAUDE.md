@@ -12,6 +12,10 @@
 
 **2026-12-06:** [MA-DEC-020](docs/architecture/DECISION_REGISTER_HY.md): GitHub sign-in and sign-up are authorized for development only; production stays closed.
 
+**2026-12-07:** [MA-DEC-021](docs/architecture/DECISION_REGISTER_HY.md): [Chat UI preview at `/chat`](docs/architecture/CHAT_UI_AUTHORIZATION_2026-12-07.md) (frontend, fixtures, not in production) is the post-sign-in destination; [message retention](docs/architecture/message-retention/README.md) is planning only.
+
+**2026-12-08:** [MA-DEC-022](docs/architecture/DECISION_REGISTER_HY.md): [real 1-to-1 private messaging](docs/architecture/MESSENGER_PRIVATE_MVP_AUTHORIZATION_2026-12-08.md) (Messenger module, Socket.IO, private `/chat`) is authorized for development only; groups, channels and AI stay samples; production is blocked (MR-B1 KMS, MR-B2 socket host).
+
 Read [AGENTS.md](AGENTS.md) first. It is the tool-independent governance source, including non-waivable security invariants and phase gates. Then read [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md), [docs/TECH_CARD.md](docs/TECH_CARD.md), the [decision register](docs/architecture/DECISION_REGISTER_HY.md), and affected domain documents. Inspect current Git state and the affected module before acting. Define data owner, public contract, authorization and acceptance tests. Report checks actually run and unresolved blockers.
 
 The future Platform is in Phase A planning. No Platform scaffolding, dependencies, schemas, executable CI or deployment without separate owner authorization. The retired Pre-Launch stack approvals (archived in `docs/archive/pre-launch/`) never transfer to the Platform. Do not expose secrets, weaken security, overwrite user work, or claim documentation is implemented behavior.

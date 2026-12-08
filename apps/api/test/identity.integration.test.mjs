@@ -289,6 +289,64 @@ describe('registration and email verification', () => {
     );
   });
 
+  test('an account left PENDING by an earlier rule is activated at its next sign-in (MA-DEC-019)', async () => {
+    // Email verified while SMS phone verification was required: the account stays PENDING.
+    const account = await register();
+    await a.identity.verifyEmail(
+      account.session,
+      codeIn(email, account.email, 'EMAIL_VERIFY'),
+      ctx(),
+    );
+    assert.deepEqual((await a.identity.status(account.session)).requirements, [
+      'phone_verification',
+    ]);
+    // The rule changes (SMS off, phone required but unverified): nothing is left to do, yet no
+    // event activates the account. Before the fix every sign-in stayed RESTRICTED here.
+    const relaxed = build(
+      readIdentityConfig({
+        IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
+        IDENTITY_DATA_KEY: 'b2'.repeat(32),
+        REDIS_URL: 'redis://127.0.0.1:6379/15',
+        SMS_ADAPTER: 'none',
+        IDENTITY_PHONE_REQUIRED: '1',
+      }),
+    );
+    const stuck = await relaxed.identity.status(await relaxed.sessions.resolve(account.token));
+    assert.equal(stuck.state, 'PENDING');
+    assert.deepEqual(stuck.requirements, []);
+
+    const signedIn = await relaxed.identity.signIn(
+      { email: account.email, password: 'correct horse battery' },
+      await relaxed.sessions.resolve(account.token),
+      ctx(),
+    );
+    const full = await relaxed.sessions.resolve(signedIn.session.token);
+    assert.equal(full.kind, 'FULL');
+    const status = await relaxed.identity.status(full);
+    assert.equal(status.state, 'ACTIVE');
+    assert.deepEqual(status.requirements, []);
+    assert.equal(await relaxed.sessions.resolve(account.token), null, 'the old session is rotated');
+    const { rows } = await admin.query(
+      "SELECT count(*)::int AS n FROM identity.security_event WHERE account_id = $1 AND type = 'account_activated'",
+      [status.accountId],
+    );
+    assert.equal(rows[0].n, 1);
+  });
+
+  test('sign-in never activates an account that still has requirements', async () => {
+    const account = await register();
+    const signedIn = await a.identity.signIn(
+      { email: account.email, password: 'correct horse battery' },
+      account.session,
+      ctx(),
+    );
+    const session = await a.sessions.resolve(signedIn.session.token);
+    assert.equal(session.kind, 'RESTRICTED');
+    const status = await a.identity.status(session);
+    assert.equal(status.state, 'PENDING');
+    assert.deepEqual(status.requirements, ['email_verification']);
+  });
+
   test('a duplicate email gets the same answer, a decoy session, and the owner is told', async () => {
     const first = await register();
     const before = email.messages.length;
