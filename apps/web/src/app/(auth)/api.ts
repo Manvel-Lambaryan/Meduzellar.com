@@ -54,9 +54,7 @@ export async function api<T = null>(
         ...(init.ifMatch !== undefined ? { 'If-Match': String(init.ifMatch) } : {}),
         ...(init.botToken ? { 'X-Turnstile-Token': init.botToken } : {}),
       },
-      ...(method === 'POST' || method === 'PATCH'
-        ? { body: JSON.stringify(init.body ?? {}) }
-        : {}),
+      ...(method === 'POST' || method === 'PATCH' ? { body: JSON.stringify(init.body ?? {}) } : {}),
     });
   } catch {
     return { ok: false, status: 0, error: { code: 'NETWORK' } };

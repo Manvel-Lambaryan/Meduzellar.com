@@ -17,7 +17,9 @@ describe('deliver', () => {
     const failing = (error: unknown) => ({ send: async () => Promise.reject(error) });
 
     expect(await deliver(failing(new SmtpError('EAUTH 535')), message)).toBe(false);
-    expect(await deliver(failing(new Error('550 person@example.com unknown')), message)).toBe(false);
+    expect(await deliver(failing(new Error('550 person@example.com unknown')), message)).toBe(
+      false,
+    );
     expect(await deliver(failing({ reason: 'person@example.com said no' }), message)).toBe(false);
 
     const lines = warn.mock.calls.map((call) => String(call[0]));

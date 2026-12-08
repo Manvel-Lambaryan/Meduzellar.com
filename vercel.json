@@ -13,7 +13,7 @@
       "buildCommand": "pnpm build",
       "outputDirectory": ".",
       "functions": {
-        "api/index.cjs": { "maxDuration": 30 }
+        "api/index.cjs": { "maxDuration": 60 }
       }
     }
   },

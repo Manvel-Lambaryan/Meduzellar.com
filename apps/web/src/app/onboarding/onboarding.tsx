@@ -7,6 +7,7 @@ import {
   network,
   onboardingStatus,
   type OnboardingState,
+  home,
 } from '../../components/professional-profile';
 import { ThemeProvider, ThemeSwitcher, useTheme } from '../../components/theme/theme';
 import { api, generalMessage, type ApiError } from '../(auth)/api';
@@ -213,7 +214,7 @@ function Flow() {
     setMessage('');
     if (await save(step)) {
       const result = await api(network('me/profile/onboarding'), { body: { action } });
-      if (result.ok) return router.replace('/');
+      if (result.ok) return router.replace(home);
       if (!leave(result.status)) setMessage(generalMessage(result.error));
     }
     setBusy(false);

@@ -18,6 +18,10 @@ const PROFILE_ROUTE = 'profile_route';
 /** Marks professional-profile endpoints; handlers resolve the actor through Identity. */
 export const ProfileRoute = () => SetMetadata(PROFILE_ROUTE, true);
 
+const MARKETPLACE_ROUTE = 'marketplace_route';
+/** Marks marketplace endpoints; handlers resolve the actor through Identity. */
+export const MarketplaceRoute = () => SetMetadata(MARKETPLACE_ROUTE, true);
+
 @Injectable()
 export class DenyByDefaultGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
@@ -27,7 +31,8 @@ export class DenyByDefaultGuard implements CanActivate {
     return (
       this.reflector.getAllAndOverride<boolean>(PUBLIC_INFRASTRUCTURE, targets) === true ||
       this.reflector.getAllAndOverride<boolean>(IDENTITY_ROUTE, targets) === true ||
-      this.reflector.getAllAndOverride<boolean>(PROFILE_ROUTE, targets) === true
+      this.reflector.getAllAndOverride<boolean>(PROFILE_ROUTE, targets) === true ||
+      this.reflector.getAllAndOverride<boolean>(MARKETPLACE_ROUTE, targets) === true
     );
   }
 }

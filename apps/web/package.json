@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tailwindcss/postcss": "4.3.5",
+    "@vercel/blob": "^2.9.0",
     "libphonenumber-js": "1.13.18",
     "next": "16.4.6",
     "pg": "8.23.1",

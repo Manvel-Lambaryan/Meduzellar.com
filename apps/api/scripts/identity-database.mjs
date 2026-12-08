@@ -182,17 +182,16 @@ function migrate(migratorUrl) {
   }
 }
 
-/** B-03a (development only): the Professional Network runtime role, before its migration. */
-async function provisionNetworkRole(admin, secrets) {
-  const name = 'mdz_api_professional_network';
+/** Development-only domain runtime roles (B-03a, Marketplace M1), before their migrations. */
+async function provisionDomainRole(admin, secrets, name, key) {
   const existing = await admin.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name]);
   const exists = existing.rows.length === 1;
   await admin.query('BEGIN');
   try {
-    if (!exists || !secrets.network) {
-      secrets.network = randomBytes(32).toString('hex');
+    if (!exists || !secrets[key]) {
+      secrets[key] = randomBytes(32).toString('hex');
       await admin.query("SELECT set_config('meduzellar.provision_password', $1, true)", [
-        secrets.network,
+        secrets[key],
       ]);
       await admin.query(`
         DO $provision$
@@ -270,6 +269,14 @@ try {
       true,
     ).password;
   }
+  const marketplaceName = 'mdz_api_marketplace';
+  if (stored.MDZ_DATABASE_MARKETPLACE_URL) {
+    secrets.marketplace = checkedUrl(
+      stored.MDZ_DATABASE_MARKETPLACE_URL,
+      marketplaceName,
+      true,
+    ).password;
+  }
 
   stage = 'Neon branch verification';
   verifyBranch();
@@ -292,7 +299,8 @@ try {
   try {
     stage = 'role provisioning';
     await provision(admin, secrets);
-    await provisionNetworkRole(admin, secrets);
+    await provisionDomainRole(admin, secrets, networkName, 'network');
+    await provisionDomainRole(admin, secrets, marketplaceName, 'marketplace');
   } finally {
     await admin.end();
   }
@@ -300,6 +308,7 @@ try {
   const urls = {
     MDZ_DATABASE_IDENTITY_URL: identityUrl.href,
     MDZ_DATABASE_PROFESSIONAL_NETWORK_URL: roleUrl(networkName, secrets.network, true).href,
+    MDZ_DATABASE_MARKETPLACE_URL: roleUrl(marketplaceName, secrets.marketplace, true).href,
   };
   writeEnvKeys(secretsFile, urls);
   if (target === 'development') {
@@ -320,7 +329,9 @@ try {
     console.error('PostgreSQL SQLSTATE: ' + error.code);
   }
   if (error?.message === 'production closed') {
-    console.error('Production migration is closed: B-03a is authorized for development only.');
+    console.error(
+      'Production migration is closed: B-03a and Marketplace M1 are authorized for development only.',
+    );
   } else if (error?.message === 'usage') {
     console.error('Usage: node scripts/identity-database.mjs [development|production]');
   } else if (error?.message === 'missing migrator secret') {

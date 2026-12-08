@@ -88,10 +88,20 @@ export async function applyRegistrationChoice(): Promise<void> {
   if (result.ok) window.sessionStorage.removeItem(choiceKey);
 }
 
+/**
+ * Where a finished sign-in lands. A production build keeps `/` until the marketplace is
+ * switched on there.
+ */
+export const home =
+  process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_MARKETPLACE_HOME === '1'
+    ? '/marketplace'
+    : '/';
+
 /** Where a signed-in, active account goes. Never back to sign-in. */
-export async function activeDestination(): Promise<'/' | '/account/complete' | '/onboarding'> {
+export async function activeDestination(): Promise<string> {
   const status = await onboardingStatus();
-  if (status?.audience === 'UNDECIDED') return choicePostponed() ? '/' : '/account/complete';
+  if (status?.audience === 'UNDECIDED') return choicePostponed() ? home : '/account/complete';
+  if (home !== '/') return home;
   if (status?.audience !== 'INDIVIDUAL') return '/';
   if (status.state === 'IN_PROGRESS') return '/onboarding';
   return status.state === 'NOT_STARTED' ? '/account/complete' : '/';

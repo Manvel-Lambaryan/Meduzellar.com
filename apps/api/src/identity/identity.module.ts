@@ -99,7 +99,7 @@ export class IdentityModule {
     return {
       module: IdentityModule,
       global: true,
-      exports: [IDENTITY_ACTORS, IDENTITY_CONFIG],
+      exports: [IDENTITY_ACTORS, IDENTITY_CONFIG, RateLimits],
       controllers: [IdentityController],
       providers: [
         { provide: IDENTITY_CONFIG, useValue: config },

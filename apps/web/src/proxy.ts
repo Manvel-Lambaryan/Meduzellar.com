@@ -23,7 +23,8 @@ export function proxy(request: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    "connect-src 'self'",
+    // Marketplace archives go straight from the browser to Vercel Blob with a one-time token.
+    "connect-src 'self' https://vercel.com/api/blob https://vercel.com/api/blob/",
     `frame-src ${turnstile}`,
     "object-src 'none'",
     "base-uri 'none'",

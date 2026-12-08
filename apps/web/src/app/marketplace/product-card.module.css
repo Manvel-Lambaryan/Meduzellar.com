@@ -1,0 +1,187 @@
+/* Product card, after the owner's reference: soft white card, floating actions and button. */
+
+.card {
+  --accent-red: #d92d35;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  /* Room for the button that hangs over the bottom edge. */
+  margin-block-end: 1.5rem;
+  padding-block-end: 2.75rem;
+  border-radius: 1.5rem;
+  background: light-dark(#ffffff, #0b1b3f);
+  box-shadow: 0 1rem 2.5rem light-dark(#1c2f5a1a, #00000066);
+  color: var(--ink);
+  transition:
+    translate 200ms ease,
+    box-shadow 200ms ease;
+  overflow-wrap: anywhere;
+}
+
+.card:hover {
+  translate: 0 -0.375rem;
+  box-shadow: 0 1.5rem 3rem light-dark(#1c2f5a2e, #00000080);
+}
+
+.picture {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  margin: 0.75rem 0.75rem 0;
+  overflow: hidden;
+  border-radius: 1rem;
+}
+
+.picture img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  transition: scale 300ms ease;
+}
+
+.card:hover .picture img {
+  scale: 1.05;
+}
+
+.picture[data-empty] {
+  background: linear-gradient(135deg, #04153d, #0a55d6);
+  color: white;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.picture[data-empty]:is([data-type='designs'], [data-type='digital-assets']) {
+  background: linear-gradient(135deg, #2a1266, #5b34c9);
+}
+
+.picture[data-empty]:is([data-type='source-code'], [data-type='tools']) {
+  background: linear-gradient(135deg, #07231c, #0d6b50);
+}
+
+.side {
+  position: absolute;
+  inset-block-start: 4rem;
+  inset-inline-end: -0.75rem;
+  display: grid;
+  padding-block: 0.25rem;
+  border-radius: 0.875rem;
+  background: var(--accent-red);
+  box-shadow: 0 0.75rem 1.5rem #d92d3559;
+}
+
+.side button {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 0;
+  background: none;
+  color: white;
+  cursor: pointer;
+}
+
+.side svg {
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.side svg[data-fill] {
+  fill: currentColor;
+}
+
+.dots {
+  display: flex;
+  justify-content: center;
+  min-block-size: 1.5rem;
+}
+
+.dots button {
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.dots button::before {
+  content: '';
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: light-dark(#c9ced8, #4a5f8a);
+}
+
+.dots button[aria-pressed='true']::before {
+  background: var(--ink);
+}
+
+.body {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.5rem 1.5rem 0;
+}
+
+.body h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+
+.body strong {
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+
+.meta,
+.stars,
+.copied {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.copied:empty {
+  display: none;
+}
+
+.buy {
+  position: absolute;
+  inset-block-end: -1.5rem;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  min-block-size: 48px;
+  padding-inline: 1.75rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: light-dark(#0a0d14, #ffffff);
+  box-shadow: 0 0.875rem 1.5rem light-dark(#0a0d1440, #00000073);
+  color: light-dark(#ffffff, #0a0d14);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.buy:disabled {
+  cursor: not-allowed;
+}
+
+.card :is(a, button):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .picture img {
+    transition: none;
+  }
+}

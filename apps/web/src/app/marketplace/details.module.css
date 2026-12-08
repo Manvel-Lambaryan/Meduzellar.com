@@ -1,0 +1,222 @@
+/* Description and Product Passport under a single product: compact cards. */
+
+.panel {
+  --edge: light-dark(#d5e1f7, #1d3a66);
+  --tint: light-dark(#f4f7fe, #0b1e40);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.875rem;
+  overflow: hidden;
+  padding: 1.125rem 1.25rem;
+  border: 1px solid var(--edge);
+  border-radius: 1.125rem;
+  /* light-dark() takes colours only, so the gradient is built from two of them. */
+  background: linear-gradient(
+    160deg,
+    light-dark(#ffffff, #0a1c3c),
+    light-dark(#ffffff, #06142f) 60%
+  );
+  box-shadow: 0 0.75rem 2rem light-dark(#1c4fa31a, #00000059);
+  overflow-wrap: anywhere;
+}
+
+/* A thin brand line along the top edge. */
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 3px;
+  background: linear-gradient(90deg, #0a55d6, #8b5cf6, #22d3ee);
+}
+
+.panel p {
+  margin: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.head h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.badge {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 0.625rem;
+  background: linear-gradient(135deg, #0a55d6, #5b34c9);
+  color: #ffffff;
+}
+
+.badge svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.score {
+  margin-inline-start: auto;
+  padding: 0.25rem 0.625rem;
+  border-radius: 99rem;
+  background: #dcefc0;
+  color: #1f3305;
+  font-size: 0.75rem;
+}
+
+.panel .text {
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.group h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips li {
+  padding: 0.1875rem 0.625rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.5rem;
+  background: var(--tint);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.docs {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+  padding-inline: 1rem;
+  border: 1px solid light-dark(#0a55d6, #5b8de0);
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.progress {
+  appearance: none;
+  inline-size: 100%;
+  block-size: 0.375rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 99rem;
+  background: var(--tint);
+}
+
+.progress::-webkit-progress-bar {
+  background: var(--tint);
+}
+
+.progress::-webkit-progress-value {
+  border-radius: 99rem;
+  background: linear-gradient(90deg, #4d9b1f, #b5e57a);
+}
+
+.progress::-moz-progress-bar {
+  background: #7fc241;
+}
+
+.checks {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  --tone: light-dark(#2f6b0f, #b5e57a);
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.625rem;
+  background: var(--tint);
+  font-size: 0.875rem;
+}
+
+.checks li[data-result='notes'] {
+  --tone: light-dark(#8a5a00, #ffd166);
+}
+
+.checks li[data-result='failed'] {
+  --tone: light-dark(#b3202a, #ff8a90);
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 1.5px solid var(--tone);
+  border-radius: 50%;
+  color: var(--tone);
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+.checks b {
+  margin-inline-start: auto;
+  color: var(--tone);
+  font-size: 0.75rem;
+}
+
+.meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 0.625rem;
+  margin: 0;
+  padding-block: 0.625rem;
+  border-block: 1px solid var(--edge);
+}
+
+.meta dt {
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
+
+.meta dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.panel .warning {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
