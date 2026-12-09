@@ -247,9 +247,8 @@ async function verifyRole(url) {
 let stage = 'configuration';
 try {
   if (process.argv.length > 3 || !branch) throw new Error('usage');
-  // `migrate deploy` applies every pending migration. B-03a is authorized for development only
-  // (owner 2026-12-08), so production stays stopped until the owner opens it explicitly.
-  if (target === 'production') throw new Error('production closed');
+  // `migrate deploy` applies every pending migration. The owner opened production for all of
+  // them on 2026-12-10 (MA-DEC-024 follow-up); the API still refuses what is not authorized.
   const secretsDir = new URL('.local/database/', root);
   const secretsFile = fileURLToPath(new URL(target + '.env', secretsDir));
   mkdirSync(secretsDir, { recursive: true });
@@ -268,6 +267,10 @@ try {
       networkName,
       true,
     ).password;
+  }
+  const messengerName = 'mdz_api_messenger';
+  if (stored.MDZ_DATABASE_MESSENGER_URL) {
+    secrets.messenger = checkedUrl(stored.MDZ_DATABASE_MESSENGER_URL, messengerName, true).password;
   }
   const marketplaceName = 'mdz_api_marketplace';
   if (stored.MDZ_DATABASE_MARKETPLACE_URL) {
@@ -301,6 +304,8 @@ try {
     await provision(admin, secrets);
     await provisionDomainRole(admin, secrets, networkName, 'network');
     await provisionDomainRole(admin, secrets, marketplaceName, 'marketplace');
+    // The messenger migration grants to this role, so it must exist before migrating.
+    await provisionDomainRole(admin, secrets, messengerName, 'messenger');
   } finally {
     await admin.end();
   }
@@ -309,6 +314,7 @@ try {
     MDZ_DATABASE_IDENTITY_URL: identityUrl.href,
     MDZ_DATABASE_PROFESSIONAL_NETWORK_URL: roleUrl(networkName, secrets.network, true).href,
     MDZ_DATABASE_MARKETPLACE_URL: roleUrl(marketplaceName, secrets.marketplace, true).href,
+    MDZ_DATABASE_MESSENGER_URL: roleUrl(messengerName, secrets.messenger, true).href,
   };
   writeEnvKeys(secretsFile, urls);
   if (target === 'development') {
@@ -328,11 +334,7 @@ try {
   if (typeof error?.code === 'string' && /^[0-9A-Z]{5}$/u.test(error.code)) {
     console.error('PostgreSQL SQLSTATE: ' + error.code);
   }
-  if (error?.message === 'production closed') {
-    console.error(
-      'Production migration is closed: B-03a and Marketplace M1 are authorized for development only.',
-    );
-  } else if (error?.message === 'usage') {
+  if (error?.message === 'usage') {
     console.error('Usage: node scripts/identity-database.mjs [development|production]');
   } else if (error?.message === 'missing migrator secret') {
     console.error(`Run db:early-access ${target} first; no mdz_migrator credential is stored.`);
