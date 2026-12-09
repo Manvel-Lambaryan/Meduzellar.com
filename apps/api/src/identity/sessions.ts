@@ -40,6 +40,9 @@ export type IssuedSession = {
   expiresAt: Date;
   /** When the cookie itself should expire: the absolute lifetime. */
   cookieExpiresAt: Date;
+  /** Server-side only, never sent: whose session it is and its kind (absent for decoys). */
+  accountId?: string;
+  kind?: SessionKind;
 };
 
 export class Sessions {
@@ -77,6 +80,8 @@ export class Sessions {
       id: session.id,
       expiresAt: session.idleExpiresAt,
       cookieExpiresAt: session.absoluteExpiresAt,
+      accountId,
+      kind,
     };
   }
 

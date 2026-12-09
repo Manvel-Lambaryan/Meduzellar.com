@@ -299,3 +299,150 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+/**
+ * Chats search finds people too (MA-DEC-027). People come from the mocked
+ * GET messenger/people (e2e/fixtures.ts `directory`); ranking, privacy and real accounts are
+ * proven by the API integration tests and the two-user run against the real stack.
+ */
+test.describe('people search in Chats', () => {
+  test.beforeEach(async ({ context }) => signIn(context, 'active'));
+
+  const field = (page: Page) => page.getByLabel('Search conversations');
+  const people = (page: Page) => page.getByTestId('person-result');
+  const peopleSection = (page: Page) => page.getByRole('region', { name: 'People' });
+
+  test('one letter suggests people; case and script do not matter', async ({ page }) => {
+    await page.goto('/chat');
+    await field(page).fill('T');
+    await expect(people(page).filter({ hasText: 'Tiko Hakobyan' })).toBeVisible();
+    await expect(people(page).filter({ hasText: '@tiko' })).toBeVisible();
+    for (const [typed, name] of [
+      ['TIKO', 'Tiko Hakobyan'],
+      ['@tIkO', 'Tiko Hakobyan'],
+      ['ՏԻԳ', 'Տիգրան Մարտիրոսյան'],
+      ['тиг', 'Тигран Петров'],
+    ]) {
+      await field(page).fill(typed!);
+      await expect(people(page).filter({ hasText: name! })).toBeVisible();
+    }
+  });
+
+  test('existing chats and new people are separate; clearing restores the list', async ({
+    page,
+  }) => {
+    await page.goto('/chat');
+    await field(page).fill('arman');
+    const chats = page.getByRole('region', { name: 'Chats' });
+    await expect(chats.getByRole('link', { name: /Arman Grigoryan/ })).toBeVisible();
+    // Arman already has a chat, so he is not offered again as a new person.
+    await expect(peopleSection(page).getByText('No users found.')).toBeVisible();
+    await expect(people(page)).toHaveCount(0);
+    await field(page).fill('');
+    await expect(page.getByTestId('search-results')).toHaveCount(0);
+    await expect(
+      page.getByRole('navigation', { name: 'Conversations' }).getByRole('link'),
+    ).toHaveCount(8);
+  });
+
+  test('choosing a person opens the private chat, by account id, without creating on sight', async ({
+    page,
+  }) => {
+    const created: unknown[] = [];
+    await page.route('**/api/v1/conversations', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      created.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: {
+          conversation: {
+            id: '0193a000-0000-7000-8000-0000000000c2',
+            kind: 'private',
+            peer: {
+              accountId: '0193a000-0000-7000-8000-0000000000a2',
+              username: 'tiko',
+              displayName: 'Tiko Hakobyan',
+              online: false,
+              lastSeenAt: null,
+            },
+            lastSequence: 0,
+            lastMessageAt: null,
+            delivered: 0,
+            read: 0,
+            peerDelivered: 0,
+            peerRead: 0,
+            unread: 0,
+            lastMessage: null,
+            blockedByMe: false,
+            canSend: true,
+          },
+        },
+      });
+    });
+    await page.goto('/chat');
+    await field(page).fill('ti');
+    await expect(people(page).first()).toBeVisible();
+    expect(created, 'search results alone create nothing').toEqual([]);
+    await people(page).filter({ hasText: 'Tiko Hakobyan' }).click();
+    await expect(page).toHaveURL(/\/chat\/0193a000-0000-7000-8000-0000000000c2$/);
+    expect(created).toEqual([{ peerAccountId: '0193a000-0000-7000-8000-0000000000a2' }]);
+  });
+
+  test('typing fast sends few requests and never shows an older answer', async ({ page }) => {
+    const asked: string[] = [];
+    await page.route('**/api/v1/messenger/people?*', async (route) => {
+      const q = new URL(route.request().url()).searchParams.get('q') ?? '';
+      asked.push(q);
+      // The first answer is slow and would be wrong for what is typed later.
+      if (q === 't') await new Promise((resolve) => setTimeout(resolve, 1500));
+      const items =
+        q === 't'
+          ? [
+              {
+                accountId: '0193a000-0000-7000-8000-0000000000a9',
+                username: 'stale',
+                displayName: 'Stale Answer',
+              },
+            ]
+          : [
+              {
+                accountId: '0193a000-0000-7000-8000-0000000000a3',
+                username: 'tigran_m',
+                displayName: 'Տիգրան Մարտիրոսյան',
+              },
+            ];
+      await route.fulfill({ json: { items, nextCursor: null } }).catch(() => undefined);
+    });
+    await page.goto('/chat');
+    await field(page).pressSequentially('t');
+    await page.waitForTimeout(400);
+    await field(page).pressSequentially('igran', { delay: 40 });
+    await expect(people(page).filter({ hasText: 'Տիգրան' })).toBeVisible();
+    await page.waitForTimeout(1600);
+    await expect(people(page).filter({ hasText: 'Stale Answer' })).toHaveCount(0);
+    await expect(people(page).filter({ hasText: 'Տիգրան' })).toBeVisible();
+    expect(asked.length, `requests: ${asked.join(', ')}`).toBeLessThanOrEqual(3);
+  });
+
+  test('shows when search is unavailable or rate-limited', async ({ page }) => {
+    let status = 400;
+    await page.route('**/api/v1/messenger/people?*', (route) =>
+      route.fulfill({ status, json: { error: { code: 'VALIDATION_FAILED' } } }),
+    );
+    await page.goto('/chat');
+    await field(page).fill('ti');
+    await expect(peopleSection(page).getByText('Search temporarily unavailable.')).toBeVisible();
+    status = 429;
+    await field(page).fill('tik');
+    await expect(peopleSection(page).getByText(/Too many searches/)).toBeVisible();
+  });
+
+  test('search results have no WCAG A/AA violations', async ({ page }) => {
+    await page.goto('/chat');
+    await field(page).fill('ti');
+    await expect(people(page).first()).toBeVisible();
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(results.violations.map(({ id, nodes }) => `${id} ×${nodes.length}`)).toEqual([]);
+  });
+});

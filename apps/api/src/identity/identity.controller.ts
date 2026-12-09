@@ -172,9 +172,19 @@ export class IdentityController {
     return this.sessions.resolve(this.cookies.read(req, 'session'));
   }
 
+  /**
+   * Sets the cookies; when the outcome carries a FULL session (committed by now), tells other
+   * modules the account is active, e.g. so Messenger gives it a public profile (MA-DEC-027).
+   */
+  private apply(res: Response, outcome: Pick<Outcome<unknown>, 'session' | 'bindings'>): void {
+    this.cookies.apply(res, outcome);
+    const session = outcome.session;
+    if (session?.kind === 'FULL' && session.accountId) this.access.accountActive(session.accountId);
+  }
+
   private send<T>(res: Response, outcome: Outcome<T>, status: number): T | undefined {
     res.setHeader('Cache-Control', 'no-store');
-    this.cookies.apply(res, outcome);
+    this.apply(res, outcome);
     res.status(status);
     return outcome.body ?? undefined;
   }
@@ -405,7 +415,7 @@ export class IdentityController {
     );
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    this.cookies.apply(res, result);
+    this.apply(res, result);
     res.redirect(303, result.redirect);
   }
 

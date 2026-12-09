@@ -8,7 +8,7 @@ import { EmptyState } from './empty-state';
 import { Icon } from './icons';
 import type { ConversationView } from './live/api';
 import { useMessenger } from './live/messenger-state';
-import { NewChatDialog } from './live/people';
+import { NewChatDialog, PeopleResults, searchTerm } from './live/people';
 import { previewOf, timeOf } from './live/thread';
 import {
   matchesFilter,
@@ -39,6 +39,13 @@ function listItem(conversation: ConversationView, typing: boolean): PrivateConve
   };
 }
 
+/** "Design Team" starts a word with "te"; case-insensitive, hyphens and dots split words. */
+function nameWordStarts(name: string, term: string): boolean {
+  return ` ${name.toLocaleLowerCase().replace(/[-_.]/g, ' ')}`.includes(
+    ` ${term.toLocaleLowerCase()}`,
+  );
+}
+
 const filters: Array<{ value: Filter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'private', label: 'Private' },
@@ -61,10 +68,28 @@ export function ConversationSidebar({ selectedId }: { selectedId: string | null 
     ],
     [messenger.conversations, messenger.typing, previews],
   );
-  const visible = conversations.filter(
-    (conversation) => matchesFilter(conversation, filter) && matchesQuery(conversation, query),
-  );
   const status = messenger.phase === 'loading' ? 'loading' : 'ready';
+  // Typing in the search also finds people on the server, once private chats are available.
+  const term = searchTerm(query);
+  const findPeople = messenger.phase === 'ready' && term !== '';
+  // While people are searched too, chats match the way people do (a word of the name starts
+  // with what is typed), so one letter does not fill the screen with every chat.
+  const visible = conversations.filter(
+    (conversation) =>
+      matchesFilter(conversation, filter) &&
+      (findPeople ? nameWordStarts(conversation.name, term) : matchesQuery(conversation, query)),
+  );
+  const contacts = useMemo(
+    () => new Map(messenger.conversations.map((item) => [item.peer.accountId, item.peer.online])),
+    [messenger.conversations],
+  );
+  const listedIds = useMemo(
+    () =>
+      new Set(
+        visible.flatMap((item) => (item.kind === 'private' && item.live ? [item.peer.id] : [])),
+      ),
+    [visible],
+  );
 
   return (
     <aside className={styles.sidebar} aria-labelledby={headingId}>
@@ -93,18 +118,44 @@ export function ConversationSidebar({ selectedId }: { selectedId: string | null 
         <input
           id={searchId}
           type="search"
-          placeholder="Search conversations"
+          placeholder="Search chats and people"
           autoComplete="off"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      <ConversationList
-        status={status}
-        conversations={visible}
-        selectedId={selectedId}
-        filtered={Boolean(query.trim()) || filter !== 'all'}
-      />
+      {findPeople ? (
+        <div className={styles.listScroll} data-testid="search-results">
+          <section aria-labelledby={`${searchId}-chats`} className={styles.searchSection}>
+            <h2 id={`${searchId}-chats`} className={styles.searchHeading}>
+              Chats
+            </h2>
+            {visible.length ? (
+              <nav aria-label="Conversations">
+                <ul className={styles.list}>
+                  {visible.map((conversation) => (
+                    <ConversationItem
+                      key={conversation.id}
+                      conversation={conversation}
+                      selected={conversation.id === selectedId}
+                    />
+                  ))}
+                </ul>
+              </nav>
+            ) : (
+              <p className={styles.peopleState}>No matches in your chats.</p>
+            )}
+          </section>
+          <PeopleResults query={query} listedIds={listedIds} contacts={contacts} />
+        </div>
+      ) : (
+        <ConversationList
+          status={status}
+          conversations={visible}
+          selectedId={selectedId}
+          filtered={Boolean(query.trim()) || filter !== 'all'}
+        />
+      )}
     </aside>
   );
 }

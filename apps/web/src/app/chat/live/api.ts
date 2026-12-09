@@ -58,7 +58,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export async function call<T = null>(
   path: string,
-  init: { method?: Method; body?: unknown } = {},
+  init: { method?: Method; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<Result<T>> {
   const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
   const hasBody = init.body !== undefined;
@@ -73,8 +73,10 @@ export async function call<T = null>(
         ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
+      ...(init.signal ? { signal: init.signal } : {}),
     });
   } catch {
+    if (init.signal?.aborted) return { ok: false, status: 0, error: { code: 'ABORTED' } };
     return { ok: false, status: 0, error: { code: 'NETWORK' } };
   }
   const text = await response.text().catch(() => '');

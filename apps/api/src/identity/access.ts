@@ -7,14 +7,20 @@ import type { IdentityStore } from './store.js';
 export type Principal = { accountId: string; sessionId: string };
 
 type SessionEndedListener = (sessionId: string) => void;
+type AccountActiveListener = (accountId: string) => void | Promise<void>;
+
+/** The name a person gave Identity, for their public Messenger profile (MA-DEC-027). */
+export type PublicName = { givenName: string | null; familyName: string | null };
 
 /**
  * Identity's in-process contract for other modules (ADR-014: no module reads `identity`
  * tables but Identity). It answers only what a caller needs to authorize a request; it never
- * returns email, phone, names or tokens.
+ * returns email, phone or tokens. Names leave Identity only through `publicNames`, for the
+ * public Messenger profile the owner decided every ACTIVE account gets (MA-DEC-027).
  */
 export class IdentityAccess {
   private readonly listeners = new Set<SessionEndedListener>();
+  private readonly activeListeners = new Set<AccountActiveListener>();
 
   constructor(
     private readonly cookies: CookieJar,
@@ -66,6 +72,60 @@ export class IdentityAccess {
       }),
     );
     return new Set(rows.filter((row) => !blockedStates.has(row.state)).map((row) => row.id));
+  }
+
+  /**
+   * Of the given account ids, the names of those that are ACTIVE and gave at least one name.
+   * Used only to create a missing public Messenger profile (MA-DEC-027); nothing else.
+   */
+  async publicNames(ids: readonly string[]): Promise<Map<string, PublicName>> {
+    if (!ids.length) return new Map();
+    const rows = await this.store.read((client) =>
+      client.account.findMany({
+        where: {
+          id: { in: [...ids] },
+          state: 'ACTIVE',
+          OR: [{ givenName: { not: null } }, { familyName: { not: null } }],
+        },
+        select: { id: true, givenName: true, familyName: true },
+      }),
+    );
+    return new Map(
+      rows.map((row) => [row.id, { givenName: row.givenName, familyName: row.familyName }]),
+    );
+  }
+
+  /** ACTIVE account ids after `after`, in id order: lets a module catch up (MA-DEC-027). */
+  async activeAccountPage(after: string | null, limit: number): Promise<string[]> {
+    const rows = await this.store.read((client) =>
+      client.account.findMany({
+        where: { state: 'ACTIVE', ...(after ? { id: { gt: after } } : {}) },
+        orderBy: { id: 'asc' },
+        take: Math.min(Math.max(limit, 1), 1000),
+        select: { id: true },
+      }),
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /** Lets a module react when an ACTIVE account gets a full session (sign-in, activation). */
+  onAccountActive(listener: AccountActiveListener): () => void {
+    this.activeListeners.add(listener);
+    return () => this.activeListeners.delete(listener);
+  }
+
+  /**
+   * Called by Identity after it committed a FULL session. Listeners run in the background:
+   * their failures and their time never reach the sign-in.
+   */
+  accountActive(accountId: string): void {
+    for (const listener of this.activeListeners) {
+      try {
+        void Promise.resolve(listener(accountId)).catch(() => undefined);
+      } catch {
+        // A listener's problem is its own; the sign-in already succeeded.
+      }
+    }
   }
 
   /** Lets a module react at once when a person signs out (e.g. close their sockets). */

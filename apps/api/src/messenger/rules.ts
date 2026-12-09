@@ -33,14 +33,30 @@ export const schemas = {
       showLastSeen: z.boolean().default(true),
     })
     .strict(),
+  /**
+   * People search from one character (MA-DEC-027). `q` is matched case-insensitively against
+   * usernames and display names; a leading "@" is ignored. The cursor is opaque
+   * ("<rank>:<username>") and only issued for queries of three characters or more.
+   */
   search: z
     .object({
       q: z
         .string()
-        .trim()
-        .transform((value) => value.replace(/^@/, '').normalize('NFC').toLowerCase())
-        .pipe(z.string().min(3).max(32)),
-      cursor: z.string().max(40).optional(),
+        .transform((value) =>
+          value.normalize('NFC').trim().replace(/^@/, '').replace(/\s+/g, ' ').toLowerCase(),
+        )
+        .pipe(
+          z
+            .string()
+            .min(1)
+            .max(64)
+            // eslint-disable-next-line no-control-regex
+            .regex(/^[^\u0000-\u001F\u007F]+$/),
+        ),
+      cursor: z
+        .string()
+        .regex(/^[0-4]:[a-z][a-z0-9_]{2,31}$/)
+        .optional(),
     })
     .strict(),
   createConversation: z.object({ peerAccountId: uuid }).strict(),
@@ -78,6 +94,11 @@ export const schemas = {
 };
 
 /** Escapes LIKE wildcards so a search term is matched literally. */
+/** `term` with LIKE wildcards made literal (the default escape character is a backslash). */
+export function likeLiteral(term: string): string {
+  return term.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
 export function likePrefix(term: string): string {
-  return `${term.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  return `${likeLiteral(term)}%`;
 }
