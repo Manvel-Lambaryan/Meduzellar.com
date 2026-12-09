@@ -22,3 +22,16 @@
 - Ran `db:identity production`. The `mdz_api_identity` role was created on the production branch (`LOGIN NOINHERIT`, connection limit 20). All migrations were applied by `mdz_migrator`. The script checked that the role reaches the 11 `identity` tables with select, insert and update, cannot delete, and reaches no other schema. The pooled credential is stored only in the git-ignored `.local/database/production.env`.
 - Code changes for hosting are described in [B-01 record §11](B01_IMPLEMENTATION_RECORD_2026-12-05.md).
 - Later the same day the owner asked for one Vercel project instead of two, and turned SMS on (Twilio). The hosting moved to Vercel Services (same record, §11).
+
+## Extension 2026-12-06: Google and GitHub sign-in (MA-DEC-021)
+
+The owner set the Google and GitHub production variables on Vercel and asked for GitHub to work there as well ("google-ը արել եմ դու արա github-ը"). This opens Google and GitHub sign-in and sign-up on the Vercel address, recorded as [MA-DEC-021](DECISION_REGISTER_HY.md). Apple stays closed.
+
+Conditions:
+
+1. The client secrets seen in a chat on 2026-12-06 are replaced.
+2. Production uses its own GitHub OAuth App with the callback `https://meduzellar.vercel.app/api/v1/auth/oauth/github/callback`.
+3. The Google OAuth client lists `https://meduzellar.vercel.app/api/v1/auth/oauth/google/callback`, and its consent screen is published.
+4. `AUTH_PROVIDERS_ENABLED`, `GOOGLE_*` and `GITHUB_*` are set in the Vercel environment only.
+
+The first production deployment with GitHub on was made with the CLI from a working copy that already had the code change, before it reached `main`; `main` must carry the change, or a Git deployment refuses to start the API while `github` is enabled.

@@ -370,6 +370,28 @@ export class IdentityService {
 
   // ─── account completion and phone verification ─────────────────────────────
 
+  /** Records the User/Office choice of an active account that has none. Set once. */
+  async chooseIntent(
+    session: ResolvedSession | null,
+    intent: 'USER' | 'OFFICE',
+  ): Promise<Outcome<null>> {
+    const resolved = this.requireSession(session);
+    if (resolved.decoy || resolved.kind !== 'FULL') throw new IdentityError('FORBIDDEN');
+    const accepted = await this.store.tx(async (tx) => {
+      await lockAccount(tx, resolved.accountId);
+      const account = await tx.account.findUniqueOrThrow({ where: { id: resolved.accountId } });
+      if (account.state !== 'ACTIVE') return false;
+      if (account.onboardingIntent !== null) return account.onboardingIntent === intent;
+      await tx.account.update({
+        where: { id: account.id },
+        data: { onboardingIntent: intent, version: { increment: 1 } },
+      });
+      return true;
+    });
+    if (!accepted) throw new IdentityError('STATE_CONFLICT');
+    return { body: null };
+  }
+
   async completeAccount(
     session: ResolvedSession | null,
     input: {
@@ -406,7 +428,11 @@ export class IdentityService {
           consentAt: new Date(),
           ...(input.givenName !== undefined ? { givenName: input.givenName } : {}),
           ...(input.familyName !== undefined ? { familyName: input.familyName } : {}),
-          ...(input.intent !== undefined ? { onboardingIntent: input.intent } : {}),
+          // The User/Office choice is fixed once an account is active (owner 2026-12-08).
+          ...(input.intent !== undefined &&
+          !(account.state === 'ACTIVE' && account.onboardingIntent !== null)
+            ? { onboardingIntent: input.intent }
+            : {}),
           version: { increment: 1 },
         },
       });

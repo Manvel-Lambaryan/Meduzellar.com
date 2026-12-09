@@ -185,6 +185,21 @@ test.describe('Authentication UI', () => {
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   });
 
+  test('an account that still needs its email code goes to Complete your account', async ({
+    page,
+  }) => {
+    await mockApi(page, {
+      'POST sessions': { status: 201, json: { sessionId: 'x', expiresAt: '2027-01-01T00:00:00Z' } },
+      'GET account': { json: { ...pendingAccount, requirements: ['email_verification'] } },
+    });
+    await page.goto('/login');
+    await page.getByRole('textbox', { name: 'Email' }).fill('person@example.com');
+    await page.getByLabel('Password', { exact: true }).fill('the-right-password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/account\/complete$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your email');
+  });
+
   test('a suspended account is told why after the right password', async ({ page }) => {
     await mockApi(page, {
       'POST sessions': {
@@ -431,7 +446,8 @@ test.describe('Authentication UI', () => {
     await expect(page.getByText('That code is not correct. 4 attempts left.')).toBeVisible();
     await page.getByLabel('Code from your email').fill('654321');
     await page.getByRole('button', { name: 'Link Google' }).click();
-    await expect(page).toHaveURL(/\/account\/complete$/);
+    // Linked to an active account: the home page.
+    await expect(page).toHaveURL(/\/$/);
     expect(confirm).toEqual([{ code: '123456' }, { code: '654321' }]);
   });
 

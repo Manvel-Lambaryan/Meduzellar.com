@@ -10,6 +10,7 @@ import { connectRedis } from './identity/protection.js';
 import { readMessengerConfig } from './messenger/messenger.config.js';
 import { MessengerIoAdapter } from './messenger/realtime.js';
 import { SafeLogger } from './logger.js';
+import { professionalProfileEnabled } from './professional-network/enabled.js';
 import { SafeExceptionFilter } from './safe-exception.filter.js';
 import {
   guardUnsafeMethods,
@@ -30,17 +31,22 @@ export async function createApi(
   const ingress = readIngress(env);
   // Identity is opt-in; without it the API keeps its read-only infrastructure surface.
   const identity = env.IDENTITY_ENABLED === '1' ? readIdentityConfig(env) : undefined;
-  // Messenger (MA-DEC-022) is opt-in and refused in production and on Vercel.
   const messenger = readMessengerConfig(env, identity);
-  const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.create(identity, messenger),
-    { logger: new SafeLogger(), bodyParser: false },
+const profiles = professionalProfileEnabled(env, identity !== undefined);
+
+const app = await NestFactory.create<NestExpressApplication>(
+  AppModule.create(identity, messenger, profiles),
+  {
+    logger: new SafeLogger(),
+    bodyParser: false,
+  },
+);
+
+if (messenger) {
+  app.useWebSocketAdapter(
+    new MessengerIoAdapter(app, messenger, connectRedis(messenger.redisUrl)),
   );
-  // Socket.IO on this process's HTTP server, with the Redis adapter for multiple instances.
-  if (messenger)
-    app.useWebSocketAdapter(
-      new MessengerIoAdapter(app, messenger, connectRedis(messenger.redisUrl)),
-    );
+}
   app.useGlobalFilters(new SafeExceptionFilter());
   app.disable('x-powered-by');
   // Locally the web app's same-origin `/api` proxy runs on loopback and sets X-Forwarded-For.

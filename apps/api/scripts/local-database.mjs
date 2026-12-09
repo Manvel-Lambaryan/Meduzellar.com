@@ -50,6 +50,9 @@ if (
 // Every login role a migration grants to: Identity's and Messenger's API roles and the web
 // app's early-access writer (20261204000100_early_access_signup fails without it).
 const runtimeRoles = ['mdz_api_identity', 'mdz_api_messenger', 'mdz_web_early_access'];
+// Every login role a migration grants to: the API's Identity and Professional Network roles and
+// the web app's early-access writer (20261204000100_early_access_signup fails without it).
+const runtimeRoles = ['mdz_api_identity', 'mdz_api_professional_network', 'mdz_web_early_access'];
 
 async function withClient(url, action) {
   const client = new pg.Client({ connectionString: url.href, connectionTimeoutMillis: 5000 });

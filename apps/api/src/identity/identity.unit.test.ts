@@ -202,7 +202,7 @@ describe('identity configuration', () => {
     expect(config.google?.issuer).toBe('https://accounts.google.com');
   });
 
-  it('enables GitHub in development only, on the public origin, with GitHub hosts', () => {
+  it('enables GitHub on the public origin, with GitHub hosts, also in production', () => {
     const github = {
       ...baseEnv,
       AUTH_PROVIDERS_ENABLED: 'github',
@@ -222,21 +222,26 @@ describe('identity configuration', () => {
     expect(() => readIdentityConfig({ ...github, GITHUB_API_BASE: 'http://evil.example' })).toThrow(
       'GITHUB_API_BASE',
     );
+    const production = {
+      ...github,
+      NODE_ENV: 'production',
+      PLATFORM_PUBLIC_ORIGIN: 'https://meduzellar.com',
+      REDIS_URL: 'rediss://x',
+      TURNSTILE_SITE_KEY: 'site-key-123',
+      TURNSTILE_SECRET_KEY: 'secret-key-123',
+      EMAIL_ADAPTER: 'smtp',
+      SMTP_USER: 'a@b.co',
+      SMTP_PASSWORD: 'abcdefghijkl',
+      SMS_ADAPTER: 'none',
+      GITHUB_REDIRECT_URI: 'https://meduzellar.com/api/v1/auth/oauth/github/callback',
+    };
+    // MA-DEC-021: production may enable GitHub, never with a test host.
+    expect(readIdentityConfig(production).github).toMatchObject({
+      apiBase: 'https://api.github.com',
+    });
     expect(() =>
-      readIdentityConfig({
-        ...github,
-        NODE_ENV: 'production',
-        PLATFORM_PUBLIC_ORIGIN: 'https://meduzellar.com',
-        REDIS_URL: 'rediss://x',
-        TURNSTILE_SITE_KEY: 'site-key-123',
-        TURNSTILE_SECRET_KEY: 'secret-key-123',
-        EMAIL_ADAPTER: 'smtp',
-        SMTP_USER: 'a@b.co',
-        SMTP_PASSWORD: 'abcdefghijkl',
-        SMS_ADAPTER: 'none',
-        GITHUB_REDIRECT_URI: 'https://meduzellar.com/api/v1/auth/oauth/github/callback',
-      }),
-    ).toThrow('development only');
+      readIdentityConfig({ ...production, GITHUB_API_BASE: 'http://127.0.0.1:4999' }),
+    ).toThrow('GITHUB_API_BASE');
     const config = readIdentityConfig(github);
     expect(config.google).toBeUndefined();
     expect(config.github).toMatchObject({

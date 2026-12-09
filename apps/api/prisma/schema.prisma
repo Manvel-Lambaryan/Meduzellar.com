@@ -349,4 +349,51 @@ model MessengerOutboxEvent {
 
   @@map("outbox_event")
   @@schema("messenger")
+// ─── Professional Network (B-03a). Written only by the professional-network module. ───
+
+model ProfessionalProfile {
+  /// Identity account id (public contract); deliberately no cross-schema foreign key.
+  accountId           String   @id @map("account_id") @db.Uuid
+  onboardingState     String   @map("onboarding_state") @db.VarChar(16)
+  step                Int      @default(1) @db.SmallInt
+  status              String?  @db.VarChar(32)
+  categories          String[]
+  workArrangements    String[] @map("work_arrangements")
+  employmentTypes     String[] @map("employment_types")
+  openToWork          Boolean  @default(false) @map("open_to_work")
+  openToFreelance     Boolean  @default(false) @map("open_to_freelance")
+  openToCollaboration Boolean  @default(false) @map("open_to_collaboration")
+  version             Int      @default(1)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  specializations ProfileSpecialization[]
+  skills          ProfileSkill[]
+
+  @@map("professional_profile")
+  @@schema("professional_network")
+}
+
+model ProfileSpecialization {
+  accountId String              @map("account_id") @db.Uuid
+  code      String              @db.VarChar(64)
+  level     String?             @db.VarChar(24)
+  isPrimary Boolean             @default(false) @map("is_primary")
+  position  Int                 @db.SmallInt
+  profile   ProfessionalProfile @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@id([accountId, code])
+  @@map("profile_specialization")
+  @@schema("professional_network")
+}
+
+model ProfileSkill {
+  accountId String              @map("account_id") @db.Uuid
+  code      String              @db.VarChar(64)
+  position  Int                 @db.SmallInt
+  profile   ProfessionalProfile @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@id([accountId, code])
+  @@map("profile_skill")
+  @@schema("professional_network")
 }

@@ -36,6 +36,7 @@ const exact = new Set([
   ...databaseOwners.map((owner) => 'MDZ_DATABASE_' + owner.toUpperCase() + '_URL'),
   // B-01 Identity
   'IDENTITY_ENABLED',
+  'PROFESSIONAL_PROFILE_ENABLED',
   'PLATFORM_PUBLIC_ORIGIN',
   'MDZ_DATABASE_LOCAL',
   'REDIS_URL',

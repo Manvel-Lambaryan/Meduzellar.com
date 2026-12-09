@@ -17,6 +17,9 @@
 **2026-12-08:** [MA-DEC-022](docs/architecture/DECISION_REGISTER_HY.md): [real 1-to-1 private messaging](docs/architecture/MESSENGER_PRIVATE_MVP_AUTHORIZATION_2026-12-08.md) (Messenger module, Socket.IO, private `/chat`) is authorized for development only; groups, channels and AI stay samples; production is blocked (MR-B1 KMS, MR-B2 socket host).
 
 **2026-12-09:** [MA-DEC-023](docs/architecture/DECISION_REGISTER_HY.md): after sign-in, registration and verification, ACTIVE accounts go to [`/home`](docs/architecture/HOME_PAGE_PROTOTYPE_AUTHORIZATION_2026-12-09.md) instead of `/chat`. `/home` is a video-based visual prototype (development only, 404 on Vercel production); only Messages and Communication work.
+**2026-12-06:** [MA-DEC-021](docs/architecture/DECISION_REGISTER_HY.md): Google and GitHub sign-in and sign-up are authorized in production on Vercel ([G-11 extension](docs/architecture/G11_PRODUCTION_AUTHORIZATION_2026-12-05.md)); Apple stays closed.
+
+**2026-12-08 professional profile:** the owner authorized [B-03a, a person's own private professional profile, for development only](docs/architecture/B03A_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of B-03 and production stay closed.
 
 Read [AGENTS.md](AGENTS.md) first. It is the tool-independent governance source, including non-waivable security invariants and phase gates. Then read [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md), [docs/TECH_CARD.md](docs/TECH_CARD.md), the [decision register](docs/architecture/DECISION_REGISTER_HY.md), and affected domain documents. Inspect current Git state and the affected module before acting. Define data owner, public contract, authorization and acceptance tests. Report checks actually run and unresolved blockers.
 

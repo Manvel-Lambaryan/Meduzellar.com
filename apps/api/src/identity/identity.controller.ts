@@ -27,7 +27,7 @@ import type { IdentityAccess } from './access.js';
 import type { IdentityConfig } from './identity.config.js';
 import type { BindingName, IdentityService, Outcome, RequestContext } from './identity.service.js';
 import type { OAuthService } from './oauth.service.js';
-import { schemas } from './rules.js';
+import { intentSchema, schemas } from './rules.js';
 import type { IssuedSession, ResolvedSession, Sessions } from './sessions.js';
 
 export const IDENTITY_CONFIG = Symbol('IDENTITY_CONFIG');
@@ -127,7 +127,7 @@ export class CookieJar {
   }
 }
 
-function parse<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {
+export function parse<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {
   const result = schema.safeParse(body ?? {});
   if (!result.success) {
     throw new IdentityError('VALIDATION_FAILED', {
@@ -229,6 +229,17 @@ export class IdentityController {
       await this.identity.completeAccount(await this.session(req), input, context(req, res)),
       200,
     );
+  }
+
+  @Post('account/intent')
+  @HttpCode(204)
+  async chooseIntent(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const { intent } = parse(intentSchema, body);
+    this.send(res, await this.identity.chooseIntent(await this.session(req), intent), 204);
   }
 
   @Post('email-verifications')
