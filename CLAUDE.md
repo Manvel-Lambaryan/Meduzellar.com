@@ -21,6 +21,8 @@
 
 **2026-12-08 professional profile:** the owner authorized [B-03a, a person's own private professional profile, for development only](docs/architecture/B03A_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of B-03 and production stay closed.
 
+**2026-12-08 Marketplace M1:** the owner authorized [M1, a seller's private product drafts, for development only](docs/architecture/M1_MARKETPLACE_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of Marketplace and production stay closed. M2 (manual review and public catalog, development only) was authorized the same day in the same record, as was M3 (uploads, basic checks, Passport, development only). **2026-12-09:** M4 Shop Basic (a seller's public shop at `/shop/slug`) is authorized for development only in the same record; checkout, subscriptions and production stay closed.
+
 Read [AGENTS.md](AGENTS.md) first. It is the tool-independent governance source, including non-waivable security invariants and phase gates. Then read [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md), [docs/TECH_CARD.md](docs/TECH_CARD.md), the [decision register](docs/architecture/DECISION_REGISTER_HY.md), and affected domain documents. Inspect current Git state and the affected module before acting. Define data owner, public contract, authorization and acceptance tests. Report checks actually run and unresolved blockers.
 
 The future Platform is in Phase A planning. No Platform scaffolding, dependencies, schemas, executable CI or deployment without separate owner authorization. The retired Pre-Launch stack approvals (archived in `docs/archive/pre-launch/`) never transfer to the Platform. Do not expose secrets, weaken security, overwrite user work, or claim documentation is implemented behavior.

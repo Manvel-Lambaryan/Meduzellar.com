@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   applyRegistrationChoice,
   choicePostponed,
+  home,
   network,
   onboardingStatus,
   postponeChoice,
@@ -27,7 +28,12 @@ export function ProfileInvitation({ justActivated }: { justActivated: boolean })
   useEffect(() => {
     let current = true;
     void onboardingStatus().then((answer) => {
-      if (!current || !answer) return;
+      if (!current) return;
+      // Development: a Google or GitHub sign-in ends on this page; move on to the marketplace.
+      const mustChoose = answer?.audience === 'UNDECIDED' && !choicePostponed();
+      const firstRun = justActivated && answer?.state === 'NOT_STARTED';
+      if (home !== '/' && !mustChoose && !firstRun) return router.replace(home);
+      if (!answer) return;
       if (justActivated && answer.audience === 'INDIVIDUAL' && answer.state === 'NOT_STARTED') {
         void applyRegistrationChoice().finally(() => router.replace('/onboarding'));
         return;

@@ -349,6 +349,8 @@ model MessengerOutboxEvent {
 
   @@map("outbox_event")
   @@schema("messenger")
+}
+
 // ─── Professional Network (B-03a). Written only by the professional-network module. ───
 
 model ProfessionalProfile {
@@ -396,4 +398,94 @@ model ProfileSkill {
   @@id([accountId, code])
   @@map("profile_skill")
   @@schema("professional_network")
+}
+
+// ─── Marketplace (M1). Written only by the Marketplace module. ───
+
+model Product {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Identity account id (public contract); deliberately no cross-schema foreign key.
+  ownerId      String   @map("owner_id") @db.Uuid
+  status       String   @default("DRAFT") @db.VarChar(16)
+  title        String   @db.VarChar(120)
+  type         String   @db.VarChar(32)
+  summary      String   @default("") @db.VarChar(200)
+  description  String   @default("") @db.VarChar(4000)
+  fields       String[] @default([])
+  technologies String[] @default([])
+  priceMinor   Int?     @map("price_minor")
+  details      Json     @default("{}")
+  /// SHA-256 of each stored WebP, the first is the cover.
+  images       String[] @default([])
+  /// The Product Passport of the stored code archive.
+  package      Json?
+  reviewNote   String   @default("") @map("review_note") @db.VarChar(500)
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz(3)
+  currency     String   @db.Char(3)
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([ownerId, updatedAt(sort: Desc)], map: "product_owner_updated")
+  @@index([status, publishedAt(sort: Desc)], map: "product_status_published")
+  @@map("product")
+  @@schema("marketplace")
+}
+
+/// Append-only record of who moved a product between states.
+model ReviewEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  action    String   @db.VarChar(16)
+  version   Int
+  note      String   @default("") @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([productId, createdAt], map: "review_event_product")
+  @@map("review_event")
+  @@schema("marketplace")
+}
+
+/// One rating with an optional comment per person per product.
+model ProductReview {
+  productId String   @map("product_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  rating    Int      @db.SmallInt
+  name      String   @default("") @db.VarChar(60)
+  body      String   @default("") @db.VarChar(1000)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([productId, authorId])
+  @@map("product_review")
+  @@schema("marketplace")
+}
+
+/// A seller's public storefront (M4 Shop Basic): one per owner, listing their published products.
+model Shop {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Identity account id (public contract); deliberately no cross-schema foreign key.
+  ownerId   String   @unique @map("owner_id") @db.Uuid
+  slug      String   @unique @db.VarChar(32)
+  name      String   @db.VarChar(60)
+  tagline   String   @default("") @db.VarChar(140)
+  about     String   @default("") @db.VarChar(1000)
+  theme     String   @default("ocean") @db.VarChar(16)
+  published Boolean  @default(false)
+  bannerStyle String @default("aurora") @map("banner_style") @db.VarChar(16)
+  cardStyle   String @default("classic") @map("card_style") @db.VarChar(16)
+  bannerTitle String @default("") @map("banner_title") @db.VarChar(80)
+  bannerText  String @default("") @map("banner_text") @db.VarChar(200)
+  /// SHA-256 of the stored WebP banner picture.
+  bannerImage String? @map("banner_image") @db.VarChar(64)
+  layout      String  @default("classic") @db.VarChar(16)
+  /// Highlights, promo and section switches; validated by the API.
+  storefront  Json    @default("{}")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("shop")
+  @@schema("marketplace")
 }

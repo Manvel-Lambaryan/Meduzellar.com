@@ -105,7 +105,10 @@ export class IdentityModule {
     return {
       module: IdentityModule,
       global: true,
-      exports: [IDENTITY_ACCESS, IDENTITY_ACTORS, IDENTITY_CONFIG],
+      exports: [IDENTITY_ACCESS, IDENTITY_ACTORS, IDENTITY_CONFIG, RateLimits],
+      controllers: [IdentityController],
+      providers: [
+        { provide: IDENTITY_CONFIG, useValue: config },
         { provide: REDIS, useFactory: () => connectRedis(config.redisUrl) },
         RedisLifecycle,
         {
@@ -123,20 +126,23 @@ export class IdentityModule {
           inject: [IdentityStore, SESSIONS],
           useFactory: (store: IdentityStore, sessions: Sessions) =>
             new IdentityAccess(new CookieJar(config), sessions, store),
+        },
+        {
           provide: IDENTITY_ACTORS,
           inject: [SESSIONS, IdentityStore],
-          {
-  provide: IDENTITY_ACCESS,
-  inject: [IdentityStore, SESSIONS],
-  useFactory: (store: IdentityStore, sessions: Sessions) =>
-    new IdentityAccess(new CookieJar(config), sessions, store),
-},
-{
-  provide: IDENTITY_ACTORS,
-  inject: [SESSIONS, IdentityStore],
-  useFactory: (sessions: Sessions, store: IdentityStore) =>
-    new IdentityActors(sessions, store),
-},
+          useFactory: (sessions: Sessions, store: IdentityStore) =>
+            new IdentityActors(sessions, store),
+        },
+        {
+          provide: RateLimits,
+          inject: [REDIS],
+          useFactory: (redis: Redis) =>
+            new RateLimits(config.codePepper, redis, { smsGlobalDaily: config.smsDailyLimit }),
+        },
+        {
+          provide: 'EMAIL_SENDER',
+          useFactory: () => emailSender(config),
+        },
         {
           provide: IDENTITY_SERVICE,
           inject: [IdentityStore, SESSIONS, RateLimits, 'EMAIL_SENDER'],

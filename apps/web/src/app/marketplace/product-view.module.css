@@ -1,0 +1,327 @@
+/* Single product page, after the owner's reference. The background stays the shell's own. */
+
+.page {
+  --card: light-dark(#ffffffd1, #081633c7);
+  --stage: light-dark(#e3ecfdb3, #0a1c3ca6);
+  --line: light-dark(#cddcf0, #1d3a6e99);
+  --text: var(--ink);
+  --soft: var(--muted);
+  --green: light-dark(#dcefc0, #cfe8a8);
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 1.25rem;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.crumbs a {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-areas:
+    'stage info'
+    'thumbs extra';
+  gap: 0.75rem clamp(1.25rem, 4vw, 3rem);
+}
+
+/* The big picture ends exactly where the Add to Cart row ends. */
+.stage {
+  grid-area: stage;
+}
+
+.info {
+  grid-area: info;
+}
+
+.thumbs {
+  grid-area: thumbs;
+}
+
+.extra {
+  grid-area: extra;
+}
+
+.thumbs:empty {
+  display: none;
+}
+
+/* The pictures sit in a row under the large one. */
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 0.75rem;
+}
+
+.thumbs button {
+  inline-size: 4.75rem;
+  aspect-ratio: 1;
+  padding: 0.25rem;
+  border: 2px solid transparent;
+  border-radius: 0.75rem;
+  background: var(--stage);
+  cursor: pointer;
+}
+
+.thumbs button[aria-pressed='true'] {
+  border-color: light-dark(#8db255, #cfe8a8);
+}
+
+.thumbs img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-block-size: 18rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--stage);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.stage img {
+  position: absolute;
+  inset: 5%;
+  inline-size: 90%;
+  block-size: 90%;
+  object-fit: contain;
+}
+
+.expand {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 0.25rem 1rem #00000026;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.expand svg {
+  inline-size: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.info {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.info p {
+  margin: 0;
+  color: var(--soft);
+}
+
+.info.info h1 {
+  font-weight: 800;
+  margin: 0;
+  font-size: clamp(1.75rem, 3.5vw, 2.75rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.tag {
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--green);
+  color: #1f3305;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.info .price {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: var(--text);
+}
+
+.price strong {
+  font-size: 2.25rem;
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.features li,
+.promises li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.features span,
+.promises span {
+  display: grid;
+}
+
+.features small,
+.promises small {
+  color: var(--soft);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem;
+  inline-size: 100%;
+}
+
+.demo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.625rem;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 56px;
+  padding: 0.5rem 1rem;
+  border-radius: 0.625rem;
+  background: linear-gradient(135deg, #0a55d6, #5b34c9);
+  box-shadow: 0 0.75rem 1.5rem #0a55d659;
+  color: #ffffff;
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.demo:hover {
+  filter: brightness(1.12);
+}
+
+.demo small {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.cart,
+.buy {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: 52px;
+  border: 0;
+  border-radius: 0.625rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cart {
+  background: light-dark(#14161a, #f3f4f6);
+  color: light-dark(#ffffff, #14161a);
+}
+
+.buy {
+  background: var(--green);
+  color: #1f3305;
+}
+
+.cart:disabled,
+.buy:disabled {
+  cursor: not-allowed;
+}
+
+.extra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+  inline-size: 100%;
+}
+
+.extra button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.extra button[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+.promises {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+  padding: 0.75rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--card);
+  backdrop-filter: blur(18px) saturate(1.2);
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.more {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+/* The sidebar takes 15rem, so the columns stack earlier. */
+@media (max-width: 75rem) {
+  .top,
+  .more {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .top {
+    grid-template-areas:
+      'stage'
+      'thumbs'
+      'info'
+      'extra';
+  }
+
+  .stage {
+    aspect-ratio: 1.1;
+  }
+}

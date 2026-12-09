@@ -28,6 +28,8 @@ export const limits = {
   smsGlobalDaily: { points: 100, duration: 24 * 60 * 60 },
   codeChecks: { points: 20, duration: 60 * 60 },
   cooldown: { points: 1, duration: 60 },
+  /** Changes by one marketplace seller. */
+  marketplaceWrite: { points: 120, duration: 60 * 60 },
 } as const;
 
 export type LimitName = keyof typeof limits;
