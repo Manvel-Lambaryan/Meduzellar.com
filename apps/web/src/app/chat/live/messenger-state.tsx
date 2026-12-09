@@ -73,6 +73,7 @@ type MessengerState = {
   searchPeople: (
     q: string,
     cursor?: string,
+    signal?: AbortSignal,
   ) => Promise<Result<{ items: PersonView[]; nextCursor: string | null }>>;
   openWith: (peerAccountId: string) => Promise<Result<{ conversation: ConversationView }>>;
   load: (conversationId: string) => void;
@@ -743,11 +744,12 @@ export function MessengerProvider({
   }, []);
 
   const searchPeople = useCallback(
-    (q: string, cursor?: string) =>
+    (q: string, cursor?: string, signal?: AbortSignal) =>
       call<{ items: PersonView[]; nextCursor: string | null }>(
         `messenger/people?q=${encodeURIComponent(q)}${
           cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
         }`,
+        signal ? { signal } : {},
       ),
     [],
   );

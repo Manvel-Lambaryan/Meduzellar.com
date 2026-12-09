@@ -1,4 +1,11 @@
-import { type DynamicModule, Inject, Logger, Module, type OnModuleDestroy } from '@nestjs/common';
+import {
+  type DynamicModule,
+  Inject,
+  Logger,
+  Module,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type { IdentityAccess } from '../identity/access.js';
 import { IDENTITY_ACCESS } from '../identity/identity.controller.js';
@@ -24,13 +31,40 @@ import { MessengerStore } from './store.js';
 
 const log = new Logger('Messenger');
 
-class MessengerLifecycle implements OnModuleDestroy {
+class MessengerLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
+  private unsubscribe: (() => void) | undefined;
+
   constructor(
     @Inject(MESSENGER_REDIS) private readonly redis: Redis,
     @Inject(OUTBOX_RELAY) private readonly relay: OutboxRelay,
+    @Inject(MESSENGER_ACCESS) private readonly access: IdentityAccess,
+    @Inject(MESSENGER_SERVICE) private readonly messenger: MessengerService,
   ) {}
 
+  /**
+   * Every ACTIVE account gets a public profile (MA-DEC-027): at once when it signs in or is
+   * activated, and accounts activated earlier in one background pass at start-up. Failures
+   * are logged without details and never stop the API.
+   */
+  onApplicationBootstrap(): void {
+    this.unsubscribe = this.access.onAccountActive((accountId) =>
+      this.messenger.ensureProfile(accountId).then(
+        () => undefined,
+        (error: unknown) =>
+          log.warn(
+            `Profile provisioning failed (${error instanceof Error ? error.name : 'error'})`,
+          ),
+      ),
+    );
+    void this.messenger.provisionMissingProfiles().then(
+      (created) => created && log.log(`Created ${created} missing Messenger profiles`),
+      (error: unknown) =>
+        log.warn(`Profile catch-up failed (${error instanceof Error ? error.name : 'error'})`),
+    );
+  }
+
   onModuleDestroy(): void {
+    this.unsubscribe?.();
     this.relay.stop();
     this.redis.disconnect();
   }

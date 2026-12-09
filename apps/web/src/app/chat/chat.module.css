@@ -1874,3 +1874,34 @@
 .personText .username {
   font-size: 0.875rem;
 }
+
+/* Chats search (MA-DEC-027): "Chats" and "People" parts of the results, same rows as the list. */
+.searchSection + .searchSection {
+  margin-block-start: 0.75rem;
+}
+
+.searchHeading {
+  margin: 0.5rem 0.625rem 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.searchSection .peopleState {
+  margin-inline: 0.625rem;
+}
+
+.personItem {
+  inline-size: 100%;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.personItem[aria-disabled='true'] {
+  cursor: progress;
+}

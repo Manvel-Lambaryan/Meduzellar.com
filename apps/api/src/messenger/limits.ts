@@ -9,7 +9,10 @@ import { MessengerError } from './errors.js';
 
 /** Per-account limits (points per duration in seconds). Keys are account ids, never content. */
 const policies = {
-  search: { points: 30, duration: 60 },
+  // Autocomplete sends a request per pause in typing (MA-DEC-027); the hourly cap bounds
+  // how much of the directory one account can walk.
+  search: { points: 90, duration: 60 },
+  searchHour: { points: 600, duration: 3600 },
   createConversation: { points: 20, duration: 60 },
   send: { points: 30, duration: 10 },
   change: { points: 60, duration: 60 },

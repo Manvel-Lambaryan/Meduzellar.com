@@ -1,11 +1,19 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { Avatar, toneOf } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
-import { usernamePattern, type PersonView } from './api';
+import { usernamePattern, type PersonView, type Result } from './api';
 import { useMessenger } from './messenger-state';
 
 /**
@@ -159,81 +167,194 @@ function ModalDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PeopleSearch({ onOpened }: { onOpened: () => void }) {
-  const router = useRouter();
-  const { searchPeople, openWith } = useMessenger();
-  const [query, setQuery] = useState('');
-  const [state, setState] = useState<
-    | { kind: 'idle' }
-    | { kind: 'loading' }
-    | { kind: 'error'; text: string }
-    | { kind: 'results'; items: PersonView[]; nextCursor: string | null; q: string }
-  >({ kind: 'idle' });
-  const [opening, setOpening] = useState<string | null>(null);
-  const fieldId = useId();
-  const hintId = useId();
-  const term = query.trim().replace(/^@/, '');
+export type PeopleSearchState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'error'; text: string }
+  | { kind: 'results'; items: PersonView[]; nextCursor: string | null; q: string };
+
+/** What is sent: trimmed, single spaces, without a leading "@" (the server lowercases). */
+export const searchTerm = (query: string) => query.trim().replace(/^@/, '').replace(/\s+/g, ' ');
+
+const searchError = (status: number) =>
+  status === 429
+    ? 'Too many searches. Wait a moment and try again.'
+    : 'Search temporarily unavailable.';
+
+/**
+ * Autocomplete over real accounts (MA-DEC-027): from one character, 250 ms after typing
+ * pauses. Each new term aborts the request before it, and an answer for an older term is
+ * never shown.
+ */
+export function usePeopleSearch(query: string, enabled = true) {
+  const { searchPeople } = useMessenger();
+  const term = enabled ? searchTerm(query) : '';
+  const [state, setState] = useState<PeopleSearchState>({ kind: 'idle' });
+  const latest = useRef('');
 
   useEffect(() => {
-    if (term.length < 3) {
+    latest.current = term;
+    if (!term) {
       setState({ kind: 'idle' });
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setState({ kind: 'loading' });
     const timer = window.setTimeout(() => {
-      void searchPeople(term).then((result) => {
-        if (cancelled) return;
-        if (result.ok)
-          setState({
-            kind: 'results',
-            items: result.data.items,
-            nextCursor: result.data.nextCursor,
-            q: term,
-          });
-        else
-          setState({
-            kind: 'error',
-            text:
-              result.status === 429
-                ? 'Too many searches. Wait a minute and try again.'
-                : 'Search isn’t working right now. Try again.',
-          });
+      void searchPeople(term, undefined, controller.signal).then((result) => {
+        if (controller.signal.aborted || latest.current !== term) return;
+        setState(
+          result.ok
+            ? {
+                kind: 'results',
+                items: result.data.items,
+                nextCursor: result.data.nextCursor,
+                q: term,
+              }
+            : { kind: 'error', text: searchError(result.status) },
+        );
       });
-    }, 300);
+    }, 250);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [term, searchPeople]);
 
-  async function more() {
+  const more = useCallback(async () => {
     if (state.kind !== 'results' || !state.nextCursor) return;
-    const result = await searchPeople(state.q, state.nextCursor);
+    const result: Result<{ items: PersonView[]; nextCursor: string | null }> = await searchPeople(
+      state.q,
+      state.nextCursor,
+    );
+    if (latest.current !== state.q) return;
     if (result.ok)
       setState({
         ...state,
         items: [...state.items, ...result.data.items],
         nextCursor: result.data.nextCursor,
       });
-  }
+  }, [state, searchPeople]);
 
-  async function open(person: PersonView) {
-    setOpening(person.accountId);
-    const result = await openWith(person.accountId);
-    setOpening(null);
-    if (result.ok) {
-      onOpened();
-      router.push(`/chat/${result.data.conversation.id}`);
-    } else
-      setState({
-        kind: 'error',
-        text:
+  return { term, state, setState, more };
+}
+
+/** Opens (or creates once) the private chat with a chosen person, then shows it. */
+function useOpenPerson(onOpened?: () => void) {
+  const router = useRouter();
+  const { openWith } = useMessenger();
+  const [opening, setOpening] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const open = useCallback(
+    async (person: PersonView) => {
+      if (opening) return;
+      setOpening(person.accountId);
+      setProblem(null);
+      const result = await openWith(person.accountId);
+      setOpening(null);
+      if (result.ok) {
+        onOpened?.();
+        router.push(`/chat/${result.data.conversation.id}`);
+      } else
+        setProblem(
           result.error.reason === 'PROFILE_REQUIRED'
             ? 'Set up your profile first.'
-            : 'You can’t start a chat with this person.',
-      });
-  }
+            : result.status === 429
+              ? 'Too many new chats. Wait a moment and try again.'
+              : 'You can’t start a chat with this person.',
+        );
+    },
+    [opening, openWith, onOpened, router],
+  );
+
+  return { opening, problem, open };
+}
+
+/**
+ * The "People" part of the Chats search: accounts found on the server, apart from the chats
+ * already listed above them. Choosing one opens the existing chat or creates it once.
+ */
+export function PeopleResults({
+  query,
+  listedIds,
+  contacts,
+}: {
+  query: string;
+  /** People whose chat is already shown in the Chats part of the results. */
+  listedIds: ReadonlySet<string>;
+  /** Online state of people one already chats with; strangers' presence is never shown. */
+  contacts: ReadonlyMap<string, boolean>;
+}) {
+  const { state, more } = usePeopleSearch(query);
+  const { opening, problem, open } = useOpenPerson();
+  const headingId = useId();
+  const people =
+    state.kind === 'results' ? state.items.filter((p) => !listedIds.has(p.accountId)) : [];
+
+  return (
+    <section aria-labelledby={headingId} className={styles.searchSection}>
+      <h2 id={headingId} className={styles.searchHeading}>
+        People
+      </h2>
+      <p role="status" aria-live="polite" className={styles.peopleState}>
+        {problem ??
+          (state.kind === 'loading'
+            ? 'Searching…'
+            : state.kind === 'error'
+              ? state.text
+              : state.kind === 'results' && !people.length
+                ? 'No users found.'
+                : '')}
+      </p>
+      {people.length ? (
+        <ul className={styles.list}>
+          {people.map((person) => {
+            const online = contacts.get(person.accountId) ?? false;
+            return (
+              <li key={person.accountId}>
+                <button
+                  type="button"
+                  className={`${styles.item} ${styles.personItem}`}
+                  aria-disabled={opening !== null || undefined}
+                  data-testid="person-result"
+                  onClick={() => void open(person)}
+                >
+                  <Avatar
+                    name={person.displayName}
+                    tone={toneOf(person.displayName)}
+                    online={online}
+                  />
+                  <span className={styles.itemBody}>
+                    <span className={styles.itemName}>{person.displayName}</span>
+                    <span className={`${styles.itemPreview} ${styles.username}`}>
+                      @{person.username}
+                    </span>
+                  </span>
+                  <span className={styles.visuallyHidden}>
+                    {`, ${opening === person.accountId ? 'opening chat' : 'start a private chat'}${online ? ', online' : ''}`}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {state.kind === 'results' && state.nextCursor ? (
+        <button type="button" className={styles.loadOlder} onClick={() => void more()}>
+          Show more
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+function PeopleSearch({ onOpened }: { onOpened: () => void }) {
+  const [query, setQuery] = useState('');
+  const { state, more } = usePeopleSearch(query);
+  const { opening, problem, open } = useOpenPerson(onOpened);
+  const fieldId = useId();
+  const hintId = useId();
 
   return (
     <div className={styles.peopleSearch}>
@@ -253,18 +374,19 @@ function PeopleSearch({ onOpened }: { onOpened: () => void }) {
         />
       </div>
       <p id={hintId} className={styles.fieldHint}>
-        Type at least 3 characters. Only people who chose to be found appear here.
+        Start typing a name or username. Only people who chose to be found appear here.
       </p>
       <div role="status" aria-live="polite" className={styles.peopleState}>
-        {state.kind === 'loading'
-          ? 'Searching…'
-          : state.kind === 'error'
-            ? state.text
-            : state.kind === 'results' && !state.items.length
-              ? 'No one found. Check the spelling, or try their username.'
-              : state.kind === 'results'
-                ? `${state.items.length}${state.nextCursor ? '+' : ''} found`
-                : ''}
+        {problem ??
+          (state.kind === 'loading'
+            ? 'Searching…'
+            : state.kind === 'error'
+              ? state.text
+              : state.kind === 'results' && !state.items.length
+                ? 'No users found.'
+                : state.kind === 'results'
+                  ? `${state.items.length}${state.nextCursor ? '+' : ''} found`
+                  : '')}
       </div>
       {state.kind === 'results' && state.items.length ? (
         <ul className={styles.people}>
@@ -280,7 +402,7 @@ function PeopleSearch({ onOpened }: { onOpened: () => void }) {
                 className={styles.primaryButton}
                 aria-label={`Message ${person.displayName}`}
                 aria-disabled={opening !== null || undefined}
-                onClick={() => opening === null && void open(person)}
+                onClick={() => void open(person)}
               >
                 {opening === person.accountId ? 'Opening…' : 'Message'}
               </button>

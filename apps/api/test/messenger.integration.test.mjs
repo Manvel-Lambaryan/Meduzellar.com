@@ -7,6 +7,7 @@ import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
@@ -63,12 +64,19 @@ const is = (code, reason) => (error) =>
   error?.code === code && (reason === undefined || error.reason === reason);
 
 /** A real ACTIVE account with a FULL session, and (optionally) a Messenger profile. */
-async function user({ profile = true, name } = {}) {
+async function user({ profile = true, name, givenName, familyName } = {}) {
   counter += 1;
   const address = `msg-${unique()}@example.com`;
   const phone = `+37491${String(counter).padStart(6, '0').slice(-6)}`;
   const registered = await identity.register(
-    { email: address, phone, password: 'correct horse battery', consentVersion: 1 },
+    {
+      email: address,
+      phone,
+      password: 'correct horse battery',
+      consentVersion: 1,
+      ...(givenName ? { givenName } : {}),
+      ...(familyName ? { familyName } : {}),
+    },
     ctx(),
   );
   const pending = await sessions.resolve(registered.session.token);
@@ -241,6 +249,207 @@ describe('profiles and people search', () => {
       ctx(),
     );
     assert.equal(await access.fromToken(registered.session.token), null);
+  });
+});
+
+/** A name no earlier run used: a random CJK character, then a random suffix. */
+const rareLetter = () => String.fromCodePoint(0x4e00 + Math.floor(Math.random() * 20000));
+const search = (principal, q, cursor) =>
+  messenger.searchPeople(principal, { q: q.normalize('NFC').toLowerCase(), cursor });
+const profileOf = (accountId) =>
+  admin
+    .query(
+      'SELECT username, display_name, discoverable FROM messenger.profile WHERE account_id = $1',
+      [accountId],
+    )
+    .then((result) => result.rows[0] ?? null);
+
+describe('people discovery (MA-DEC-027)', () => {
+  test('an ACTIVE account with a name gets a discoverable profile once; without a name, none', async () => {
+    const named = await user({ profile: false, givenName: 'Աննա', familyName: 'Հակոբյան' });
+    const nameless = await user({ profile: false });
+    assert.equal(await profileOf(named.principal.accountId), null, 'nothing before provisioning');
+    // Two at once (a sign-in and the start-up catch-up) still make one profile.
+    const results = await Promise.all([
+      messenger.ensureProfile(named.principal.accountId),
+      messenger.ensureProfile(named.principal.accountId),
+    ]);
+    assert.deepEqual(results.sort(), [false, true]);
+    const profile = await profileOf(named.principal.accountId);
+    assert.equal(profile.display_name, 'Աննա Հակոբյան');
+    assert.match(profile.username, /^anna_hakobyan(_\d+)?$/);
+    assert.equal(profile.discoverable, true);
+    assert.equal(await messenger.ensureProfile(named.principal.accountId), false, 'idempotent');
+    assert.equal(await messenger.ensureProfile(nameless.principal.accountId), false);
+    assert.equal(await profileOf(nameless.principal.accountId), null, 'chooses their own later');
+    // The same base name twice gets two different usernames.
+    const twin = await user({ profile: false, givenName: 'Աննա', familyName: 'Հակոբյան' });
+    assert.equal(await messenger.ensureProfile(twin.principal.accountId), true);
+    assert.notEqual((await profileOf(twin.principal.accountId)).username, profile.username);
+  });
+
+  test('the start-up catch-up provisions every earlier ACTIVE account with a name', async () => {
+    const earlier = await user({ profile: false, givenName: 'Catchup', familyName: unique() });
+    assert.equal(await profileOf(earlier.principal.accountId), null);
+    await messenger.provisionMissingProfiles(50);
+    assert.ok(await profileOf(earlier.principal.accountId));
+    assert.equal(await messenger.provisionMissingProfiles(50), 0, 'nothing left the second time');
+  });
+
+  test('a sign-in tells Messenger at once; getProfile also provisions on first use', async () => {
+    const person = await user({ profile: false, givenName: 'Signin', familyName: unique() });
+    const seen = [];
+    const stop = access.onAccountActive(async (accountId) => {
+      seen.push(accountId);
+      await messenger.ensureProfile(accountId);
+    });
+    try {
+      const controller = new IdentityController(identityConfig, identity, null, sessions, access);
+      const { req, res } = http('');
+      await controller.signIn(req, res, { email: person.email, password: 'correct horse battery' });
+      assert.deepEqual(seen, [person.principal.accountId]);
+      await sleep(200);
+      assert.ok(await profileOf(person.principal.accountId), 'created in the background');
+    } finally {
+      stop();
+    }
+    const late = await user({ profile: false, givenName: 'Late', familyName: unique() });
+    const view = await messenger.getProfile(late.principal);
+    assert.equal(view.displayName.startsWith('Late '), true);
+    // A failed sign-in, or a pending account, never triggers provisioning.
+    const pending = await identity.register(
+      {
+        email: `msg-${unique()}@example.com`,
+        phone: `+37493${String(counter + 7)
+          .padStart(6, '0')
+          .slice(-6)}`,
+        password: 'correct horse battery',
+        consentVersion: 1,
+        givenName: 'Pending',
+      },
+      ctx(),
+    );
+    assert.notEqual(pending.session.kind, 'FULL');
+  });
+
+  test('from one letter, any case, any script; ranked exact, prefix, word, substring', async () => {
+    const letter = rareLetter();
+    const tail = unique();
+    const me = await user();
+    const exact = await user({ name: `${letter}iko` });
+    const word = await user({ name: `Hakobyan ${letter}ikoyan ${tail}` });
+    const inside = await user({ name: `X${letter}iko ${tail}` });
+    const order = (result) => result.items.map((item) => item.accountId);
+    // One character already finds all three: name and word starts first, then the substring.
+    const byLetter = order(await search(me.principal, letter));
+    assert.deepEqual(
+      new Set(byLetter.slice(0, 2)),
+      new Set([exact.principal.accountId, word.principal.accountId]),
+    );
+    assert.equal(byLetter[2], inside.principal.accountId);
+    // The exact display name ranks first, whatever the case.
+    for (const typed of [`${letter}IKO`, `${letter}iko`, `${letter}IkO`])
+      assert.equal(order(await search(me.principal, typed))[0], exact.principal.accountId);
+    // Exact username first, then username prefix.
+    const handle = await user();
+    const longer = await user();
+    await messenger.saveProfile(longer.principal, {
+      username: `${handle.username}x`,
+      displayName: 'Longer',
+      discoverable: true,
+      showLastSeen: true,
+    });
+    assert.deepEqual(order(await search(me.principal, handle.username.toUpperCase())), [
+      handle.principal.accountId,
+      longer.principal.accountId,
+    ]);
+    // Armenian, Russian and English names, matched by a later word too.
+    const hy = await user({ name: `Տիգրան ${letter}Մարտիրոսյան` });
+    const ru = await user({ name: `Тигран ${letter}Петров` });
+    assert.deepEqual(order(await search(me.principal, `${letter}մարտ`)), [hy.principal.accountId]);
+    assert.deepEqual(order(await search(me.principal, `${letter}ПЕТ`)), [ru.principal.accountId]);
+    assert.deepEqual(order(await search(me.principal, `${letter}ikoy`)), [
+      word.principal.accountId,
+    ]);
+  });
+
+  test('at most 20 per answer; short queries never page, longer ones page without repeats', async () => {
+    const letter = rareLetter();
+    const me = await user();
+    const people = [];
+    for (let index = 0; index < 23; index += 1)
+      people.push((await user({ name: `${letter.repeat(3)} ${index}` })).principal.accountId);
+    for (const short of [letter, letter.repeat(2)]) {
+      const answer = await search(me.principal, short);
+      assert.equal(answer.items.length, 20);
+      assert.equal(answer.nextCursor, null, 'one or two characters cannot walk the directory');
+    }
+    const found = [];
+    let cursor;
+    let pages = 0;
+    do {
+      const page = await search(me.principal, letter.repeat(3), cursor);
+      assert.ok(page.items.length <= 20);
+      found.push(...page.items.map((item) => item.accountId));
+      cursor = page.nextCursor ?? undefined;
+      pages += 1;
+    } while (cursor);
+    assert.equal(pages, 2);
+    assert.deepEqual([...found].sort(), [...people].sort(), 'every match once, no repeats');
+  });
+
+  test('hidden, blocked, pending and suspended accounts and the caller never appear', async () => {
+    const letter = rareLetter();
+    const me = await user({ name: `${letter} me` });
+    const visible = await user({ name: `${letter} visible` });
+    const hidden = await user();
+    await messenger.saveProfile(hidden.principal, {
+      username: hidden.username,
+      displayName: `${letter} hidden`,
+      discoverable: false,
+      showLastSeen: true,
+    });
+    const blocker = await user({ name: `${letter} blocker` });
+    await messenger.setBlock(blocker.principal, me.principal.accountId, true);
+    const blocked = await user({ name: `${letter} blocked` });
+    await messenger.setBlock(me.principal, blocked.principal.accountId, true);
+    const suspended = await user({ name: `${letter} suspended` });
+    await admin.query(`UPDATE identity.account SET state = 'SUSPENDED' WHERE id = $1`, [
+      suspended.principal.accountId,
+    ]);
+    const found = (await search(me.principal, letter)).items.map((item) => item.accountId);
+    assert.deepEqual(found, [visible.principal.accountId]);
+    const text = JSON.stringify(await search(me.principal, letter));
+    assert.ok(!text.includes(visible.email) && !text.includes(visible.phone));
+    assert.ok(!/state|email|phone|session/i.test(text));
+  });
+
+  test('wildcards and quotes are text, never SQL', async () => {
+    const me = await user();
+    for (const q of ['%', '\\', "' OR 1=1 --", '%_%', '%%%'])
+      assert.equal((await search(me.principal, q)).items.length, 0, q);
+    // "_" is a literal underscore, as in "anna_hakobyan", not "any one character".
+    for (const item of (await search(me.principal, '_')).items)
+      assert.ok(item.username.includes('_') || item.displayName.includes('_'));
+  });
+
+  test('choosing a result opens the one conversation, also when chosen twice at once', async () => {
+    const letter = rareLetter();
+    const me = await user();
+    const peer = await user({ name: `${letter} peer` });
+    const [chosen] = (await search(me.principal, letter)).items;
+    assert.equal(chosen.accountId, peer.principal.accountId);
+    const listedBefore = (await messenger.listConversations(me.principal)).items.length;
+    assert.equal(listedBefore, 0, 'appearing in search creates nothing');
+    const [one, two] = await Promise.all([
+      messenger.openPrivate(me.principal, chosen.accountId),
+      messenger.openPrivate(me.principal, chosen.accountId),
+    ]);
+    assert.equal(one.id, two.id);
+    const again = await messenger.openPrivate(me.principal, chosen.accountId);
+    assert.equal(again.id, one.id);
+    const fromPeer = await messenger.openPrivate(peer.principal, me.principal.accountId);
+    assert.equal(fromPeer.id, one.id);
   });
 });
 

@@ -237,10 +237,47 @@ const liveConversation = {
   canSend: true,
 };
 
+/**
+ * A few discoverable people for the Chats search, in the shape GET messenger/people answers.
+ * Matching here is only a stand-in; ranking and privacy are proven against the real database.
+ */
+export const directory = [
+  { accountId: peerId, username: 'arman', displayName: liveChat.name },
+  {
+    accountId: '0193a000-0000-7000-8000-0000000000a2',
+    username: 'tiko',
+    displayName: 'Tiko Hakobyan',
+  },
+  {
+    accountId: '0193a000-0000-7000-8000-0000000000a3',
+    username: 'tigran_m',
+    displayName: 'Տիգրան Մարտիրոսյան',
+  },
+  {
+    accountId: '0193a000-0000-7000-8000-0000000000a4',
+    username: 'tigran_p',
+    displayName: 'Тигран Петров',
+  },
+];
+
 function messengerAnswer(request: PwRequest): MockAnswer | null {
   const { pathname } = new URL(request.url());
   const method = request.method();
   const conversation = `/api/v1/conversations/${liveChat.id}`;
+
+  if (method === 'GET' && pathname === '/api/v1/messenger/people') {
+    const q = (new URL(request.url()).searchParams.get('q') ?? '').toLocaleLowerCase();
+    return {
+      json: {
+        items: directory.filter((person) =>
+          [person.username, person.displayName.toLocaleLowerCase()].some((text) =>
+            text.includes(q),
+          ),
+        ),
+        nextCursor: null,
+      },
+    };
+  }
 
   if (
     method === 'GET' &&

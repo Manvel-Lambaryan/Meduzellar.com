@@ -4,7 +4,7 @@
 
 ## Granted
 
-- Messenger module in `apps/api` (modular monolith, no separate service): private 1-to-1 conversations, messages, receipts, edits, deletions, blocks, report references, Messenger public profiles (username and display name) and people search.
+- Messenger module in `apps/api` (modular monolith, no separate service): private 1-to-1 conversations, messages, receipts, edits, deletions, blocks, report references, Messenger public profiles (username and display name) and people search. Since [MA-DEC-027](DECISION_REGISTER_HY.md) every ACTIVE account with a name gets its public profile automatically.
 - Development migration in the `messenger` schema (ADR-013/015) and the runtime role `mdz_api_messenger` (ADR-014) for local databases.
 - Real-time gateway with Socket.IO on the API's persistent Node process, Redis for socket coordination, presence, typing relay, socket tickets and rate limits.
 - Connecting the private part of the `/chat` UI to this backend.
@@ -55,6 +55,7 @@ Errors use the envelope `{error: {code, message, correlationId, reason?, retryAf
 | `GET messenger/profile`                                        | —                                                                     | `{profile \| null}`                                                                                                         |
 | `PUT messenger/profile`                                        | `{username, displayName, discoverable?, showLastSeen?}`               | `{profile}`; 409 `USERNAME_TAKEN`                                                                                           |
 | `GET messenger/people`                                         | `q` (3–32, leading `@` ignored), `cursor`                             | `{items: [{accountId, username, displayName}], nextCursor}`; discoverable, active, not blocked either way, never the viewer |
+| `GET messenger/people` (since MA-DEC-027, 2026-12-09)          | `q` (1–64, any script, case-insensitive, leading `@` ignored), `cursor` (`<rank>:<username>`, only for 3+ characters) | Up to 20 `{accountId, username, displayName}`, ranked: exact username, exact display name, username prefix, name or word prefix, substring; ties by username. Same privacy rules |
 | `POST messenger/socket-tickets`                                | `{}`                                                                  | 201 `{ticket, expiresAt, path}`: single use, 60 s                                                                           |
 | `POST messenger/blocks` / `DELETE messenger/blocks/:accountId` | `{accountId}`                                                         | 204                                                                                                                         |
 | `POST messenger/reports`                                       | `{conversationId, messageId?, reason}`                                | 201 `{id}`                                                                                                                  |
@@ -69,7 +70,7 @@ Errors use the envelope `{error: {code, message, correlationId, reason?, retryAf
 
 `ConversationView`: `id, kind, peer {accountId, username, displayName, online, lastSeenAt}, lastSequence, lastMessageAt, delivered, read, peerDelivered, peerRead, unread, lastMessage, blockedByMe, canSend`. `MessageView`: `id, conversationId, sequence, senderAccountId, mine, clientMessageId (own only), state, text (null when deleted), revision, createdAt, editedAt, deletedAt`.
 
-Rate limits per account (Redis): search 30/min, open 20/min, send 30/10 s, edit/delete 60/min, receipts 240/min, profile 10/min, tickets 30/min, blocks 30/h, reports 10/h.
+Rate limits per account (Redis): search 30/min (90/min and 600/h since MA-DEC-027), open 20/min, send 30/10 s, edit/delete 60/min, receipts 240/min, profile 10/min, tickets 30/min, blocks 30/h, reports 10/h.
 
 ## Socket.IO contract
 

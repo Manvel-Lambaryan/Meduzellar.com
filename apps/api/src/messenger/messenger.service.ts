@@ -1,17 +1,24 @@
 import { uuidv7 } from '../identity/crypto.js';
-import type { Principal } from '../identity/access.js';
+import type { Principal, PublicName } from '../identity/access.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import type { Message, MessengerProfile } from '../generated/prisma/client.js';
 import type { MessageContent } from './content.js';
 import { MessengerError } from './errors.js';
 import type { MessengerLimits } from './limits.js';
-import { likePrefix } from './rules.js';
+import { displayNameOf, usernameCandidates } from './profile-seed.js';
+import { likeLiteral } from './rules.js';
 import type { MessengerStore, Tx } from './store.js';
 
 /** What Messenger needs from Identity (IdentityAccess implements it). */
 export type AccountEligibility = {
   activeAccounts(ids: readonly string[]): Promise<Set<string>>;
+  /** Names of ACTIVE accounts, only to create their public profile (MA-DEC-027). */
+  publicNames(ids: readonly string[]): Promise<Map<string, PublicName>>;
+  activeAccountPage(after: string | null, limit: number): Promise<string[]>;
 };
+
+/** At most this many people per search answer (autocomplete). */
+const searchPageSize = 20;
 
 /** Online state from the real-time layer (Redis); empty when it cannot answer. */
 export type PresenceReader = { online(ids: readonly string[]): Promise<Set<string>> };
@@ -91,6 +98,8 @@ export class MessengerService {
   // ─── profiles and people ───────────────────────────────────────────────────
 
   async getProfile(principal: Principal): Promise<ProfileView | null> {
+    // An account that became ACTIVE before MA-DEC-027 gets its profile on first use.
+    await this.ensureProfile(principal.accountId);
     const profile = await this.store.read((client) =>
       client.messengerProfile.findUnique({ where: { accountId: principal.accountId } }),
     );
@@ -119,38 +128,113 @@ export class MessengerService {
   }
 
   /**
-   * Prefix search over public usernames and display names. Minimum 3 characters, 10 results a
-   * page, rate-limited, never the caller, never someone either side blocked, only discoverable
-   * profiles of ACTIVE accounts. Answers carry no email, phone or account state.
+   * Gives an ACTIVE account its public Messenger profile if it has none (MA-DEC-027): the name
+   * it gave Identity, a username derived from it, discoverable. Idempotent and race-safe; an
+   * account without a name is left to choose its own profile. Returns whether one was created.
+   */
+  async ensureProfile(accountId: string, known?: PublicName): Promise<boolean> {
+    const exists = () =>
+      this.store.read((client) =>
+        client.messengerProfile.findUnique({ where: { accountId }, select: { accountId: true } }),
+      );
+    if (await exists()) return false;
+    const name = known ?? (await this.identity.publicNames([accountId])).get(accountId);
+    if (!name) return false;
+    const displayName = displayNameOf(name.givenName, name.familyName);
+    if (!displayName) return false;
+    for (const username of usernameCandidates(displayName)) {
+      try {
+        await this.store.read((client) =>
+          client.messengerProfile.create({ data: { accountId, username, displayName } }),
+        );
+        return true;
+      } catch (error) {
+        if (!(error instanceof OwnerDatabaseError && error.kind === 'CONFLICT')) throw error;
+        // Either the profile appeared meanwhile (another request) or the username is taken.
+        if (await exists()) return false;
+      }
+    }
+    return false;
+  }
+
+  /** Creates the missing public profiles of every ACTIVE account, page by page (MA-DEC-027). */
+  async provisionMissingProfiles(pageSize = 500): Promise<number> {
+    let created = 0;
+    let after: string | null = null;
+    for (;;) {
+      const ids: string[] = await this.identity.activeAccountPage(after, pageSize);
+      if (!ids.length) return created;
+      after = ids.at(-1)!;
+      const have = await this.store.read((client) =>
+        client.messengerProfile.findMany({
+          where: { accountId: { in: ids } },
+          select: { accountId: true },
+        }),
+      );
+      const known = new Set(have.map((row) => row.accountId));
+      const names = await this.identity.publicNames(ids.filter((id) => !known.has(id)));
+      for (const [accountId, name] of names)
+        if (await this.ensureProfile(accountId, name)) created += 1;
+      if (ids.length < pageSize) return created;
+    }
+  }
+
+  /**
+   * People search for autocomplete, from one character. Case-insensitive over usernames and
+   * display names in any script; ranked: exact username, exact display name, username prefix,
+   * display-name or name-word prefix, then any substring; ties by username. 20 results; a cursor
+   * only from three characters (fewer cannot page through everyone). Rate-limited, never the
+   * caller, never someone either side blocked, only discoverable profiles of ACTIVE accounts.
+   * Answers carry no email, phone or account state. `q` is already NFC, trimmed and lower case.
    */
   async searchPeople(
     principal: Principal,
     query: { q: string; cursor?: string | undefined },
   ): Promise<{ items: PersonView[]; nextCursor: string | null }> {
     await this.limits.consume('search', principal.accountId);
-    const pattern = likePrefix(query.q);
-    const after = query.cursor ?? '';
-    const pageSize = 10;
+    await this.limits.consume('searchHour', principal.accountId);
+    const q = query.q;
+    const literal = likeLiteral(q);
+    const pageable = [...q].length >= 3;
+    const [afterRank, afterUsername] =
+      pageable && query.cursor
+        ? [Number(query.cursor.slice(0, 1)), query.cursor.slice(2)]
+        : [-1, ''];
     const rows = await this.store.read(
       (client) =>
-        client.$queryRaw<Array<{ account_id: string; username: string; display_name: string }>>`
-        SELECT p.account_id, p.username, p.display_name
-          FROM messenger.profile p
-         WHERE p.discoverable
-           AND p.account_id <> ${principal.accountId}::uuid
-           AND (p.username LIKE ${pattern} OR lower(p.display_name) LIKE ${pattern})
-           AND p.username > ${after}
-           AND NOT EXISTS (
-             SELECT 1 FROM messenger.block b
-              WHERE (b.blocker_account_id = ${principal.accountId}::uuid
-                     AND b.blocked_account_id = p.account_id)
-                 OR (b.blocker_account_id = p.account_id
-                     AND b.blocked_account_id = ${principal.accountId}::uuid))
-         ORDER BY p.username
-         LIMIT ${pageSize + 1}`,
+        client.$queryRaw<
+          Array<{ account_id: string; username: string; display_name: string; rank: number }>
+        >`
+        SELECT s.account_id, s.username, s.display_name, s.rank
+          FROM (
+            SELECT p.account_id, p.username, p.display_name,
+                   CASE
+                     WHEN p.username = ${q} THEN 0
+                     WHEN lower(p.display_name) = ${q} THEN 1
+                     WHEN p.username LIKE ${literal + '%'} THEN 2
+                     WHEN ' ' || translate(lower(p.display_name), '-_.', '   ')
+                          LIKE ${'% ' + literal + '%'} THEN 3
+                     ELSE 4
+                   END AS rank
+              FROM messenger.profile p
+             WHERE p.discoverable
+               AND p.account_id <> ${principal.accountId}::uuid
+               AND (p.username LIKE ${'%' + literal + '%'}
+                    OR lower(p.display_name) LIKE ${'%' + literal + '%'})
+               AND NOT EXISTS (
+                 SELECT 1 FROM messenger.block b
+                  WHERE (b.blocker_account_id = ${principal.accountId}::uuid
+                         AND b.blocked_account_id = p.account_id)
+                     OR (b.blocker_account_id = p.account_id
+                         AND b.blocked_account_id = ${principal.accountId}::uuid))
+          ) s
+         WHERE (s.rank, s.username) > (${afterRank}::int, ${afterUsername})
+         ORDER BY s.rank, s.username
+         LIMIT ${searchPageSize + 1}`,
     );
-    const page = rows.slice(0, pageSize);
+    const page = rows.slice(0, searchPageSize);
     const active = await this.identity.activeAccounts(page.map((row) => row.account_id));
+    const last = page.at(-1);
     return {
       items: page
         .filter((row) => active.has(row.account_id))
@@ -159,7 +243,8 @@ export class MessengerService {
           username: row.username,
           displayName: row.display_name,
         })),
-      nextCursor: rows.length > pageSize ? page.at(-1)!.username : null,
+      nextCursor:
+        pageable && rows.length > searchPageSize && last ? `${last.rank}:${last.username}` : null,
     };
   }
 
