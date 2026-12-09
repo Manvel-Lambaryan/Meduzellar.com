@@ -2,10 +2,10 @@
 
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { SiteHeader } from '../../components/site-header/site-header';
 import { ThemeProvider, useTheme } from '../../components/theme/theme';
 import { ChatProvider } from './chat-state';
 import { ConversationSidebar } from './conversation-sidebar';
-import { GlobalHeader } from './global-header';
 import { MessengerProvider } from './live/messenger-state';
 import { NavigationRail } from './navigation-rail';
 import styles from './chat.module.css';
@@ -47,7 +47,12 @@ function ChatFrame({ children }: { children: ReactNode }) {
       <a href="#chat-main" className={styles.skipLink}>
         Skip to conversation
       </a>
-      <GlobalHeader />
+      <div className={styles.siteBar}>
+        <SiteHeader
+          signedIn
+          badge={{ label: 'Preview', detail: 'groups, channels and AI are samples' }}
+        />
+      </div>
       <NavigationRail />
       <ConversationSidebar selectedId={selectedId} />
       <main id="chat-main" className={styles.main} tabIndex={-1}>

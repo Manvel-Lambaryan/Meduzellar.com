@@ -1,0 +1,559 @@
+/* The real navigation bar: glass, rounded below, following the light or dark theme. */
+.header {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  min-block-size: 4rem;
+  padding: 0.5rem clamp(1rem, 2.5vw, 2.5rem);
+  background: linear-gradient(180deg, var(--sh-bg1), var(--sh-bg2));
+  border-block-end: 1px solid var(--sh-edge);
+  box-shadow: 0 0.75rem 2rem -1.25rem #1a7bff80;
+  color: var(--sh-fg);
+  border-end-start-radius: 1.5rem;
+  border-end-end-radius: 1.5rem;
+  --sh-bg1: light-dark(#ffffff, #02112e);
+  --sh-bg2: light-dark(#f1f5fd, #01102b);
+  --sh-edge: light-dark(#c9d7f0, #1d3f84);
+  --sh-fg: light-dark(#0b1f44, #e7f0ff);
+  --sh-strong: light-dark(#0b1f44, #ffffff);
+  --sh-soft: light-dark(#3d5683, #b9cdee);
+  --sh-tint: light-dark(#0b2a6a14, #ffffff14);
+  --sh-line: light-dark(#b7c8e6, #27508f);
+  --sh-panel: light-dark(#ffffff, #04183d);
+  --sh-back: light-dark(#ffffffb3, #00061a66);
+  --sh-accent: light-dark(#1b62e4, #8fd8ff);
+  --sh-ring: light-dark(#1b62e4, #91e8ff);
+}
+
+.logo {
+  flex: none;
+  display: block;
+  inline-size: 9.5rem;
+  border-radius: 0.5rem;
+}
+
+.logo img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+}
+
+.logo:focus-visible,
+.link:focus-visible,
+.iconButton:focus-visible,
+.accountTrigger:focus-visible,
+.menuItem:focus-visible,
+.search input:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 2px;
+}
+
+.nav {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.nav ul {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid transparent;
+  border-radius: 99rem;
+  background: none;
+  color: var(--sh-soft);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.link:hover {
+  background: var(--sh-tint);
+  color: var(--sh-strong);
+  transform: translateY(-1px);
+}
+
+.link:active {
+  transform: translateY(0);
+}
+
+.link[aria-current='page'] {
+  border-color: #3f86ff66;
+  background: linear-gradient(180deg, #2d7bff38, #1b62e41f);
+  color: var(--sh-strong);
+  font-weight: 650;
+  box-shadow:
+    0 0 1.25rem -0.25rem #2d7bff99,
+    inset 0 1px 0 #ffffff26;
+}
+
+.link[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 22%;
+  inset-block-end: -0.1875rem;
+  block-size: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--sh-accent), transparent);
+}
+
+.link[aria-current='page'] svg {
+  color: var(--sh-accent);
+}
+
+.link svg,
+.iconButton svg,
+.search svg,
+.menuItem svg,
+.accountTrigger svg {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.search {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  inline-size: clamp(9rem, 13vw, 12rem);
+  min-block-size: 2.25rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--sh-line);
+  border-radius: 99rem;
+  /* Frosted glass: whatever is behind it is blurred. */
+  background: var(--sh-tint);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  color: var(--sh-soft);
+  transition:
+    inline-size 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.search:focus-within {
+  inline-size: clamp(12rem, 20vw, 17rem);
+}
+
+/* While searching, the page behind the bar is blurred and dimmed. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  /* Inside the header's own stacking context: behind its content, above the page. */
+  z-index: -1;
+  background: var(--sh-back);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.search input {
+  flex: 1;
+  min-inline-size: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--sh-strong);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.search input::placeholder {
+  color: var(--sh-soft);
+}
+
+.search:focus-within {
+  border-color: var(--sh-ring);
+}
+
+/* The pill itself shows the focus. */
+.search input:focus-visible {
+  outline: 0;
+}
+
+.search kbd {
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--sh-tint);
+  font: inherit;
+  font-size: 0.6875rem;
+}
+
+.actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.iconButton,
+.accountTrigger {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  border: 0;
+  border-radius: 99rem;
+  background: none;
+  color: var(--sh-soft);
+  cursor: pointer;
+}
+
+.iconButton:hover,
+.accountTrigger:hover {
+  background: var(--sh-tint);
+  color: var(--sh-strong);
+}
+
+.theme {
+  display: inline-flex;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--sh-line);
+  border-radius: 99rem;
+}
+
+.theme button {
+  display: grid;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border: 0;
+  border-radius: 99rem;
+  background: none;
+  color: var(--sh-soft);
+  cursor: pointer;
+}
+
+.theme button[aria-pressed='true'] {
+  background: #1b62e4;
+  color: #ffffff;
+}
+
+.theme button:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 1px;
+}
+
+.theme svg {
+  inline-size: 1.0625rem;
+  block-size: 1.0625rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.account {
+  position: relative;
+}
+
+.accountTrigger {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding-inline: 0.25rem 0.5rem;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1fa3ff, #2347d8);
+  color: #ffffff;
+}
+
+.chevron {
+  inline-size: 0.875rem !important;
+  block-size: 0.875rem !important;
+}
+
+.panel {
+  position: absolute;
+  inset-block-start: calc(100% + 0.5rem);
+  inset-inline-end: 0;
+  z-index: 10;
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 13rem;
+  padding: 0.5rem;
+  border: 1px solid var(--sh-line);
+  border-radius: 1rem;
+  background: var(--sh-panel);
+  box-shadow: 0 1rem 2rem #00000066;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panelTitle {
+  margin: 0;
+  padding: 0.375rem 0.625rem;
+  color: var(--sh-soft);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: 2.75rem;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  color: var(--sh-fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.menuItem:hover {
+  background: var(--sh-tint);
+}
+
+.visuallyHidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Laptops: one row still, with tighter links (no icons) and a smaller search. */
+@media (max-width: 105rem) {
+  .header {
+    gap: 1rem;
+  }
+
+  .logo {
+    inline-size: 8.5rem;
+  }
+
+  .link {
+    padding: 0 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .link svg {
+    display: none;
+  }
+
+  .search {
+    inline-size: 9rem;
+  }
+}
+
+/* Narrower than a wide screen: logo, search and account share the top row, and the links take
+   their own row, so nothing overlaps. */
+@media (max-width: 92rem) {
+  .header {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    min-block-size: 0;
+    padding-block: 0.5rem 0.25rem;
+  }
+
+  .logo {
+    order: 1;
+    inline-size: 8.5rem;
+  }
+
+  .search {
+    order: 2;
+    flex: 0 1 12rem;
+    inline-size: auto;
+    max-inline-size: 14rem;
+  }
+
+  .search:focus-within {
+    flex-basis: 16rem;
+    max-inline-size: 20rem;
+  }
+
+  .actions {
+    order: 3;
+    margin-inline-start: auto;
+  }
+
+  .nav {
+    order: 4;
+    flex: 1 0 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .link {
+    padding: 0 0.75rem;
+    font-size: 0.9375rem;
+  }
+
+  .link svg {
+    display: inline;
+  }
+}
+
+/* Tablets: tighter links so all six stay in view. */
+@media (max-width: 56rem) {
+  .link {
+    padding: 0 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .link svg {
+    display: none;
+  }
+}
+
+/* Phones: every link stays in view, on two rows. */
+@media (max-width: 40rem) {
+  .logo {
+    inline-size: 7.5rem;
+  }
+
+  .search {
+    order: 3;
+    flex: 1 0 100%;
+    max-inline-size: none;
+  }
+
+  .actions {
+    order: 2;
+  }
+
+  .nav {
+    overflow: visible;
+  }
+
+  .nav ul {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .link {
+    min-block-size: 2.75rem;
+    padding: 0 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .link svg {
+    display: none;
+  }
+}
+
+@media (max-width: 30rem) {
+  .theme button {
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .link[aria-current='page']::after {
+    background: Highlight;
+  }
+}
+
+.signIn {
+  display: inline-grid;
+  place-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: 1.125rem;
+  border-radius: 99rem;
+  background: linear-gradient(135deg, #2d8bff, #1b4fd8);
+  color: #ffffff;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.signIn:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 2px;
+}
+
+.badge {
+  flex: none;
+  margin: 0;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--sh-line);
+  border-radius: 99rem;
+  background: var(--sh-tint);
+  color: var(--sh-soft);
+  font-size: 0.75rem;
+}
+
+.toast {
+  position: absolute;
+  inset-block-start: calc(100% + 0.5rem);
+  inset-inline: 1rem;
+  z-index: 6;
+  inline-size: fit-content;
+  max-inline-size: calc(100% - 2rem);
+  margin-inline: auto;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--sh-line);
+  border-radius: 99rem;
+  background: var(--sh-panel);
+  color: var(--sh-fg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.toast[data-visible] {
+  opacity: 1;
+}
+
+/* The bar stays in view while the page scrolls. */
+.header {
+  position: sticky;
+  inset-block-start: 0;
+}
+
+.badgeDetail {
+  display: none;
+}
+
+@media (min-width: 105rem) {
+  .badgeDetail {
+    display: inline;
+  }
+}

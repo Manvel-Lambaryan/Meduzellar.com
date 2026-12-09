@@ -31,3 +31,7 @@ The current Home Page is a **visual prototype**, not a production interface.
 ## Evidence
 
 [Full technical audit 2026-12-09](../audits/MEDUZELLAR_FULL_TECHNICAL_AUDIT_HY.md), findings F-01, F-02, F-05, F-06, and its remediation status section.
+
+## Update 2026-12-10: real navigation bar (development only)
+
+The picture's own header is cropped away; `/home` has a real HTML navigation bar: logo, Home, Marketplace, Jobs & Recruitment, Messages, Calls & Meetings, AI Assistant, search, notifications, light/dark switch and the account menu (Profile, Settings, Sign out). Links go only to pages that exist (`/marketplace`, `/chat`, `/chat/meduzellar-ai`); Jobs, Calls, search, notifications, Profile and Settings say they are not available yet. The five cards under the picture and the floating assistant are clickable areas over the drawn cards, with the same rule. Still a development-only prototype.

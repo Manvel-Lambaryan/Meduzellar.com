@@ -9,9 +9,11 @@
   /* Room for the button that hangs over the bottom edge. */
   margin-block-end: 1.5rem;
   padding-block-end: 2.75rem;
-  border-radius: 1.5rem;
-  background: light-dark(#ffffff, #0b1b3f);
-  box-shadow: 0 1rem 2.5rem light-dark(#1c2f5a1a, #00000066);
+  border: 1px solid light-dark(#cddcf0, #1d3a6e99);
+  border-radius: 1.25rem;
+  background: light-dark(#ffffffd1, #081633c7);
+  backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059);
   color: var(--ink);
   transition:
     translate 200ms ease,

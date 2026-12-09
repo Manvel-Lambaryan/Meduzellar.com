@@ -85,7 +85,8 @@ test('a seller creates a draft, edits it and finds it in the list', async ({ pag
   await page.getByLabel('Product Title').fill('Sapphire UI kit 2');
   await page.getByRole('button', { name: 'Save Draft' }).click();
   await expect(page.getByRole('status')).toHaveText('Draft saved.');
-  await page.getByRole('link', { name: 'My Products', exact: true }).click();
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('link', { name: 'My products', exact: true }).click();
   await expect(page.getByRole('link', { name: /Sapphire UI kit 2.*\$49\.50/ })).toBeVisible();
 });
 
@@ -121,7 +122,7 @@ for (const scheme of ['light', 'dark'] as const) {
 test('the brand wordmark loads', async ({ page }) => {
   await sellerApi(page);
   await page.goto('/seller');
-  const logo = page.locator('aside img');
+  const logo = page.locator('header img').first();
   await expect
     .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
@@ -287,6 +288,7 @@ test('a refused archive shows why and stays unstored', async ({ page }) => {
 test('the top bar shows whether this browser is signed in', async ({ page }) => {
   await sellerApi(page);
   await page.goto('/seller');
+  await page.getByRole('button', { name: 'Account' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 });
 

@@ -11,8 +11,6 @@
 }
 
 .hero {
-  /* The page behind the card: the notch is painted with it. */
-  --paper: light-dark(#eef3fd, #020b22);
   --round: 2rem;
   position: relative;
 }
@@ -26,11 +24,13 @@
   isolation: isolate;
   display: grid;
   align-content: center;
-  min-block-size: 26rem;
+  min-block-size: clamp(30rem, 62svh, 44rem);
   overflow: hidden;
   padding: 2rem clamp(1.25rem, 3vw, 2.75rem) 5.5rem;
+  border: 1px solid light-dark(#ffffffb3, #1d3a6e99);
   border-radius: var(--round);
-  background: #061a3a;
+  background: #061a3a8c;
+  backdrop-filter: blur(18px) saturate(1.2);
   color: #ffffff;
 }
 
@@ -304,31 +304,6 @@
   inset-inline-end: 0;
   padding: 0.625rem 0 0 0.625rem;
   border-start-start-radius: var(--round);
-  background: var(--paper);
-}
-
-/* The two inward curves where the notch meets the card. */
-.notch::before,
-.notch::after {
-  content: '';
-  position: absolute;
-  inline-size: var(--round);
-  block-size: var(--round);
-  background: radial-gradient(
-    circle at 0 0,
-    transparent var(--round),
-    var(--paper) calc(var(--round) + 0.5px)
-  );
-}
-
-.notch::before {
-  inset-block-end: 0;
-  inset-inline-end: 100%;
-}
-
-.notch::after {
-  inset-block-end: 100%;
-  inset-inline-end: 0;
 }
 
 .publish {
@@ -339,6 +314,7 @@
   padding-inline: 2rem;
   border-radius: 99rem;
   background: linear-gradient(135deg, #0a55d6, #5b34c9);
+  box-shadow: 0 0.5rem 1.5rem #0a55d666;
   color: #ffffff;
   font-weight: 800;
 }
@@ -426,11 +402,6 @@
     position: static;
     padding: 0.75rem 0 0;
     background: none;
-  }
-
-  .notch::before,
-  .notch::after {
-    display: none;
   }
 
   .publish {

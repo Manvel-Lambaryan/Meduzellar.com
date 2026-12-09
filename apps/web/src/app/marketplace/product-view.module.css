@@ -1,9 +1,9 @@
 /* Single product page, after the owner's reference. The background stays the shell's own. */
 
 .page {
-  --card: light-dark(#ffffff, #06142f);
-  --stage: light-dark(#e3ecfd, #0a1c3c);
-  --line: light-dark(#d5e1f7, #1d3a66);
+  --card: light-dark(#ffffffd1, #081633c7);
+  --stage: light-dark(#e3ecfdb3, #0a1c3ca6);
+  --line: light-dark(#cddcf0, #1d3a6e99);
   --text: var(--ink);
   --soft: var(--muted);
   --green: light-dark(#dcefc0, #cfe8a8);
@@ -288,6 +288,7 @@
   border: 1px solid var(--line);
   border-radius: 1rem;
   background: var(--card);
+  backdrop-filter: blur(18px) saturate(1.2);
   list-style: none;
   font-size: 0.875rem;
 }

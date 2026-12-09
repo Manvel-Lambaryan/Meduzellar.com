@@ -1,85 +1,42 @@
 /* Seller drafts (Marketplace M1). Colours and background come from the auth page tokens. */
 
-/* The reference is a calm pale surface, not the auth page's waves. */
+/* The same waves as the Chat page, light and dark, desktop and phone. */
 .page.page {
-  background: light-dark(#eef3fd, #020b22);
+  --waves-light: url('/brand/identity/waves-desktop-light.webp');
+  --waves-dark: url('/brand/identity/waves-desktop-dark.webp');
+  --waves: var(--waves-light);
+  background:
+    var(--waves) center / cover fixed no-repeat,
+    light-dark(#e9f2fe, #030a1d);
+}
+
+.page.page[data-theme='dark'] {
+  --waves: var(--waves-dark);
+}
+
+@media (prefers-color-scheme: dark) {
+  .page.page[data-theme='system'] {
+    --waves: var(--waves-dark);
+  }
+}
+
+:global(html[data-theme='dark']) .page.page[data-theme='system'] {
+  --waves: var(--waves-dark);
+}
+
+:global(html[data-theme='light']) .page.page[data-theme='system'] {
+  --waves: var(--waves-light);
+}
+
+@media (max-width: 47.99rem) {
+  .page.page {
+    --waves-light: url('/brand/identity/waves-mobile-light.webp');
+    --waves-dark: url('/brand/identity/waves-mobile-dark.webp');
+  }
 }
 
 .layout {
-  display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  min-block-size: 100svh;
-}
-
-/* Light glass, as in the catalog reference; deep blue in the dark theme. */
-.sidebar {
-  /* One screen tall and always in view; it scrolls by itself on a short screen. */
-  position: sticky;
-  inset-block-start: 0.5rem;
-  align-self: start;
-  box-sizing: border-box;
-  block-size: calc(100svh - 1rem);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  margin: 0.5rem;
-  padding: 1.25rem 0.75rem;
-  border: 1px solid light-dark(#ffffff, #36639d);
-  border-radius: 1.25rem;
-  background: light-dark(#ffffff99, #06142fd9);
-  box-shadow: 0 0.5rem 2rem light-dark(#1c4fa326, #00000059);
-  color: var(--ink);
-}
-
-.brand {
-  display: grid;
-  justify-items: center;
-  gap: 0.25rem;
-  font-size: 1.25rem;
-  color: light-dark(#0b2f9e, #f2f7ff);
-}
-
-.brand img {
-  inline-size: 5rem;
-  block-size: auto;
-}
-
-.nav {
-  display: grid;
-  gap: 0.125rem;
-}
-
-.nav :is(a, span) {
-  display: flex;
-  align-items: center;
-  gap: 0.875rem;
-  min-block-size: 44px;
-  padding-inline: 0.875rem;
-  border-radius: 0.75rem;
-  font-weight: 650;
-}
-
-.nav a:hover,
-.nav a[aria-current='page'] {
-  background: light-dark(#ffffff, #0a2a6b);
-  box-shadow: 0 0.25rem 1rem light-dark(#1c4fa326, #1aa0ff40);
-}
-
-.ecosystem {
-  display: grid;
-  justify-items: start;
-  gap: 0.5rem;
-  margin-block-start: auto;
-  padding: 1.125rem;
-  border-radius: 1rem;
-  background: linear-gradient(160deg, #04153d, #0a3a9c);
-  color: white;
-  font-size: 0.8125rem;
-}
-
-.ecosystem strong {
-  font-size: 1rem;
+  min-block-size: calc(100svh - 4rem);
 }
 
 .column {
@@ -87,65 +44,22 @@
   flex-direction: column;
   gap: 1rem;
   min-inline-size: 0;
-}
-
-.topbar {
-  position: sticky;
-  z-index: 10;
-  inset-block-start: 0.5rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  margin: 0.5rem clamp(0.5rem, 2vw, 1.5rem) 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid light-dark(#ffffff, #36639d);
-  border-radius: 1.25rem;
-  background: light-dark(#ffffffcc, #06142fcc);
-  box-shadow: 0 0.5rem 1.5rem light-dark(#1c4fa31f, #00000059);
-  backdrop-filter: blur(12px);
+  inline-size: 100%;
 }
 
 /* Keeps a focused control from ending up under the header. */
 .main :is(a, button, input, select, textarea) {
-  scroll-margin-block-start: 6rem;
-}
-
-.search {
-  display: flex;
-  flex: 0 1 31rem;
-  align-items: center;
-  gap: 0.75rem;
-  min-block-size: 44px;
-  padding-inline: 1rem;
-  border-radius: 99rem;
-  background: light-dark(#dfe8fb, #0a1c3c);
-  color: var(--muted);
-}
-
-.search input {
-  flex: 1;
-  min-inline-size: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-}
-
-.account {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.topbar .theme {
-  position: static;
+  scroll-margin-block-start: 7rem;
 }
 
 .main {
   box-sizing: border-box;
   min-inline-size: 0;
-  max-inline-size: 80rem;
-  padding: 0 clamp(1rem, 3vw, 2rem) 2rem;
+  /* Centred under the navigation bar, with room above the first section. */
+  inline-size: 100%;
+  max-inline-size: 92rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 2vw, 1.5rem) clamp(1rem, 3vw, 2rem) 2rem;
 }
 
 .main h1 {
@@ -535,9 +449,10 @@
 .filters button {
   min-block-size: 44px;
   padding-inline: 1.125rem;
-  border: 1px solid light-dark(#ffffff, #36639d);
+  border: 1px solid light-dark(#cddcf0, #1d3a6e99);
   border-radius: 0.875rem;
-  background: light-dark(#ffffffb3, #06142f);
+  background: light-dark(#ffffffd1, #081633c7);
+  backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: 0 0.25rem 0.75rem light-dark(#1c4fa31f, #00000040);
   color: var(--ink);
   font: inherit;
@@ -736,37 +651,6 @@
 @media (max-width: 72rem) {
   .editor {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 48rem) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-  }
-
-  .sidebar {
-    /* On phones it is a header, so it scrolls away with the page. */
-    position: static;
-    block-size: auto;
-    gap: 0.75rem;
-    padding-block: 1rem 0.75rem;
-  }
-
-  .nav {
-    display: flex;
-    flex-wrap: wrap;
-  }
-
-  .brand img,
-  .nav span,
-  .ecosystem,
-  .search {
-    display: none;
-  }
-
-  .topbar {
-    justify-content: flex-end;
   }
 }
 
