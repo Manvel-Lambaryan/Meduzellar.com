@@ -626,6 +626,31 @@ describe('sign-in and sessions', () => {
     assert.equal(await b.sessions.resolve(account.full.token), null);
   });
 
+  test('signing in to an unverified account sends a fresh email code only when none is live', async () => {
+    const account = await register();
+    const sent = () =>
+      email.messages.filter((m) => m.to === account.email && m.purpose === 'EMAIL_VERIFY').length;
+    const signIn = () =>
+      a.identity.signIn({ email: account.email, password: 'correct horse battery' }, null, ctx());
+    // The registration code is still usable: nothing new is sent.
+    await signIn();
+    assert.equal(sent(), 1);
+    // The code expired (registered earlier in the day): sign-in sends a new one that works.
+    await admin.query(
+      `UPDATE identity.verification_challenge SET sent_at = now() - interval '7 hours', expires_at = now() - interval '1 minute'
+        WHERE account_id = $1`,
+      [account.result.body.accountId],
+    );
+    const signedIn = await signIn();
+    assert.equal(sent(), 2);
+    // A second sign-in right away is inside the cooldown and still succeeds, without sending.
+    await signIn();
+    assert.equal(sent(), 2);
+    const restricted = await a.sessions.resolve(signedIn.session.token);
+    assert.equal(restricted.kind, 'RESTRICTED');
+    await a.identity.verifyEmail(restricted, codeIn(email, account.email, 'EMAIL_VERIFY'), ctx());
+  });
+
   test('sign-in issues a full session and rotates the presented one', async () => {
     const account = await activeAccount();
     const signedIn = await a.identity.signIn(
