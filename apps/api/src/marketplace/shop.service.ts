@@ -1,7 +1,7 @@
 import type { PrismaClient, Shop as Row } from '../generated/prisma/client.js';
 import { IdentityError } from '../identity/errors.js';
 import { OwnerDatabaseError, type OwnerDatabaseService } from '../owner-database.service.js';
-import type { ShopCreate, ShopPatch } from './rules.js';
+import { readStorefront, type ShopCreate, type ShopPatch, type Storefront } from './rules.js';
 
 /** A seller's own view of their shop. */
 export type Shop = {
@@ -14,6 +14,8 @@ export type Shop = {
   cardStyle: string;
   bannerTitle: string;
   bannerText: string;
+  layout: string;
+  storefront: Storefront;
   /** SHA-256 of the stored banner picture, if there is one. */
   bannerImage: string | null;
   published: boolean;
@@ -32,6 +34,8 @@ export type PublicShop = Pick<
   | 'cardStyle'
   | 'bannerTitle'
   | 'bannerText'
+  | 'layout'
+  | 'storefront'
   | 'bannerImage'
 >;
 
@@ -45,6 +49,8 @@ const present = (row: Row): Shop => ({
   cardStyle: row.cardStyle,
   bannerTitle: row.bannerTitle,
   bannerText: row.bannerText,
+  layout: row.layout,
+  storefront: readStorefront(row.storefront),
   bannerImage: row.bannerImage,
   published: row.published,
   version: row.version,
@@ -61,6 +67,8 @@ const columns = (input: ShopPatch) => ({
   ...(input.cardStyle !== undefined ? { cardStyle: input.cardStyle } : {}),
   ...(input.bannerTitle !== undefined ? { bannerTitle: input.bannerTitle } : {}),
   ...(input.bannerText !== undefined ? { bannerText: input.bannerText } : {}),
+  ...(input.layout !== undefined ? { layout: input.layout } : {}),
+  ...(input.storefront !== undefined ? { storefront: input.storefront } : {}),
   ...(input.published !== undefined ? { published: input.published } : {}),
 });
 
@@ -135,7 +143,7 @@ export class ShopService {
     );
     if (!row) throw new IdentityError('NOT_FOUND');
     const { slug: address, name, tagline, about, theme } = row;
-    const { bannerStyle, cardStyle, bannerTitle, bannerText, bannerImage } = row;
+    const { bannerStyle, cardStyle, bannerTitle, bannerText, bannerImage, layout } = row;
     return {
       shop: {
         slug: address,
@@ -147,6 +155,8 @@ export class ShopService {
         cardStyle,
         bannerTitle,
         bannerText,
+        layout,
+        storefront: readStorefront(row.storefront),
         bannerImage,
       },
       ownerId: row.ownerId,

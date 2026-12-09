@@ -358,6 +358,9 @@ model Shop {
   bannerText  String @default("") @map("banner_text") @db.VarChar(200)
   /// SHA-256 of the stored WebP banner picture.
   bannerImage String? @map("banner_image") @db.VarChar(64)
+  layout      String  @default("classic") @db.VarChar(16)
+  /// Highlights, promo and section switches; validated by the API.
+  storefront  Json    @default("{}")
   version   Int      @default(1)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)

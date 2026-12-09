@@ -461,6 +461,14 @@ describe('Shop Basic (M4)', () => {
       cardStyle: 'classic',
       bannerTitle: '',
       bannerText: '',
+      layout: 'classic',
+      storefront: {
+        categories: true,
+        featured: true,
+        featuredTitle: 'Featured products',
+        highlights: [],
+        promo: { enabled: false, title: '', text: '', button: '' },
+      },
       bannerImage: null,
       published: false,
       version: 1,
@@ -545,6 +553,14 @@ describe('Shop Basic (M4)', () => {
       cardStyle: 'overlay',
       bannerTitle: 'Glass interfaces',
       bannerText: 'Made to be seen through.',
+      layout: 'classic',
+      storefront: {
+        categories: true,
+        featured: true,
+        featuredTitle: 'Featured products',
+        highlights: [],
+        promo: { enabled: false, title: '', text: '', button: '' },
+      },
       bannerImage: null,
     });
     assert.deepEqual(
@@ -629,6 +645,44 @@ describe('Shop Basic (M4)', () => {
     const gone = await seller.call('DELETE', banner, { headers: { 'If-Match': '4' } });
     assert.equal(gone.status, 200, JSON.stringify(gone.body));
     assert.equal(gone.body.bannerImage, null);
+  });
+
+  test('the storefront layout keeps only the seller words and listed icons', async () => {
+    const seller = await account('USER');
+    const slug = slugOf();
+    const made = (await open(seller.call, { slug, name: 'Store Co' })).body;
+    assert.equal(made.layout, 'classic');
+    assert.equal(made.storefront.highlights.length, 0);
+    const good = {
+      categories: true,
+      featured: false,
+      featuredTitle: 'Our picks',
+      highlights: [{ icon: 'box', title: 'Fast delivery', text: 'Within a day' }],
+      promo: { enabled: true, title: 'Spring', text: 'Fresh work', button: 'See it' },
+    };
+    for (const body of [
+      { layout: 'tiles' },
+      { storefront: { ...good, highlights: [{ icon: 'skull', title: 'x', text: '' }] } },
+      { storefront: { ...good, highlights: Array(5).fill(good.highlights[0]) } },
+      { storefront: { ...good, promo: { ...good.promo, link: 'https://example.com' } } },
+      { storefront: { ...good, featuredTitle: 'x'.repeat(41) } },
+      { storefront: { ...good, extra: true } },
+    ]) {
+      assert.equal(
+        (await patch(seller.call, made.version, body)).status,
+        400,
+        JSON.stringify(body),
+      );
+    }
+    const saved = await patch(seller.call, made.version, {
+      layout: 'storefront',
+      storefront: good,
+      published: true,
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const seen = (await browser()('GET', `marketplace/shops/${slug}`)).body.shop;
+    assert.equal(seen.layout, 'storefront');
+    assert.deepEqual(seen.storefront, good);
   });
 
   test('the shop table cannot be deleted from by the API role', async () => {

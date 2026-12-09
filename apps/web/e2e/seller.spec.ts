@@ -299,6 +299,21 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
     slug: 32,
     bannerTitle: 80,
     bannerText: 200,
+    highlights: 4,
+    highlightTitle: 32,
+    highlightText: 70,
+    featuredTitle: 40,
+    promoTitle: 60,
+    promoText: 120,
+    promoButton: 24,
+  };
+  const layouts = [term('classic', 'Classic'), term('storefront', 'Storefront')];
+  const front = {
+    categories: true,
+    featured: true,
+    featuredTitle: 'Featured products',
+    highlights: [],
+    promo: { enabled: false, title: '', text: '', button: '' },
   };
   const bannerStyles = [
     term('aurora', 'Aurora'),
@@ -335,7 +350,17 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/options')) {
       return route.fulfill({
-        json: { ...options, shop: { themes, bannerStyles, cardStyles, limits } },
+        json: {
+          ...options,
+          shop: {
+            themes,
+            bannerStyles,
+            cardStyles,
+            layouts,
+            highlightIcons: ['box', 'bag'],
+            limits,
+          },
+        },
       });
     }
     if (path.endsWith('/seller/products')) return route.fulfill({ json: { items: [] } });
@@ -357,6 +382,8 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
         cardStyle: 'classic',
         bannerTitle: '',
         bannerText: '',
+        layout: 'classic',
+        storefront: front,
         bannerImage: null,
         published: false,
         ...shop,
@@ -378,6 +405,12 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
             cardStyle: 'overlay',
             bannerTitle: 'Glass interfaces',
             bannerText: 'Made to be seen through.',
+            layout: 'storefront',
+            storefront: {
+              ...front,
+              highlights: [{ icon: 'box', title: 'Fast delivery', text: 'Within a day' }],
+              promo: { enabled: true, title: 'Spring drop', text: 'Fresh work', button: 'See it' },
+            },
             bannerImage: null,
           },
           items: [listed],
@@ -388,7 +421,7 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
   });
 
   await page.goto('/seller/shop');
-  await expect(page.getByRole('heading', { level: 1, name: 'Your shop' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Your shop' }).first()).toBeVisible();
   const name = page.getByLabel('Shop name');
   const address = page.getByLabel('Shop address');
   await name.fill('Glass Labs');
@@ -415,6 +448,17 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
   await page.getByRole('radio', { name: 'Waves' }).check({ force: true });
   await expect(preview.locator('header[data-banner="waves"]')).toBeVisible();
   await page.getByRole('radio', { name: 'Overlay' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Storefront' }).check({ force: true });
+  await page.getByRole('button', { name: 'Add highlight' }).click();
+  await page.getByLabel('Highlight 1 title').fill('Fast delivery');
+  await page.getByLabel('Highlight 1 text').fill('Within a day');
+  await preview.getByText('Fast delivery').waitFor();
+  await page.getByLabel('Promo block').check();
+  await page.getByLabel('Promo title').fill('Spring drop');
+  await page.getByLabel('Promo text').fill('Fresh work');
+  await page.getByLabel('Promo button').fill('See it');
+  await expect(preview.getByRole('heading', { name: 'Spring drop' })).toBeVisible();
+  await expect(preview.getByRole('heading', { name: 'Shop by category' })).toBeVisible();
   await expect(preview.locator('[data-card="overlay"]').first()).toBeVisible();
   await page.getByRole('button', { name: 'Mobile' }).click();
   await expect(page.getByRole('button', { name: 'Mobile' })).toHaveAttribute(
@@ -446,6 +490,12 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
       cardStyle: 'overlay',
       bannerTitle: 'Glass interfaces',
       bannerText: 'Made to be seen through.',
+      layout: 'storefront',
+      storefront: {
+        ...front,
+        highlights: [{ icon: 'box', title: 'Fast delivery', text: 'Within a day' }],
+        promo: { enabled: true, title: 'Spring drop', text: 'Fresh work', button: 'See it' },
+      },
       published: false,
     },
   });
@@ -465,7 +515,9 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
   await page.getByRole('link', { name: 'View shop' }).click();
   await expect(page).toHaveURL(/\/shop\/glass-labs$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Glass interfaces' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Astronaut App/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Astronaut App/ }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spring drop' })).toBeVisible();
+  await expect(page.getByText('Fast delivery')).toBeVisible();
   for (const scheme of ['light', 'dark'] as const) {
     await setColorScheme(page, scheme);
     const axe = await new AxeBuilder({ page })

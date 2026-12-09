@@ -43,6 +43,8 @@ import {
   reviewDecision,
   shopCreate,
   bannerStyles,
+  highlightIcons,
+  shopLayouts,
   cardStyles,
   shopLimits,
   shopPatch,
@@ -123,7 +125,14 @@ export class ProductController {
       limits,
       // Shop Basic is development-only; production offers no shop options.
       shop: this.shops.open
-        ? { themes: shopThemes, bannerStyles, cardStyles, limits: shopLimits }
+        ? {
+            themes: shopThemes,
+            bannerStyles,
+            cardStyles,
+            layouts: shopLayouts,
+            highlightIcons,
+            limits: shopLimits,
+          }
         : null,
     };
   }

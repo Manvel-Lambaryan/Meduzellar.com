@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { Icon } from '../seller/icons';
+import { Icon, type IconName } from '../seller/icons';
 import { label, price, type Listing, type Options, type PublicShop } from '../seller/seller';
 import { ShopCard, symbolOf } from './shop-card';
 import styles from './shop.module.css';
@@ -16,6 +16,8 @@ export type ShopLook = Pick<
   | 'cardStyle'
   | 'bannerTitle'
   | 'bannerText'
+  | 'layout'
+  | 'storefront'
 >;
 
 type Props = {
@@ -60,6 +62,7 @@ function Banner({ shop, items, options, bannerSrc: wanted }: Props) {
     <header
       className={styles.banner}
       data-banner={shop.bannerStyle}
+      data-layout={shop.layout}
       data-cover={!!bannerSrc || undefined}
     >
       {bannerSrc ? (
@@ -116,7 +119,13 @@ function Banner({ shop, items, options, bannerSrc: wanted }: Props) {
       <div className={styles.actions}>
         {items.length ? (
           <a className={styles.cta} href="#shop-products">
-            Browse products <span aria-hidden="true">↓</span>
+            {shop.layout === 'storefront' ? 'Shop now' : 'Browse products'}{' '}
+            <span aria-hidden="true">{shop.layout === 'storefront' ? '→' : '↓'}</span>
+          </a>
+        ) : null}
+        {shop.layout === 'storefront' && shop.storefront.categories && kinds.length ? (
+          <a className={styles.ghost} href="#shop-categories">
+            Browse categories
           </a>
         ) : null}
         <button type="button" className={styles.ghost} onClick={() => void copy()}>
@@ -128,9 +137,14 @@ function Banner({ shop, items, options, bannerSrc: wanted }: Props) {
   );
 }
 
-function Products({ shop, items, options }: Props) {
+function Products({
+  shop,
+  items,
+  options,
+  kind,
+  setKind,
+}: Props & { kind: string | null; setKind: (kind: string | null) => void }) {
   const kinds = useMemo(() => categories(items), [items]);
-  const [kind, setKind] = useState<string | null>(null);
   const shown = kind ? items.filter((item) => item.type === kind) : items;
 
   if (!items.length) {
@@ -151,7 +165,7 @@ function Products({ shop, items, options }: Props) {
   return (
     <section id="shop-products" aria-labelledby="products-heading" className={styles.products}>
       <div className={styles.toolbar}>
-        <h2 id="products-heading">Products</h2>
+        <h2 id="products-heading">{shop.layout === 'storefront' ? 'All products' : 'Products'}</h2>
         {kinds.length > 1 ? (
           <div className={styles.filters} role="group" aria-label="Filter by category">
             <button type="button" aria-pressed={kind === null} onClick={() => setKind(null)}>
@@ -186,13 +200,105 @@ function Products({ shop, items, options }: Props) {
   );
 }
 
+/** The storefront layout: category tiles, a featured row, highlights and a promo block. */
+function Storefront({
+  shop,
+  items,
+  options,
+  onKind,
+}: Props & { onKind: (kind: string | null) => void }) {
+  const { storefront } = shop;
+  const kinds = useMemo(() => categories(items), [items]);
+  const featured = items.slice(0, 6);
+  const promo = storefront.promo;
+  return (
+    <>
+      {storefront.categories && kinds.length ? (
+        <section id="shop-categories" className={styles.tiles} aria-labelledby="tiles-heading">
+          <h2 id="tiles-heading">Shop by category</h2>
+          <ul>
+            {kinds.map(([type, count]) => (
+              <li key={type}>
+                <a
+                  href="#shop-products"
+                  onClick={() => {
+                    onKind(type);
+                  }}
+                >
+                  <span className={styles.tileArt} aria-hidden="true">
+                    <Icon name={symbolOf(type)} />
+                  </span>
+                  <span className={styles.tileText}>
+                    <strong>{label(options.types, type)}</strong>
+                    <small>
+                      {count} {count === 1 ? 'product' : 'products'}
+                    </small>
+                  </span>
+                  <span className={styles.tileGo} aria-hidden="true">
+                    →
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {storefront.featured && featured.length ? (
+        <section className={styles.featured} aria-labelledby="featured-heading">
+          <h2 id="featured-heading">{storefront.featuredTitle || 'Featured products'}</h2>
+          <ul>
+            {featured.map((item) => (
+              <li key={item.id}>
+                <ShopCard item={item} category={label(options.types, item.type)} look="classic" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {storefront.highlights.length ? (
+        <ul className={styles.highlights} aria-label="Why shop here">
+          {storefront.highlights.map((item, index) => (
+            <li key={index}>
+              <span aria-hidden="true">
+                <Icon name={item.icon as IconName} />
+              </span>
+              <div>
+                <strong>{item.title}</strong>
+                {item.text ? <small>{item.text}</small> : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {promo.enabled && promo.title ? (
+        <section className={styles.promo} aria-labelledby="promo-heading">
+          <span aria-hidden="true">
+            <Icon name="spark" />
+          </span>
+          <div>
+            <h2 id="promo-heading">{promo.title}</h2>
+            {promo.text ? <p>{promo.text}</p> : null}
+          </div>
+          {promo.button && items.length ? (
+            <a className={styles.cta} href="#shop-products">
+              {promo.button} <span aria-hidden="true">→</span>
+            </a>
+          ) : null}
+        </section>
+      ) : null}
+    </>
+  );
+}
+
 /** The whole shop page. The public page and the editor's live preview both draw this. */
 export function ShopPage(props: Props) {
   const { shop } = props;
+  const [kind, setKind] = useState<string | null>(null);
   return (
-    <div className={styles.shop} data-shop-theme={shop.theme}>
+    <div className={styles.shop} data-shop-theme={shop.theme} data-layout={shop.layout}>
       <Banner {...props} />
-      <Products {...props} />
+      {shop.layout === 'storefront' ? <Storefront {...props} onKind={setKind} /> : null}
+      <Products {...props} kind={kind} setKind={setKind} />
     </div>
   );
 }

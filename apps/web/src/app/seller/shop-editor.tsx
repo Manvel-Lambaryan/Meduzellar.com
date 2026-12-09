@@ -13,6 +13,7 @@ import {
   type Options,
   type Product,
   type Shop,
+  type Storefront,
   type Term,
 } from './seller';
 import { SellerShell, useRefusal } from './seller-shell';
@@ -30,6 +31,8 @@ type Form = Pick<
   | 'cardStyle'
   | 'bannerTitle'
   | 'bannerText'
+  | 'layout'
+  | 'storefront'
   | 'published'
 >;
 
@@ -43,6 +46,14 @@ const empty: Form = {
   cardStyle: 'classic',
   bannerTitle: '',
   bannerText: '',
+  layout: 'classic',
+  storefront: {
+    categories: true,
+    featured: true,
+    featuredTitle: 'Featured products',
+    highlights: [],
+    promo: { enabled: false, title: '', text: '', button: '' },
+  },
   published: false,
 };
 
@@ -56,6 +67,8 @@ const toForm = (shop: Shop): Form => ({
   cardStyle: shop.cardStyle,
   bannerTitle: shop.bannerTitle,
   bannerText: shop.bannerText,
+  layout: shop.layout,
+  storefront: shop.storefront,
   published: shop.published,
 });
 
@@ -170,7 +183,12 @@ function Editor() {
     ]);
     if (!mine.ok) return setProblem(refusal(mine.status, mine.error));
     if (!config.ok) return setProblem(refusal(config.status, config.error));
-    if (!config.data.shop?.bannerStyles || !config.data.shop.cardStyles)
+    if (
+      !config.data.shop?.bannerStyles ||
+      !config.data.shop.cardStyles ||
+      !config.data.shop.layouts ||
+      !config.data.shop.highlightIcons
+    )
       return setProblem('Shops are not open yet. If you just updated, restart the API.');
     setOptions(config.data);
     setShop(mine.data.shop);
@@ -289,7 +307,13 @@ function Editor() {
     );
   }
 
-  const { limits, themes, bannerStyles, cardStyles } = options.shop;
+  const { limits, themes, bannerStyles, cardStyles, layouts, highlightIcons } = options.shop;
+  const front = form.storefront;
+  const setFront = (patch: Partial<Storefront>) => update({ storefront: { ...front, ...patch } });
+  const setHighlight = (index: number, patch: Partial<Storefront['highlights'][number]>) =>
+    setFront({
+      highlights: front.highlights.map((item, at) => (at === index ? { ...item, ...patch } : item)),
+    });
   const shown = products.length ? products : samples;
   return (
     <>
@@ -479,6 +503,159 @@ function Editor() {
               card
               onChange={(code) => update({ cardStyle: code })}
             />
+          </section>
+
+          <section className={styles.panel}>
+            <header>
+              <span className={styles.badge}>
+                <Icon name="layers" />
+              </span>
+              <h2>Layout</h2>
+              <small>How the whole page is arranged</small>
+            </header>
+            <Pick
+              name="layout"
+              legend="Page layout"
+              value={form.layout}
+              terms={layouts}
+              onChange={(code) => update({ layout: code })}
+            />
+            {form.layout === 'storefront' ? (
+              <>
+                <div className={styles.chips}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={front.categories}
+                      onChange={(event) => setFront({ categories: event.target.checked })}
+                    />
+                    Category tiles
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={front.featured}
+                      onChange={(event) => setFront({ featured: event.target.checked })}
+                    />
+                    Featured products row
+                  </label>
+                </div>
+                <label>
+                  <span>Featured row title</span>
+                  <input
+                    value={front.featuredTitle}
+                    maxLength={limits.featuredTitle}
+                    onChange={(event) => setFront({ featuredTitle: event.target.value })}
+                  />
+                </label>
+                <fieldset className={editor.rows}>
+                  <legend>Highlights (up to {limits.highlights})</legend>
+                  {front.highlights.map((item, index) => (
+                    <div key={index} className={editor.row}>
+                      <select
+                        aria-label={`Highlight ${index + 1} icon`}
+                        value={item.icon}
+                        onChange={(event) => setHighlight(index, { icon: event.target.value })}
+                      >
+                        {highlightIcons.map((icon) => (
+                          <option key={icon} value={icon}>
+                            {icon}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label={`Highlight ${index + 1} title`}
+                        value={item.title}
+                        maxLength={limits.highlightTitle}
+                        placeholder="Title"
+                        onChange={(event) => setHighlight(index, { title: event.target.value })}
+                      />
+                      <input
+                        aria-label={`Highlight ${index + 1} text`}
+                        value={item.text}
+                        maxLength={limits.highlightText}
+                        placeholder="Short text"
+                        onChange={(event) => setHighlight(index, { text: event.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        aria-label={`Remove highlight ${index + 1}`}
+                        onClick={() =>
+                          setFront({ highlights: front.highlights.filter((_, at) => at !== index) })
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  {front.highlights.length < limits.highlights ? (
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      onClick={() =>
+                        setFront({
+                          highlights: [
+                            ...front.highlights,
+                            { icon: highlightIcons[0] ?? 'box', title: '', text: '' },
+                          ],
+                        })
+                      }
+                    >
+                      Add highlight
+                    </button>
+                  ) : null}
+                </fieldset>
+                <div className={styles.chips}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={front.promo.enabled}
+                      onChange={(event) =>
+                        setFront({ promo: { ...front.promo, enabled: event.target.checked } })
+                      }
+                    />
+                    Promo block
+                  </label>
+                </div>
+                {front.promo.enabled ? (
+                  <>
+                    <label>
+                      <span>Promo title</span>
+                      <input
+                        value={front.promo.title}
+                        maxLength={limits.promoTitle}
+                        onChange={(event) =>
+                          setFront({ promo: { ...front.promo, title: event.target.value } })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>Promo text</span>
+                      <input
+                        value={front.promo.text}
+                        maxLength={limits.promoText}
+                        onChange={(event) =>
+                          setFront({ promo: { ...front.promo, text: event.target.value } })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>Promo button</span>
+                      <input
+                        value={front.promo.button}
+                        maxLength={limits.promoButton}
+                        placeholder="e.g., See the collection"
+                        onChange={(event) =>
+                          setFront({ promo: { ...front.promo, button: event.target.value } })
+                        }
+                      />
+                      <small>The button scrolls to your products. Links are not allowed.</small>
+                    </label>
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </section>
 
           <section className={styles.panel}>

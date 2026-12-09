@@ -42,6 +42,8 @@ export type Options = {
     themes: Term[];
     bannerStyles: Term[];
     cardStyles: Term[];
+    layouts: Term[];
+    highlightIcons: string[];
     limits: {
       name: number;
       tagline: number;
@@ -49,8 +51,24 @@ export type Options = {
       slug: number;
       bannerTitle: number;
       bannerText: number;
+      highlights: number;
+      highlightTitle: number;
+      highlightText: number;
+      featuredTitle: number;
+      promoTitle: number;
+      promoText: number;
+      promoButton: number;
     };
   } | null;
+};
+
+/** The storefront layout's own sections; every word is the seller's. */
+export type Storefront = {
+  categories: boolean;
+  featured: boolean;
+  featuredTitle: string;
+  highlights: { icon: string; title: string; text: string }[];
+  promo: { enabled: boolean; title: string; text: string; button: string };
 };
 
 /** A seller's own shop (M4 Shop Basic). */
@@ -64,6 +82,8 @@ export type Shop = {
   cardStyle: string;
   bannerTitle: string;
   bannerText: string;
+  layout: string;
+  storefront: Storefront;
   /** SHA-256 of the stored banner picture, if there is one. */
   bannerImage: string | null;
   published: boolean;
@@ -82,6 +102,8 @@ export type PublicShop = Pick<
   | 'cardStyle'
   | 'bannerTitle'
   | 'bannerText'
+  | 'layout'
+  | 'storefront'
   | 'bannerImage'
 >;
 

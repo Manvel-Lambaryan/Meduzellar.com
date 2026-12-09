@@ -107,3 +107,7 @@ The owner asked for a review section on the product page. Production keeps it cl
 ### M4 addendum: shop style studio (2026-12-09, development only)
 
 A seller edits the shop in `/seller/shop` with a live preview that follows every choice before it is saved. Choices: banner style (aurora, waves, grid, minimal), banner title and description, a banner picture (WebP, up to 1 MB, uploaded after the text is saved, served by `GET /marketplace/shops/:slug/banner/:sha256`, private until the shop is published), colour theme and product card style (classic, overlay, list, outline). Migration `20261209000200_marketplace_shop_style` adds the columns. Production stays closed.
+
+### M4 addendum: storefront layout (2026-12-10, development only)
+
+A seller can choose the Storefront layout: a split hero with the banner picture, category tiles built from the shop's own published products, a featured row, up to four highlights (a listed icon, a title and a short text), and an optional promo block. Every word in these sections is the seller's; the page invents no ratings, delivery or return claims. The promo button only scrolls to the products, so links are not accepted. No email collection. Migration `20261210000100_marketplace_shop_storefront` adds `layout` and `storefront`; the API validates them strictly and falls back to defaults for stored data it cannot read. Production stays closed.

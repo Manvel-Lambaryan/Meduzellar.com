@@ -166,6 +166,14 @@ export const cardStyles: readonly Term[] = [
   ['outline', 'Outline'],
 ].map(([id, en]) => ({ code: id!, labels: { en: en! }, active: true }));
 
+export const shopLayouts: readonly Term[] = [
+  ['classic', 'Classic'],
+  ['storefront', 'Storefront'],
+].map(([id, en]) => ({ code: id!, labels: { en: en! }, active: true }));
+
+/** Icons a highlight may use; they are drawn by the web app, never supplied by the seller. */
+export const highlightIcons = ['box', 'bag', 'heart', 'spark', 'rocket', 'chat', 'gear', 'book'];
+
 export const shopLimits = {
   name: 60,
   tagline: 140,
@@ -173,6 +181,13 @@ export const shopLimits = {
   slug: 32,
   bannerTitle: 80,
   bannerText: 200,
+  highlights: 4,
+  highlightTitle: 32,
+  highlightText: 70,
+  featuredTitle: 40,
+  promoTitle: 60,
+  promoText: 120,
+  promoButton: 24,
 } as const;
 
 /** Words a shop address must never take: they belong to the product's own routes. */
@@ -204,6 +219,50 @@ const slug = z
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
   .refine((value) => !reservedSlugs.has(value));
 
+/** The storefront layout's own sections. Every word here is the seller's, shown as written. */
+export const storefrontSchema = z
+  .object({
+    categories: z.boolean(),
+    featured: z.boolean(),
+    featuredTitle: text(shopLimits.featuredTitle),
+    highlights: z
+      .array(
+        z
+          .object({
+            icon: z.enum(highlightIcons as [string, ...string[]]),
+            title: text(shopLimits.highlightTitle).pipe(z.string().min(1)),
+            text: text(shopLimits.highlightText),
+          })
+          .strict(),
+      )
+      .max(shopLimits.highlights),
+    promo: z
+      .object({
+        enabled: z.boolean(),
+        title: text(shopLimits.promoTitle),
+        text: text(shopLimits.promoText),
+        button: text(shopLimits.promoButton),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type Storefront = z.infer<typeof storefrontSchema>;
+
+export const defaultStorefront: Storefront = {
+  categories: true,
+  featured: true,
+  featuredTitle: 'Featured products',
+  highlights: [],
+  promo: { enabled: false, title: '', text: '', button: '' },
+};
+
+/** What is stored may predate a field: anything unreadable falls back to the defaults. */
+export const readStorefront = (value: unknown): Storefront => {
+  const parsed = storefrontSchema.safeParse({ ...defaultStorefront, ...(value as object) });
+  return parsed.success ? parsed.data : defaultStorefront;
+};
+
 const shopFields = {
   slug,
   name: text(shopLimits.name).pipe(z.string().min(2)),
@@ -214,6 +273,8 @@ const shopFields = {
   cardStyle: code(cardStyles),
   bannerTitle: text(shopLimits.bannerTitle),
   bannerText: text(shopLimits.bannerText),
+  layout: code(shopLayouts),
+  storefront: storefrontSchema,
   published: z.boolean(),
 };
 
