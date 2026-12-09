@@ -17,7 +17,8 @@ type Destination = {
 };
 
 const destinations: Destination[] = [
-  { label: 'Home', icon: 'home', mobile: true },
+  // The Home Page prototype (MA-DEC-023).
+  { label: 'Home', icon: 'home', href: '/home', mobile: true },
   { label: 'Marketplace', icon: 'store' },
   { label: 'Jobs', icon: 'briefcase' },
   {

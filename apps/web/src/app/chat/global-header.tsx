@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ThemeSwitcher } from '../../components/theme/theme';
 import { api } from '../(auth)/api';
+import { forgetHomeAnimation } from '../home/animation-session';
 import { unavailable, useChat } from './chat-state';
 import { Icon } from './icons';
 import styles from './chat.module.css';
@@ -114,6 +115,7 @@ function AccountMenu() {
     const result = await api('sessions/current', { method: 'DELETE' });
     // 401: the session had already ended, which is what signing out wants.
     if (result.ok || result.status === 401) {
+      forgetHomeAnimation();
       router.replace('/login');
       return;
     }

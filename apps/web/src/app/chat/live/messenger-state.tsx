@@ -36,6 +36,7 @@ import {
   withReceipt,
   type Entry,
 } from './thread';
+import { forgetHomeAnimation } from '../../home/animation-session';
 
 /**
  * Live private messaging (MA-DEC-022). HTTP writes are the only way a message is stored;
@@ -134,7 +135,11 @@ export function MessengerProvider({
   threadsRef.current = threads;
   meRef.current = profile?.accountId ?? '';
 
-  const signedOut = useCallback(() => router.replace('/login'), [router]);
+  const signedOut = useCallback(() => {
+    // The session ended (sign-out elsewhere, expiry): the next sign-in plays the Home animation.
+    forgetHomeAnimation();
+    router.replace('/login');
+  }, [router]);
 
   const updateConversation = useCallback(
     (id: string, change: (conversation: ConversationView) => ConversationView) =>

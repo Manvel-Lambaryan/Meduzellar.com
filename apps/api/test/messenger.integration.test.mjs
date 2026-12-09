@@ -30,7 +30,7 @@ const { Sessions } = require('../dist/identity/sessions.js');
 const { RateLimits, connectRedis } = require('../dist/identity/protection.js');
 const { IdentityService } = require('../dist/identity/identity.service.js');
 const { IdentityAccess } = require('../dist/identity/access.js');
-const { CookieJar } = require('../dist/identity/identity.controller.js');
+const { CookieJar, IdentityController } = require('../dist/identity/identity.controller.js');
 const { MemoryMailbox } = require('../dist/notifications/messaging.js');
 const { readIdentityConfig } = require('../dist/identity/identity.config.js');
 const { MessengerStore } = require('../dist/messenger/store.js');
@@ -38,7 +38,7 @@ const { MessengerService } = require('../dist/messenger/messenger.service.js');
 const { MessageContent } = require('../dist/messenger/content.js');
 const { MessengerLimits } = require('../dist/messenger/limits.js');
 const { OutboxRelay } = require('../dist/messenger/relay.js');
-const { Presence, SocketTickets } = require('../dist/messenger/realtime.js');
+const { MessengerGateway, Presence, SocketTickets } = require('../dist/messenger/realtime.js');
 
 const email = new MemoryMailbox();
 let database;
@@ -50,6 +50,7 @@ let messenger;
 let store;
 let presence;
 let admin;
+let identityConfig;
 const events = [];
 const sink = {
   toAccount: (accountId, event, payload) => events.push({ accountId, event, payload }),
@@ -86,6 +87,61 @@ async function user({ profile = true, name } = {}) {
   return { principal, token: done.session.token, username, email: address, phone };
 }
 
+/** A minimal Express request/response pair for calling a controller method directly. */
+function http(token) {
+  const headers = new Map();
+  const req = {
+    headers: { cookie: `${new CookieJar(identityConfig).names.session()}=${token}` },
+    ip: '10.9.9.9',
+  };
+  const res = {
+    locals: {},
+    statusCode: 200,
+    setHeader: (name, value) => headers.set(name.toLowerCase(), value),
+    getHeader: (name) => headers.get(name.toLowerCase()),
+    append: (name, value) => headers.set(name.toLowerCase(), value),
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+  return { req, res };
+}
+
+/**
+ * The Messenger gateway on a recording stand-in for the Socket.IO server: rooms, local sockets
+ * and server-to-server events, enough to observe typing and cache behaviour.
+ */
+function gatewayWith(localSockets) {
+  const emitted = [];
+  const serverSide = [];
+  const gateway = new MessengerGateway(new SocketTickets(redis), presence, access, messenger);
+  gateway.server = {
+    to: (room) => ({ emit: (event, payload) => emitted.push({ room, event, payload }) }),
+    in: (rooms) => ({
+      local: {
+        fetchSockets: async () =>
+          localSockets.filter((socket) =>
+            [rooms].flat().includes(`account:${socket.data.accountId}`),
+          ),
+      },
+    }),
+    serverSideEmit: (event, ids) => serverSide.push({ event, ids }),
+    on: () => {},
+  };
+  return { gateway, emitted, serverSide };
+}
+
+const fakeSocket = (principal) => ({
+  id: `s-${unique()}`,
+  data: {
+    accountId: principal.accountId,
+    sessionId: principal.sessionId,
+    typing: { windowStart: Date.now(), count: 0 },
+    targets: new Map(),
+  },
+});
+
 before(async () => {
   const config = readIdentityConfig({
     IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
@@ -94,6 +150,7 @@ before(async () => {
     SMS_ADAPTER: 'none',
     IDENTITY_PHONE_REQUIRED: '1',
   });
+  identityConfig = config;
   redis = connectRedis(config.redisUrl);
   await redis.flushdb();
   database = new OwnerDatabaseService();
@@ -488,6 +545,83 @@ describe('blocks and reports', () => {
     });
   });
 
+  test('a block either way refuses edits; history and delete for everyone stay (F-12)', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const fromA = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'before the block',
+    });
+    const fromB = await messenger.send(b.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'reply before the block',
+    });
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    // The blocked person cannot change what the blocker sees...
+    await assert.rejects(
+      messenger.edit(a.principal, fromA.message.id, { text: 'changed', expectedRevision: 1 }),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    // ...and the blocker cannot keep talking through edits either.
+    await assert.rejects(
+      messenger.edit(b.principal, fromB.message.id, { text: 'changed', expectedRevision: 1 }),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    const history = await messenger.history(b.principal, conversation.id, { limit: 10 });
+    assert.deepEqual(
+      history.items.map((m) => [m.text, m.revision]),
+      [
+        ['before the block', 1],
+        ['reply before the block', 1],
+      ],
+      'nothing changed and nothing was lost',
+    );
+    // Removing one's own content stays allowed (approved deletion behaviour).
+    await messenger.remove(a.principal, fromA.message.id, 'everyone');
+    const after = await messenger.history(b.principal, conversation.id, { limit: 10 });
+    assert.equal(after.items[0].state, 'DELETED');
+    // Unblocking restores editing.
+    await messenger.setBlock(b.principal, a.principal.accountId, false);
+    const edited = await messenger.edit(b.principal, fromB.message.id, {
+      text: 'edited after unblock',
+      expectedRevision: 1,
+    });
+    assert.equal(edited.revision, 2);
+  });
+
+  test('a block drops cached typing targets, on this and other instances (F-12)', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const relayEvents = new OutboxRelay(store, messenger, sink);
+    await relayEvents.kick();
+    const socketA = fakeSocket(a.principal);
+    const { gateway, emitted, serverSide } = gatewayWith([socketA]);
+    const typingToB = () =>
+      emitted.filter(
+        (e) => e.room === `account:${b.principal.accountId}` && e.event === 'typing.changed',
+      ).length;
+    await gateway.typingStart(socketA, { conversationId: conversation.id });
+    assert.equal(typingToB(), 1, 'typing reaches the other member');
+    assert.ok(socketA.data.targets.has(conversation.id), 'and its target is cached');
+    // B blocks A; the relay publishes the change to the gateway.
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    await new OutboxRelay(store, messenger, gateway).kick();
+    assert.equal(socketA.data.targets.size, 0, 'the cached target is gone');
+    assert.deepEqual(serverSide, [
+      { event: 'mz:typing-forget', ids: [b.principal.accountId, a.principal.accountId] },
+    ]);
+    await gateway.typingStart(socketA, { conversationId: conversation.id });
+    await gateway.typingStop(socketA, { conversationId: conversation.id });
+    assert.equal(typingToB(), 1, 'no typing reaches the blocker after the block');
+    // Unblocking clears the cached "nobody" too, so typing works again at once.
+    await messenger.setBlock(b.principal, a.principal.accountId, false);
+    await new OutboxRelay(store, messenger, gateway).kick();
+    await gateway.typingStart(socketA, { conversationId: conversation.id });
+    assert.equal(typingToB(), 2);
+  });
+
   test('a report stores ids and a reason only', async () => {
     const a = await user();
     const b = await user();
@@ -569,6 +703,63 @@ describe('real-time plumbing', () => {
     assert.equal(await tickets.consume('x'.repeat(43)), null);
     assert.equal(await tickets.consume({}), null);
     assert.ok((await redis.ttl(`mz:msg:ticket:test`)) <= 0);
+  });
+
+  test("revoking a session id one does not own ends nobody else's sockets (F-11)", async () => {
+    const attacker = await user();
+    const victim = await user();
+    const ended = [];
+    const stop = access.onSessionEnded((sessionId) => ended.push(sessionId));
+    try {
+      const controller = new IdentityController(identityConfig, identity, null, sessions, access);
+      // The attacker knows the victim's session id and asks to revoke it.
+      const foreign = http(attacker.token);
+      await controller.revokeSession(foreign.req, foreign.res, victim.principal.sessionId);
+      assert.equal(
+        foreign.res.statusCode,
+        204,
+        'the answer looks the same as for one of their own',
+      );
+      assert.deepEqual(ended, [], 'no session-ended notice, so no socket is disconnected');
+      assert.ok(
+        (await access.validSessions([victim.principal.sessionId])).has(victim.principal.sessionId),
+        "the victim's session is still valid",
+      );
+      // An unknown id ends nothing either.
+      await controller.revokeSession(foreign.req, foreign.res, randomUUID());
+      assert.deepEqual(ended, []);
+      // Revoking one's own session still ends its sockets at once.
+      const own = http(attacker.token);
+      await controller.revokeSession(own.req, own.res, attacker.principal.sessionId);
+      assert.deepEqual(ended, [attacker.principal.sessionId]);
+      // Sign-out of an already revoked session notifies nobody again.
+      const again = http(attacker.token);
+      await controller.signOut(again.req, again.res);
+      assert.deepEqual(ended, [attacker.principal.sessionId]);
+    } finally {
+      stop();
+    }
+  });
+
+  test("the gateway disconnects only the revoked session's room (F-11)", async () => {
+    const a = await user();
+    const victim = await user();
+    const disconnected = [];
+    const { gateway } = gatewayWith([]);
+    gateway.server.in = (room) => ({ disconnectSockets: () => disconnected.push(room) });
+    gateway.server.to = () => ({ emit: () => {} });
+    gateway.afterInit();
+    try {
+      const controller = new IdentityController(identityConfig, identity, null, sessions, access);
+      const foreign = http(a.token);
+      await controller.revokeSession(foreign.req, foreign.res, victim.principal.sessionId);
+      assert.deepEqual(disconnected, []);
+      const own = http(a.token);
+      await controller.revokeSession(own.req, own.res, a.principal.sessionId);
+      assert.deepEqual(disconnected, [`session:${a.principal.sessionId}`]);
+    } finally {
+      gateway.onModuleDestroy();
+    }
   });
 
   test('presence counts sockets across tabs; sign-out revokes the session for sockets', async () => {

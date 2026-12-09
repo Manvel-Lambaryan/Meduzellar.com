@@ -560,13 +560,13 @@ export class MessengerService {
     return { message: this.messageView(previous, viewer), created: false };
   }
 
-  private async ownMessage(principal: Principal, messageId: string): Promise<Message> {
+  private async ownMessage(principal: Principal, messageId: string) {
     const message = await this.store.read((client) =>
       client.message.findUnique({ where: { id: messageId } }),
     );
     if (!message) throw new MessengerError('NOT_FOUND');
-    await this.requireMember(principal.accountId, message.conversationId);
-    return message;
+    const { peer } = await this.requireMember(principal.accountId, message.conversationId);
+    return { message, peer };
   }
 
   /** Edit own visible message, with optimistic concurrency on its revision. */
@@ -576,12 +576,17 @@ export class MessengerService {
     input: { text: string; expectedRevision: number },
   ): Promise<MessageView> {
     await this.limits.consume('change', principal.accountId);
-    const message = await this.ownMessage(principal, messageId);
+    const { message, peer } = await this.ownMessage(principal, messageId);
     if (message.senderAccountId !== principal.accountId) throw new MessengerError('FORBIDDEN');
     if (message.state !== 'VISIBLE') throw new MessengerError('STATE_CONFLICT', 'DELETED');
     const revision = input.expectedRevision + 1;
     const sealed = this.content.seal(messageId, revision, input.text);
     const updated = await this.store.tx(async (tx) => {
+      // An edit delivers new text to the other person, so a block either way refuses it, as it
+      // refuses a send (checked inside the transaction: a block that lands first wins).
+      // Delete for everyone stays allowed: it only removes the sender's own content.
+      if ((await this.blockedBetween(tx, principal.accountId, peer.accountId)).any)
+        throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
       const changed = await tx.message.updateMany({
         where: { id: messageId, state: 'VISIBLE', revision: input.expectedRevision },
         data: { ...sealed, revision, editedAt: new Date() },
@@ -604,7 +609,7 @@ export class MessengerService {
    */
   async remove(principal: Principal, messageId: string, scope: 'me' | 'everyone') {
     await this.limits.consume('change', principal.accountId);
-    const message = await this.ownMessage(principal, messageId);
+    const { message } = await this.ownMessage(principal, messageId);
     if (scope === 'me') {
       await this.store.tx(async (tx) => {
         const exists = await tx.messageHidden.findUnique({

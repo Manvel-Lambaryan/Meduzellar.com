@@ -4,6 +4,8 @@ import type { MessengerStore } from './store.js';
 /** Where events go: one account's sockets (all its tabs and devices). */
 export type RealtimeSink = {
   toAccount(accountId: string, event: string, payload: unknown): void;
+  /** A block between these accounts was added or removed: drop cached typing targets. */
+  blockChanged?(accountIds: readonly string[]): void;
 };
 
 type Emission = { accountId: string; event: string; payload: unknown };
@@ -81,6 +83,11 @@ export class OutboxRelay {
     });
     for (const row of rows) {
       try {
+        if (row.type === 'block.changed')
+          this.sink.blockChanged?.([
+            String(row.payload.accountId),
+            String(row.payload.otherAccountId),
+          ]);
         for (const emission of await this.emissionsFor(row))
           this.sink.toAccount(emission.accountId, emission.event, emission.payload);
       } catch (error) {

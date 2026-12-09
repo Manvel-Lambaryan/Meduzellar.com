@@ -4,7 +4,7 @@ import { classify, type SessionCheck } from '../components/account-access';
 export type { SessionCheck };
 
 /**
- * Server-side session check for authenticated pages (`/chat`).
+ * Server-side session check for authenticated pages (`/home`, `/chat`).
  *
  * Asks the Identity API (`GET /api/v1/auth/account`, read-only, sets no cookie) with the
  * visitor's own cookie, over the same origin and proxy secret as `src/proxy.ts`. The API

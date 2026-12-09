@@ -4,6 +4,8 @@
 
 **Scoped previews:** The owner approved a [local Light and Dark Welcome preview](pages/01-welcome/SPECIFICATION.md) at `/barev`. The local preview uses `/barev` for the transition to `/workspace/choose`. The [conditional authorization](../architecture/PHASE_B_AUTHORIZATION_2026-12-01.md) governs the remaining Welcome scope. The owner separately authorized the [DSG-02 local frontend](pages/02-user-office/SPECIFICATION.md) at `/workspace/choose`, with workspace onboarding unavailable and visual review pending standalone artwork.
 
+**Home prototype (2026-12-09):** [MA-DEC-023](../architecture/HOME_PAGE_PROTOTYPE_AUTHORIZATION_2026-12-09.md) adds an authenticated `/home` as the destination after sign-in and verification, in development only. It is a **visual prototype**: the supplied animation (`apps/web/public/videos/home-animation.mp4`, with a WebP final-frame poster) and two working links, Messages and Communication, both to `/chat`. It does not implement the DSG-06 Platform home row below, which stays a planning target at `/`.
+
 The [Sapphire Debugging Universe V2](pages/404-not-found/SPECIFICATION.md) is the owner-authorized local Platform 404 design.
 
 The routes and files in this registry are Phase A planning targets outside the scoped previews. The imported reference crops are low resolution. Each variant cell records its file status. The first 18 rows preserve the requested inventory. Rows 19–27 fill P0 journeys in the [architecture UX inventory](../architecture/ROADMAP_AND_VALIDATION_HY.md). Calls and meetings remain P1.

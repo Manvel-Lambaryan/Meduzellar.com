@@ -636,15 +636,18 @@ export class IdentityService {
     };
   }
 
-  /** Revokes one of the caller's own sessions; foreign or unknown IDs look identical (204). */
+  /**
+   * Revokes one of the caller's own sessions; foreign or unknown IDs look identical (204) and
+   * report `revoked: false`.
+   */
   async revokeSession(
     session: ResolvedSession | null,
     id: string,
     ctx: RequestContext,
-  ): Promise<Outcome<null>> {
+  ): Promise<Outcome<null> & { revoked: boolean }> {
     const resolved = this.requireSession(session);
-    if (resolved.decoy) return { body: null, session: null };
-    await this.store.tx(async (tx) => {
+    if (resolved.decoy) return { body: null, session: null, revoked: false };
+    const revoked = await this.store.tx(async (tx) => {
       const count = await this.sessions.revoke(
         tx,
         { id, accountId: resolved.accountId },
@@ -659,8 +662,11 @@ export class IdentityService {
           ctx.correlationId,
         );
       }
+      return count > 0;
     });
-    return { body: null, ...(id === resolved.id ? { session: null } : {}) };
+    // `revoked` is true only when this caller's own live session was ended here: other modules
+    // (Messenger's sockets) act on it, never on an id the caller does not own.
+    return { body: null, revoked, ...(id === resolved.id ? { session: null } : {}) };
   }
 
   // ─── recovery ──────────────────────────────────────────────────────────────

@@ -311,13 +311,10 @@ export class IdentityController {
     const session = await this.sessions.resolve(token);
     await this.sessions.forgetDecoy(token);
     if (session && !session.decoy) {
-      this.send(
-        res,
-        await this.identity.revokeSession(session, session.id, context(req, res)),
-        204,
-      );
+      const outcome = await this.identity.revokeSession(session, session.id, context(req, res));
+      this.send(res, outcome, 204);
       // Other modules (Messenger's sockets) end their use of this session at once.
-      this.access.sessionEnded(session.id);
+      if (outcome.revoked) this.access.sessionEnded(session.id);
     } else {
       this.send(res, { body: null, session: null }, 204);
     }
@@ -331,12 +328,14 @@ export class IdentityController {
     @Param('id') id: string,
   ) {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new IdentityError('NOT_FOUND');
-    this.send(
-      res,
-      await this.identity.revokeSession(await this.session(req), id, context(req, res)),
-      204,
+    const outcome = await this.identity.revokeSession(
+      await this.session(req),
+      id,
+      context(req, res),
     );
-    this.access.sessionEnded(id);
+    this.send(res, outcome, 204);
+    // Only a session this caller owned and just revoked; a foreign or unknown id ends nothing.
+    if (outcome.revoked) this.access.sessionEnded(id);
   }
 
   @Post('recovery')

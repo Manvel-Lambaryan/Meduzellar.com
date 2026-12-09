@@ -31,6 +31,9 @@ export const PRESENCE = Symbol('PRESENCE');
 /** Socket.IO endpoint path on the API's own HTTP server. */
 export const socketPath = '/api/v1/messenger/socket';
 
+/** Server-to-server event (Redis adapter) that drops cached typing targets after a block. */
+const forgetTypingEvent = 'mz:typing-forget';
+
 const log = new Logger('Messenger');
 
 /**
@@ -162,6 +165,10 @@ export class MessengerGateway
   afterInit(): void {
     // Sign-out ends this session's sockets at once, on every instance (Redis adapter).
     this.unsubscribe = this.access.onSessionEnded((sessionId) => this.endSession(sessionId));
+    // A block on another instance: forget the typing targets cached on this one too.
+    this.server.on(forgetTypingEvent, (ids: unknown) => {
+      if (Array.isArray(ids)) void this.forgetTyping(ids.filter((id) => typeof id === 'string'));
+    });
     // Every 15 s: drop sockets whose session was revoked, expired or whose account is no longer
     // active (covers sign-out elsewhere, recovery, suspension); refresh presence.
     this.sweep = setInterval(() => void this.check().catch(() => {}), 15_000);
@@ -246,6 +253,28 @@ export class MessengerGateway
 
   toAccount(accountId: string, event: string, payload: unknown): void {
     this.server.to(`account:${accountId}`).emit(event, payload);
+  }
+
+  /**
+   * A block was added or removed (from the outbox relay): typing targets are cached per socket
+   * for 30 s, so drop them for both people, here and on every other instance, and the next
+   * typing event checks membership and blocks again.
+   */
+  blockChanged(accountIds: readonly string[]): void {
+    void this.forgetTyping(accountIds);
+    try {
+      this.server.serverSideEmit(forgetTypingEvent, [...accountIds]);
+    } catch {
+      // A single instance without a cluster adapter has nobody else to tell.
+    }
+  }
+
+  private async forgetTyping(accountIds: readonly string[]): Promise<void> {
+    if (!accountIds.length) return;
+    const sockets = await this.server
+      .in(accountIds.map((id) => `account:${id}`))
+      .local.fetchSockets();
+    for (const socket of sockets) (socket.data as Partial<SocketData>).targets?.clear();
   }
 
   @SubscribeMessage('typing.start')

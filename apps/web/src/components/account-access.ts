@@ -11,7 +11,7 @@ type AccountStatus = { state?: unknown; requirements?: unknown };
 
 /**
  * Full access only for an ACTIVE account with nothing left to complete. The same rule sends
- * `/account/complete` on to `/chat`, so the two pages can never redirect to each other.
+ * `/account/complete` on to `/home`, so the pages can never redirect to each other.
  */
 export function classify(status: number, body: unknown): SessionCheck {
   if (status === 401) return { kind: 'signed-out' };

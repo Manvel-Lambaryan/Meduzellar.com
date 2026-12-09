@@ -175,8 +175,8 @@ test.describe('Authentication UI', () => {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('status')).toHaveText('Email or password is incorrect.');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    // An ACTIVE account goes on through account completion to Chat (MA-DEC-021).
-    await expect(page).toHaveURL(/\/chat$/);
+    // An ACTIVE account goes on through account completion to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
     expect(sent).toEqual([
       { email: 'person@example.com', password: 'not-a-real-password' },
       { email: 'person@example.com', password: 'not-a-real-password' },
@@ -617,8 +617,8 @@ test.describe('Complete your account (DSG-28)', () => {
     await expect(page.getByRole('status')).toHaveText('We sent a code to your phone.');
     await page.getByLabel('Phone code').fill('222222');
     await page.getByRole('button', { name: 'Verify phone' }).click();
-    // Activated: account completion continues to Chat (MA-DEC-021).
-    await expect(page).toHaveURL(/\/chat$/);
+    // Activated: account completion continues to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
     expect(calls).toEqual(['email:123456', 'email:111111', 'send-sms', 'phone']);
   });
 
@@ -696,8 +696,8 @@ test.describe('Complete your account (DSG-28)', () => {
     ]);
     await page.getByLabel('Email code').fill('111111');
     await page.getByRole('button', { name: 'Verify email' }).click();
-    // Activated: account completion continues to Chat (MA-DEC-021).
-    await expect(page).toHaveURL(/\/chat$/);
+    // Activated: account completion continues to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
     // No SMS was requested: the email code never stands in for phone verification.
     expect(calls).toEqual(['completion', 'email']);
   });
@@ -950,8 +950,8 @@ test.describe('Password recovery sign-in', () => {
     await page.getByLabel('Confirm new password').fill('another-long-password');
     await page.getByRole('button', { name: 'Reset password' }).click();
     await expect(page).toHaveURL(/\/account\/complete$/);
-    // Activated: account completion continues to Chat (MA-DEC-021).
-    await expect(page).toHaveURL(/\/chat$/);
+    // Activated: account completion continues to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
   });
 });
 

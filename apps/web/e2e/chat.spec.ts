@@ -61,12 +61,15 @@ test.describe('route protection', () => {
     await expect(page.getByRole('heading', { name: 'Chats' })).toHaveCount(0);
   });
 
-  test('a finished account is taken from account completion to Chat', async ({ page, context }) => {
+  test('a finished account is taken from account completion to the Home Page', async ({
+    page,
+    context,
+  }) => {
     await signIn(context, 'active');
     await mockApi(page, { 'GET account': { json: activeAccount } });
     await page.goto('/account/complete');
-    await expect(page).toHaveURL(/\/chat$/);
-    await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible();
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.getByRole('heading', { name: 'Meduzellar Home' })).toBeAttached();
   });
 
   test('an unknown conversation is a 404', async ({ page, context }) => {

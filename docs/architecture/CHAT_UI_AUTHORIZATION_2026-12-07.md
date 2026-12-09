@@ -1,5 +1,7 @@
 # DSG-12 Chat UI preview and authenticated navigation — 2026-12-07
 
+> **Superseded in part on 2026-12-09** by [MA-DEC-023](HOME_PAGE_PROTOTYPE_AUTHORIZATION_2026-12-09.md): the destination after sign-in is now `/home`, not `/chat`; Home in the Chat rail opens `/home`.
+>
 > **Superseded in part on 2026-12-08** by [MA-DEC-022](MESSENGER_PRIVATE_MVP_AUTHORIZATION_2026-12-08.md): private conversations in `/chat` are now real (Messenger API and Socket.IO, development only) and the private fixtures are removed. Groups, channels and the AI assistant remain the fixtures-only preview described here, labeled "Sample" in the list.
 
 **Authority:** explicit owner directive in the active conversation, 2026-12-07 ("Communication System, Chat UI & Message Retention Architecture"), with four approved dark references. **Branch:** `dev-Rado`, starting commit `d9157ec`. Recorded as [MA-DEC-021](DECISION_REGISTER_HY.md).

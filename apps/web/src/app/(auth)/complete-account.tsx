@@ -76,8 +76,9 @@ const headings: Record<View, { title: string; text: string }> = {
 };
 
 /**
- * `chatAvailable`: an ACTIVE account with nothing left to do goes on to `/chat` (owner
- * directive 2026-12-07). Off where the Chat preview is closed (Vercel production).
+ * `chatAvailable`: an ACTIVE account with nothing left to do goes on to the Home Page,
+ * `/home` (owner directive 2026-12-09; it was `/chat` from 2026-12-07). Off where the Chat
+ * preview is closed (Vercel production), as `/home` is too.
  */
 export function CompleteAccount({ chatAvailable = false }: { chatAvailable?: boolean }) {
   const id = useId();
@@ -109,12 +110,12 @@ export function CompleteAccount({ chatAvailable = false }: { chatAvailable?: boo
     : account
       ? viewFor(account.requirements, changingPhone)
       : 'loading';
-  // Same rule as the /chat guard (account-access.ts), so the two pages never bounce.
+  // Same rule as the /home and /chat guards (account-access.ts), so the pages never bounce.
   const openingChat =
     chatAvailable && view === 'ready' && !!account && isActive(account.state, account.requirements);
 
   useEffect(() => {
-    if (openingChat) router.replace('/chat');
+    if (openingChat) router.replace('/home');
   }, [openingChat, router]);
 
   const load = useCallback(async () => {
