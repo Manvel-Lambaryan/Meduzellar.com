@@ -6,6 +6,8 @@ import { HealthController } from './health.controller.js';
 import type { IdentityConfig } from './identity/identity.config.js';
 import { IdentityModule } from './identity/identity.module.js';
 import { MarketplaceModule } from './marketplace/marketplace.module.js';
+import type { MessengerConfig } from './messenger/messenger.config.js';
+import { MessengerModule } from './messenger/messenger.module.js';
 import { ProfileModule } from './professional-network/profile.module.js';
 import { DenyByDefaultGuard } from './security.js';
 
@@ -14,6 +16,7 @@ export class AppModule {
   /** Identity routes exist only when a validated identity configuration is passed. */
   static create(
     identity?: IdentityConfig,
+    messenger?: MessengerConfig,
     professionalProfile = false,
     marketplace = false,
   ): DynamicModule {
@@ -22,6 +25,7 @@ export class AppModule {
       imports: [
         DatabaseModule,
         ...(identity ? [IdentityModule.register(identity)] : []),
+        ...(identity && messenger ? [MessengerModule.register(messenger)] : []),
         ...(identity && professionalProfile ? [ProfileModule] : []),
         ...(identity && marketplace ? [MarketplaceModule] : []),
       ],

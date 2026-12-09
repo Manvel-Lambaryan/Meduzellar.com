@@ -1,4 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { realtimeConnectSource, realtimeOrigin } from './server/realtime-origin';
+
+/** The Messenger socket (MA-DEC-022) is the only other origin a page may connect to. */
+const realtimeSource = realtimeConnectSource(realtimeOrigin());
 
 /**
  * Per-request Content Security Policy with a script nonce.
@@ -24,7 +28,7 @@ export function proxy(request: NextRequest) {
     "img-src 'self' data: blob:",
     "font-src 'self'",
     // Marketplace archives go straight from the browser to Vercel Blob with a one-time token.
-    "connect-src 'self' https://vercel.com/api/blob https://vercel.com/api/blob/",
+    `connect-src 'self' https://vercel.com/api/blob https://vercel.com/api/blob/${realtimeSource ? ` ${realtimeSource}` : ''}`,
     `frame-src ${turnstile}`,
     "object-src 'none'",
     "base-uri 'none'",

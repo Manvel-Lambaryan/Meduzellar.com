@@ -1,5 +1,6 @@
 import type { MessageSender } from '../notifications/messaging.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
+import { AccountActivation } from './activation.js';
 import { IdentityAudit } from './audit.js';
 import { VerificationCodes } from './challenges.js';
 import { newToken, open, seal, sameHash, sha256, uuidv7 } from './crypto.js';
@@ -38,6 +39,7 @@ export type CallbackResult = Outcome<null> & { redirect: string };
 export class OAuthService {
   private readonly codes: VerificationCodes;
   private readonly audit: IdentityAudit;
+  private readonly activation: AccountActivation;
 
   constructor(
     private readonly config: IdentityConfig,
@@ -49,6 +51,7 @@ export class OAuthService {
   ) {
     this.codes = new VerificationCodes(config.codePepper);
     this.audit = new IdentityAudit(config.codePepper);
+    this.activation = new AccountActivation(config, sessions, this.audit);
   }
 
   enabledProviders(): string[] {
@@ -185,15 +188,14 @@ export class OAuthService {
               'rotated',
             );
           await this.audit.event(tx, linked.accountId, 'signed_in_oauth', ctx.ip);
-          const active = linked.account.state === 'ACTIVE';
-          const session = await this.sessions.issue(
-            tx,
-            linked.accountId,
-            active ? 'FULL' : 'RESTRICTED',
-            ctx.userAgent,
-          );
+          // Activates an account whose requirements are already met (see AccountActivation).
+          const session = await this.activation.signInSession(tx, linked.accountId, ctx);
+          const { state } = await tx.account.findUniqueOrThrow({
+            where: { id: linked.accountId },
+            select: { state: true },
+          });
           return {
-            outcome: active ? ('signed_in' as const) : ('completion_required' as const),
+            outcome: state === 'ACTIVE' ? ('signed_in' as const) : ('completion_required' as const),
             session,
           };
         }
@@ -440,13 +442,12 @@ export class OAuthService {
             { id: current.id, accountId: current.accountId },
             'rotated',
           );
-        const account = await tx.account.findUniqueOrThrow({ where: { id: link.targetAccountId } });
-        const session: IssuedSession = await this.sessions.issue(
+        const session: IssuedSession = await this.activation.signInSession(
           tx,
-          account.id,
-          account.state === 'ACTIVE' ? 'FULL' : 'RESTRICTED',
-          ctx.userAgent,
+          link.targetAccountId,
+          ctx,
         );
+        const account = await tx.account.findUniqueOrThrow({ where: { id: link.targetAccountId } });
         return { session, email: account.emailCanonical };
       })
       .catch((error) => {

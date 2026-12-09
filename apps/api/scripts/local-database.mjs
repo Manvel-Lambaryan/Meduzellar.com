@@ -8,7 +8,7 @@ import pg from 'pg';
 /**
  * Local PostgreSQL for B-01 development and tests (owner decision 2026-12-05: Homebrew
  * PostgreSQL 17 on loopback). Creates the same role model as the Neon development branch
- * (ADR-013/014): a migrator, one NOLOGIN owner role per schema, and the Identity runtime role.
+ * (ADR-013/014): a migrator, one NOLOGIN owner role per schema, and the runtime roles.
  *
  *   node scripts/local-database.mjs setup meduzellar_dev|meduzellar_test
  *   node scripts/local-database.mjs migrate meduzellar_dev|meduzellar_test
@@ -47,10 +47,12 @@ if (
 ) {
   fail('Unexpected schema list.');
 }
-// Every login role a migration grants to: the API's Identity and Professional Network roles and
-// the web app's early-access writer (20261204000100_early_access_signup fails without it).
+// Every login role a migration grants to: the API's Identity, Messenger, Professional Network and
+// Marketplace roles and the web app's early-access writer (20261204000100_early_access_signup
+// fails without it).
 const runtimeRoles = [
   'mdz_api_identity',
+  'mdz_api_messenger',
   'mdz_api_professional_network',
   'mdz_api_marketplace',
   'mdz_web_early_access',

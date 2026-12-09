@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const port = 3311;
+const identityPort = 3312;
 
 /**
  * Browser acceptance tests for the public web pages.
@@ -40,10 +41,25 @@ export default defineConfig({
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
     },
   ],
-  webServer: {
-    command: `next start --hostname 127.0.0.1 --port ${port}`,
-    url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: false,
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      // Answers the server-side session check behind /chat (see the file for why).
+      command: 'node e2e/mock-identity-api.mjs',
+      url: `http://127.0.0.1:${identityPort}/health`,
+      env: { MOCK_IDENTITY_PORT: String(identityPort) },
+      reuseExistingServer: false,
+      timeout: 10_000,
+    },
+    {
+      command: `next start --hostname 127.0.0.1 --port ${port}`,
+      url: `http://127.0.0.1:${port}/`,
+      // No socket server in the browser suite: the live chat shows its "no live updates" state.
+      env: {
+        MEDUZELLAR_API_ORIGIN: `http://127.0.0.1:${identityPort}`,
+        MEDUZELLAR_REALTIME_ORIGIN: 'none',
+      },
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+  ],
 });

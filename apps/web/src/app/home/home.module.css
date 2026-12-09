@@ -1,0 +1,132 @@
+/*
+ * Home Page: the supplied animation, full screen, never stretched.
+ * - Landscape (desktop, laptop, tablet, phone on its side): the whole 1920×1080 frame is
+ *   shown, as large as fits; any spare edge takes the video's own edge colour.
+ * - Portrait (phones): the frame fills the height and the outer columns fall outside, so the
+ *   content stays readable; the middle, with Messages and Communication, stays in view.
+ */
+
+.home {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  /* Sampled from the video's edges (top, middle, bottom) so the sides blend in. */
+  background: linear-gradient(180deg, #001232 0%, #001337 50%, #000d27 100%);
+}
+
+.stage {
+  /* The frame's point that sits at the centre of the screen. */
+  --focus-x: 50%;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: min(100vw, calc(100dvh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  transform: translate(calc(-1 * var(--focus-x)), -50%);
+  /* The final frame is always underneath: shown before playback and whenever the video
+     cannot play, so the page is never blank. */
+  background: url('/videos/home-final.webp') center / 100% 100% no-repeat;
+}
+
+/*
+ * Portrait screens show only the middle of the frame. Centre on the column that holds both
+ * entries (Messages x 708 to Communication x 1100, middle x 904), so neither is cut off.
+ */
+@media (max-aspect-ratio: 1 / 1) {
+  .stage {
+    --focus-x: 47.083%;
+    inline-size: auto;
+    block-size: 100%;
+  }
+}
+
+.video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+/*
+ * Positions in the video's 1920×1080 frame (centre and size), as percentages of the stage.
+ * Never smaller than a 44 px touch target.
+ */
+.hotspot {
+  position: absolute;
+  /* Centred on the item; a touch area larger than the item never leaves the frame's top. */
+  inset-block-start: max(0px, calc(var(--y) - max(1.375rem, var(--h) / 2)));
+  inset-inline-start: calc(var(--x) - max(1.375rem, var(--w) / 2));
+  inline-size: max(2.75rem, var(--w));
+  block-size: max(2.75rem, var(--h));
+  border-radius: 0.75rem;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hotspot[data-spot='messages'] {
+  /* x 708–832, y 8–52 */
+  --x: 40.104%;
+  --y: 2.778%;
+  --w: 6.458%;
+  --h: 4.074%;
+}
+
+.hotspot[data-spot='communication'] {
+  /* x 820–1100, y 755–915 */
+  --x: 50%;
+  --y: 77.315%;
+  --w: 14.583%;
+  --h: 14.815%;
+  border-radius: 1.25rem;
+}
+
+.hotspot:focus-visible {
+  outline: 2px solid #91e8ff;
+  outline-offset: 2px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.unavailable {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  min-block-size: 100dvh;
+  padding: 1.5rem;
+  color: #f2f7ff;
+  background: #030a1d;
+  text-align: center;
+}
+
+.unavailable h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.unavailable p {
+  margin: 0;
+}
+
+.unavailable a {
+  display: grid;
+  place-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: 1.25rem;
+  border-radius: 99rem;
+  color: #ffffff;
+  background: #1b62e4;
+}
+
+@media (forced-colors: active) {
+  .hotspot {
+    outline: 1px solid LinkText;
+  }
+}
