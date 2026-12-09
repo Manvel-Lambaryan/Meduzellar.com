@@ -1,0 +1,25 @@
+# Runs on the Oracle Cloud VM: the API (loopback only) behind Caddy, which gets the HTTPS
+# certificate and is the only thing exposed (80/443). Put secrets in messenger.env next to this
+# file (chmod 600), never in git.
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/messenger/Dockerfile
+    env_file: messenger.env
+    environment:
+      NODE_ENV: production
+      PLATFORM_API_PORT: '4100'
+    restart: unless-stopped
+    network_mode: host # the API listens on 127.0.0.1 only, so Caddy reaches it on the host
+  caddy:
+    image: caddy:2
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      CHAT_DOMAIN: ${CHAT_DOMAIN:?set CHAT_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+volumes:
+  caddy_data:

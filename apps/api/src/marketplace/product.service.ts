@@ -120,7 +120,7 @@ const columns = (input: ProductPatch) => ({
 export class ProductService {
   constructor(
     private readonly database: Pick<OwnerDatabaseService, 'withOwner'>,
-    /** Ratings are authorized for development only. */
+    /** Ratings (owner, 2026-12-10: open in production too). */
     readonly ratingsOpen = false,
   ) {}
 

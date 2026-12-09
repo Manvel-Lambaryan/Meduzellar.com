@@ -19,15 +19,13 @@ import { ShopService } from './shop.service.js';
     {
       provide: PRODUCT_SERVICE,
       inject: [OwnerDatabaseService],
-      useFactory: (database: OwnerDatabaseService) =>
-        new ProductService(database, process.env.NODE_ENV !== 'production'),
+      useFactory: (database: OwnerDatabaseService) => new ProductService(database, true),
     },
     {
-      // Shop Basic is authorized for development only.
+      // Shop Basic and ratings are open in production too (owner, 2026-12-10).
       provide: SHOP_SERVICE,
       inject: [OwnerDatabaseService],
-      useFactory: (database: OwnerDatabaseService) =>
-        new ShopService(database, process.env.NODE_ENV !== 'production'),
+      useFactory: (database: OwnerDatabaseService) => new ShopService(database, true),
     },
     {
       provide: MARKETPLACE_ACCESS,

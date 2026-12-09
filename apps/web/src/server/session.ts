@@ -11,22 +11,21 @@ export type { SessionCheck };
  * stays the only judge of the session: nothing here reads or trusts the cookie value.
  */
 
-/** Same default and validation as next.config.ts, which fails the build on a bad origin. */
 /**
  * On Vercel the API is a service of the same deployment (`MDZ_API_INGRESS=vercel-services`),
  * reachable only through this site's own public origin; there is no separate API host and no
  * proxy secret. The origin comes from configuration, never from the request's Host header.
  */
 function sessionOrigin(): string {
-  const explicit = process.env.MEDUZELLAR_API_ORIGIN;
-  if (explicit) return explicit;
+  // On Vercel the public origin wins: MEDUZELLAR_API_ORIGIN there names the Messenger host
+  // (MA-DEC-025), which must not be the one that decides whether you are signed in.
   if (process.env.MDZ_API_INGRESS === 'vercel-services' || process.env.VERCEL === '1') {
     const publicOrigin = process.env.PLATFORM_PUBLIC_ORIGIN;
     if (publicOrigin && /^https:\/\/[a-z0-9.-]+(:\d{2,5})?$/.test(publicOrigin)) {
       return publicOrigin;
     }
   }
-  return 'http://127.0.0.1:4100';
+  return process.env.MEDUZELLAR_API_ORIGIN ?? 'http://127.0.0.1:4100';
 }
 
 export async function checkSession(): Promise<SessionCheck> {

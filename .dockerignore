@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/dist
+.git
+.local
+.env*
+apps/web
+apps/worker
+docs
+**/test-results
+**/.playwright

@@ -125,7 +125,7 @@ export class ProductController {
       details: detailTerms,
       currency,
       limits,
-      // Shop Basic is development-only; production offers no shop options.
+      // Shop options are offered wherever the shop service is open (production included).
       shop: this.shops.open
         ? {
             themes: shopThemes,
