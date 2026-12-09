@@ -52,6 +52,10 @@ Browser ──────────── wss://<CHAT_DOMAIN>/api/v1/messenge
 
 ## 3. Vercel (web) env-երը
 
+> Նախքան այս քայլը `vercel.json`-ի `rewrites`-ում, `/api/v1/(.*)` կանոնից **առաջ**, ավելացրու՝
+> `{ "source": "/api/v1/messenger/(.*)", "destination": { "service": "web" } },`
+> (այն միտումնավոր հանված է, քանի դեռ Messenger host չկա)։
+
 | Փոփոխական                    | Արժեք                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `MEDUZELLAR_API_ORIGIN`      | `https://<CHAT_DOMAIN>`                                                      |

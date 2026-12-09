@@ -18,7 +18,6 @@
     }
   },
   "rewrites": [
-    { "source": "/api/v1/messenger/(.*)", "destination": { "service": "web" } },
     { "source": "/api/v1/(.*)", "destination": { "service": "api" } },
     { "source": "/(.*)", "destination": { "service": "web" } }
   ]
