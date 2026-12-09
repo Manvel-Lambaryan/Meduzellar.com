@@ -26,31 +26,43 @@
 .top {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: clamp(1.25rem, 4vw, 3rem);
-  align-items: start;
+  grid-template-areas:
+    'stage info'
+    'thumbs extra';
+  gap: 0.75rem clamp(1.25rem, 4vw, 3rem);
 }
 
-.gallery {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  gap: 0.75rem;
+/* The big picture ends exactly where the Add to Cart row ends. */
+.stage {
+  grid-area: stage;
+}
+
+.info {
+  grid-area: info;
+}
+
+.thumbs {
+  grid-area: thumbs;
+}
+
+.extra {
+  grid-area: extra;
 }
 
 .thumbs:empty {
   display: none;
 }
 
-.thumbs:empty + .stage {
-  grid-column: 1 / -1;
-}
-
+/* The pictures sit in a row under the large one. */
 .thumbs {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   align-content: start;
   gap: 0.75rem;
 }
 
 .thumbs button {
+  inline-size: 4.75rem;
   aspect-ratio: 1;
   padding: 0.25rem;
   border: 2px solid transparent;
@@ -73,7 +85,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 1.1;
+  min-block-size: 18rem;
   overflow: hidden;
   border-radius: 1rem;
   background: var(--stage);
@@ -299,15 +311,16 @@
   .more {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-@media (max-width: 36rem) {
-  .gallery {
-    grid-template-columns: minmax(0, 1fr);
+  .top {
+    grid-template-areas:
+      'stage'
+      'thumbs'
+      'info'
+      'extra';
   }
 
-  .thumbs {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    order: 2;
+  .stage {
+    aspect-ratio: 1.1;
   }
 }

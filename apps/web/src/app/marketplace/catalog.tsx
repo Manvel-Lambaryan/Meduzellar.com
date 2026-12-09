@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../(auth)/api';
 import { label, marketplace, type Listing, type Options } from '../seller/seller';
 import { SellerShell } from '../seller/seller-shell';
+import { Hero } from './hero';
 import { ProductCard } from './product-card';
 import styles from '../seller/seller.module.css';
 
@@ -54,15 +54,7 @@ export function Catalog() {
 
   return (
     <SellerShell search={{ value: query, onChange: setQuery }}>
-      <div className={styles.heading}>
-        <div>
-          <h1>Global Digital Marketplace</h1>
-          <p lang="hy">թվային արտադրանքների գնման և վաճառքի հարթակ</p>
-        </div>
-        <Link className={styles.primary} href="/seller/products/new">
-          + Publish Product
-        </Link>
-      </div>
+      <Hero products={data?.items.length} categories={data?.options.types.length} />
       {failed ? (
         <>
           <p role="alert">The marketplace isn’t available right now.</p>
@@ -74,7 +66,7 @@ export function Catalog() {
         <p role="status">Loading products…</p>
       ) : (
         <>
-          <div className={styles.filters} role="group" aria-label="Category">
+          <div id="products" className={styles.filters} role="group" aria-label="Category">
             {[{ code: '', labels: { en: 'All' } }, ...data.options.types].map((term) => (
               <button
                 key={term.code}

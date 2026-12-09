@@ -1,0 +1,453 @@
+/*
+ * Catalog hero. The effects follow well-known patterns from component galleries
+ * (spotlight, parallax, border beam, blur-in text, shimmer button, marquee), written in
+ * plain CSS over the underwater Meduza artwork. Dark in both themes.
+ */
+
+@property --turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.hero {
+  /* The page behind the card: the notch is painted with it. */
+  --paper: light-dark(#eef3fd, #020b22);
+  --round: 2rem;
+  position: relative;
+}
+
+.card {
+  --x: 70%;
+  --y: 30%;
+  --tx: 0;
+  --ty: 0;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  min-block-size: 26rem;
+  overflow: hidden;
+  padding: 2rem clamp(1.25rem, 3vw, 2.75rem) 5.5rem;
+  border-radius: var(--round);
+  background: #061a3a;
+  color: #ffffff;
+}
+
+.backdrop {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* Slightly larger than the card, so it can drift without showing an edge. */
+.scene {
+  position: absolute;
+  inset: -3%;
+  translate: calc(var(--tx) * -1.5rem) calc(var(--ty) * -1rem);
+  transition: translate 300ms ease-out;
+}
+
+.scene img {
+  object-fit: cover;
+  object-position: 80% 40%;
+}
+
+/* The moving copy of the artwork, over the still one. */
+.sea {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  /* Hidden until the first frame is drawn, so the plain picture shows meanwhile. */
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.sea[data-ready='true'] {
+  opacity: 1;
+}
+
+/* Keeps the words readable over the water. */
+.backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #030d24e6 25%, #030d2400 62%);
+}
+
+.rays {
+  position: absolute;
+  inset-block-start: -20%;
+  inset-inline-end: 8%;
+  inline-size: 45%;
+  block-size: 90%;
+  background: repeating-linear-gradient(
+    100deg,
+    transparent 0 2rem,
+    #bfe4ff33 3rem,
+    transparent 4.5rem
+  );
+  mask-image: linear-gradient(#000, transparent);
+  mix-blend-mode: screen;
+  transform-origin: 50% 0;
+  animation: rays 8s ease-in-out infinite alternate;
+}
+
+.bubble {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: -1rem;
+  inset-inline-start: var(--from);
+  inline-size: var(--size, 0.5rem);
+  block-size: var(--size, 0.5rem);
+  border: 1px solid #cdefff99;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #ffffff, #8fe9ff1a 55%);
+  opacity: 0;
+  animation: rise var(--time, 8s) linear var(--wait, 0s) infinite;
+}
+
+.bubble:nth-of-type(1) {
+  --from: 48%;
+}
+
+.bubble:nth-of-type(2) {
+  --from: 56%;
+  --size: 1rem;
+  --wait: 2s;
+  --time: 11s;
+}
+
+.bubble:nth-of-type(3) {
+  --from: 64%;
+  --size: 0.35rem;
+  --wait: 4s;
+}
+
+.bubble:nth-of-type(4) {
+  --from: 71%;
+  --size: 0.75rem;
+  --wait: 1s;
+  --time: 9s;
+}
+
+.bubble:nth-of-type(5) {
+  --from: 79%;
+  --wait: 5.5s;
+}
+
+.bubble:nth-of-type(6) {
+  --from: 86%;
+  --size: 0.9rem;
+  --wait: 3s;
+  --time: 10s;
+}
+
+.bubble:nth-of-type(7) {
+  --from: 92%;
+  --size: 0.3rem;
+  --wait: 6s;
+}
+
+.bubble:nth-of-type(8) {
+  --from: 97%;
+  --size: 0.6rem;
+  --wait: 0.5s;
+  --time: 12s;
+}
+
+.spotlight {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(22rem circle at var(--x) var(--y), #5b7bff40, transparent 70%);
+}
+
+/* A light that travels around the edge. */
+.beam {
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--turn),
+    transparent 0 70%,
+    #22d3ee 82%,
+    #a78bfa 92%,
+    transparent
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+  animation: beam 7s linear infinite;
+}
+
+.copy {
+  display: grid;
+  justify-items: start;
+  gap: 0.875rem;
+  max-inline-size: 34rem;
+}
+
+.copy h1,
+.copy p {
+  margin: 0;
+}
+
+.card .copy p {
+  color: #c9d5ff;
+}
+
+.card .copy .badge {
+  padding: 0.25rem 0.875rem;
+  border: 1px solid #ffffff26;
+  border-radius: 99rem;
+  background: #ffffff0f;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.card .copy h1 {
+  font-size: clamp(2rem, 4.2vw, 3.5rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+/* Each word comes into focus in turn. */
+.copy h1 span {
+  display: inline-block;
+  animation: reveal 700ms ease-out backwards;
+}
+
+.copy h1 span:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.copy h1 span:nth-child(3) {
+  display: block;
+  inline-size: fit-content;
+  background: linear-gradient(90deg, #5ee7ff, #8b9bff, #e2a6ff, #5ee7ff);
+  background-size: 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation:
+    reveal 700ms ease-out 300ms backwards,
+    shine 6s linear infinite;
+}
+
+.browse {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 48px;
+  padding-inline: 1.75rem;
+  border: 1px solid #ffffff40;
+  border-radius: 99rem;
+  background: linear-gradient(110deg, #1d2b6b 40%, #5b6bd6 50%, #1d2b6b 60%) 0 0 / 250% 100%;
+  color: #ffffff;
+  font-weight: 800;
+  animation: shimmer 3.5s linear infinite;
+}
+
+.marquee {
+  position: absolute;
+  inset-block-end: 1.25rem;
+  inset-inline: 0 17rem;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 10% 90%, transparent);
+}
+
+.marquee > div {
+  display: flex;
+  inline-size: max-content;
+  animation: slide 30s linear infinite;
+}
+
+.marquee span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-end: 0.625rem;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid #ffffff1f;
+  border-radius: 99rem;
+  background: #ffffff0d;
+  color: #dbe4ff;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.pause {
+  position: absolute;
+  inset-block-start: 0.75rem;
+  inset-inline-end: 1rem;
+  min-block-size: 32px;
+  padding-inline: 0.75rem;
+  border: 1px solid #ffffff26;
+  border-radius: 99rem;
+  background: #ffffff0f;
+  color: #c9d5ff;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.hero[data-still] * {
+  animation-play-state: paused;
+}
+
+.notch {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  padding: 0.625rem 0 0 0.625rem;
+  border-start-start-radius: var(--round);
+  background: var(--paper);
+}
+
+/* The two inward curves where the notch meets the card. */
+.notch::before,
+.notch::after {
+  content: '';
+  position: absolute;
+  inline-size: var(--round);
+  block-size: var(--round);
+  background: radial-gradient(
+    circle at 0 0,
+    transparent var(--round),
+    var(--paper) calc(var(--round) + 0.5px)
+  );
+}
+
+.notch::before {
+  inset-block-end: 0;
+  inset-inline-end: 100%;
+}
+
+.notch::after {
+  inset-block-end: 100%;
+  inset-inline-end: 0;
+}
+
+.publish {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-block-size: 52px;
+  padding-inline: 2rem;
+  border-radius: 99rem;
+  background: linear-gradient(135deg, #0a55d6, #5b34c9);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.publish:hover,
+.browse:hover {
+  filter: brightness(1.15);
+}
+
+.card :is(a, button):focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.notch a:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -5px;
+}
+
+@keyframes rays {
+  from {
+    rotate: -5deg;
+    opacity: 0.4;
+  }
+  to {
+    rotate: 5deg;
+  }
+}
+
+@keyframes rise {
+  12% {
+    opacity: 1;
+  }
+  100% {
+    translate: 1.5rem -26rem;
+    opacity: 0;
+  }
+}
+
+@keyframes beam {
+  to {
+    --turn: 360deg;
+  }
+}
+
+@keyframes reveal {
+  from {
+    filter: blur(12px);
+    translate: 0 0.75rem;
+  }
+}
+
+@keyframes shine {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -250% 0;
+  }
+}
+
+@keyframes slide {
+  to {
+    translate: -50% 0;
+  }
+}
+
+@media (max-width: 48rem) {
+  .card {
+    padding-block-start: 3.5rem;
+  }
+
+  .backdrop::after {
+    background: #030d24b3;
+  }
+
+  .marquee {
+    inset-inline-end: 0;
+  }
+
+  .notch {
+    position: static;
+    padding: 0.75rem 0 0;
+    background: none;
+  }
+
+  .notch::before,
+  .notch::after {
+    display: none;
+  }
+
+  .publish {
+    inline-size: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero * {
+    animation: none;
+  }
+
+  .scene {
+    translate: none;
+  }
+
+  .pause {
+    display: none;
+  }
+}

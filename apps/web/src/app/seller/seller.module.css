@@ -13,6 +13,13 @@
 
 /* Light glass, as in the catalog reference; deep blue in the dark theme. */
 .sidebar {
+  /* One screen tall and always in view; it scrolls by itself on a short screen. */
+  position: sticky;
+  inset-block-start: 0.5rem;
+  align-self: start;
+  box-sizing: border-box;
+  block-size: calc(100svh - 1rem);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
@@ -83,11 +90,25 @@
 }
 
 .topbar {
+  position: sticky;
+  z-index: 10;
+  inset-block-start: 0.5rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 1rem;
-  padding: 0.75rem clamp(1rem, 3vw, 2rem) 0;
+  margin: 0.5rem clamp(0.5rem, 2vw, 1.5rem) 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid light-dark(#ffffff, #36639d);
+  border-radius: 1.25rem;
+  background: light-dark(#ffffffcc, #06142fcc);
+  box-shadow: 0 0.5rem 1.5rem light-dark(#1c4fa31f, #00000059);
+  backdrop-filter: blur(12px);
+}
+
+/* Keeps a focused control from ending up under the header. */
+.main :is(a, button, input, select, textarea) {
+  scroll-margin-block-start: 6rem;
 }
 
 .search {
@@ -725,6 +746,9 @@
   }
 
   .sidebar {
+    /* On phones it is a header, so it scrolls away with the page. */
+    position: static;
+    block-size: auto;
     gap: 0.75rem;
     padding-block: 1rem 0.75rem;
   }

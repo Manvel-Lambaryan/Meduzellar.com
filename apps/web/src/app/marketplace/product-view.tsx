@@ -19,7 +19,7 @@ function Gallery({ item, category }: { item: Listing; category: string }) {
   const stage = useRef<HTMLDivElement>(null);
   const image = item.images[shown];
   return (
-    <div className={styles.gallery}>
+    <>
       <div className={styles.thumbs}>
         {item.images.map((sha256, index) => (
           <button
@@ -52,7 +52,7 @@ function Gallery({ item, category }: { item: Listing; category: string }) {
           <span>{category}</span>
         )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -147,16 +147,16 @@ function Product({ item, options }: Data) {
               Buy Now
             </button>
           </div>
-          <div className={styles.extra}>
-            <button type="button" aria-pressed={saved} onClick={toggleSaved}>
-              <Icon name="heart" />
-              {saved ? 'In your Wishlist' : 'Add to Wishlist'}
-            </button>
-            <button type="button" onClick={() => void copy()}>
-              <Icon name="file" />
-              <span aria-live="polite">{copied ? 'Link copied' : 'Share: copy link'}</span>
-            </button>
-          </div>
+        </div>
+        <div className={styles.extra}>
+          <button type="button" aria-pressed={saved} onClick={toggleSaved}>
+            <Icon name="heart" />
+            {saved ? 'In your Wishlist' : 'Add to Wishlist'}
+          </button>
+          <button type="button" onClick={() => void copy()}>
+            <Icon name="file" />
+            <span aria-live="polite">{copied ? 'Link copied' : 'Share: copy link'}</span>
+          </button>
         </div>
       </div>
       <ul className={styles.promises}>
