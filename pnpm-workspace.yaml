@@ -15,3 +15,5 @@ allowBuilds:
   'prisma@7.10.1': true
 overrides:
   '@prisma/config@7.10.1>effect': 3.22.1
+  # GHSA-37g9-w4hg-h9qr: engine.io-client 6.6.8 (latest) pins ws ~8.21.0; the fix is 8.23.0.
+  'engine.io-client@6.6.8>ws': 8.23.1

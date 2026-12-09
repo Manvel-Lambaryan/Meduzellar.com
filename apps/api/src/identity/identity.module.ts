@@ -10,7 +10,10 @@ import { ResendEmail, ResendError } from '../notifications/resend.js';
 import { SmtpEmail, SmtpError } from '../notifications/smtp.js';
 import { TwilioError, TwilioSms } from '../notifications/twilio.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
+import { IdentityAccess } from './access.js';
 import {
+  CookieJar,
+  IDENTITY_ACCESS,
   IDENTITY_CONFIG,
   IDENTITY_SERVICE,
   IdentityController,
@@ -92,17 +95,17 @@ class RedisLifecycle implements OnModuleDestroy {
   }
 }
 
-/** Identity (B-01). Built only when IDENTITY_ENABLED=1, from a validated configuration. */
+/**
+ * Identity (B-01). Built only when IDENTITY_ENABLED=1, from a validated configuration.
+ * Global so other modules can inject its one public contract, IDENTITY_ACCESS.
+ */
 @Module({})
 export class IdentityModule {
   static register(config: IdentityConfig): DynamicModule {
     return {
       module: IdentityModule,
       global: true,
-      exports: [IDENTITY_ACTORS, IDENTITY_CONFIG],
-      controllers: [IdentityController],
-      providers: [
-        { provide: IDENTITY_CONFIG, useValue: config },
+      exports: [IDENTITY_ACCESS, IDENTITY_ACTORS, IDENTITY_CONFIG],
         { provide: REDIS, useFactory: () => connectRedis(config.redisUrl) },
         RedisLifecycle,
         {
@@ -116,21 +119,24 @@ export class IdentityModule {
           useFactory: (store: IdentityStore, redis: Redis) => new Sessions(store, redis),
         },
         {
+          provide: IDENTITY_ACCESS,
+          inject: [IdentityStore, SESSIONS],
+          useFactory: (store: IdentityStore, sessions: Sessions) =>
+            new IdentityAccess(new CookieJar(config), sessions, store),
           provide: IDENTITY_ACTORS,
           inject: [SESSIONS, IdentityStore],
-          useFactory: (sessions: Sessions, store: IdentityStore) =>
-            new IdentityActors(sessions, store),
-        },
-        {
-          provide: RateLimits,
-          inject: [REDIS],
-          useFactory: (redis: Redis) =>
-            new RateLimits(config.codePepper, redis, { smsGlobalDaily: config.smsDailyLimit }),
-        },
-        {
-          provide: 'EMAIL_SENDER',
-          useFactory: () => emailSender(config),
-        },
+          {
+  provide: IDENTITY_ACCESS,
+  inject: [IdentityStore, SESSIONS],
+  useFactory: (store: IdentityStore, sessions: Sessions) =>
+    new IdentityAccess(new CookieJar(config), sessions, store),
+},
+{
+  provide: IDENTITY_ACTORS,
+  inject: [SESSIONS, IdentityStore],
+  useFactory: (sessions: Sessions, store: IdentityStore) =>
+    new IdentityActors(sessions, store),
+},
         {
           provide: IDENTITY_SERVICE,
           inject: [IdentityStore, SESSIONS, RateLimits, 'EMAIL_SENDER'],

@@ -1,0 +1,108 @@
+/**
+ * Same-origin client for the Messenger API (`/api/v1/messenger`, `/api/v1/conversations`,
+ * `/api/v1/messages`; forwarded by src/proxy.ts). The session stays in the HttpOnly cookie:
+ * nothing here reads, stores or sends a token. Types mirror apps/api/src/messenger.
+ */
+
+export type ProfileView = {
+  accountId: string;
+  username: string;
+  displayName: string;
+  discoverable: boolean;
+  showLastSeen: boolean;
+};
+
+export type PersonView = { accountId: string; username: string; displayName: string };
+
+export type MessageView = {
+  id: string;
+  conversationId: string;
+  sequence: number;
+  senderAccountId: string;
+  mine: boolean;
+  clientMessageId: string | null;
+  state: 'VISIBLE' | 'DELETED';
+  text: string | null;
+  revision: number;
+  createdAt: string;
+  editedAt: string | null;
+  deletedAt: string | null;
+};
+
+export type ConversationView = {
+  id: string;
+  kind: 'private';
+  peer: PersonView & { online: boolean; lastSeenAt: string | null };
+  lastSequence: number;
+  lastMessageAt: string | null;
+  delivered: number;
+  read: number;
+  peerDelivered: number;
+  peerRead: number;
+  unread: number;
+  lastMessage: MessageView | null;
+  blockedByMe: boolean;
+  canSend: boolean;
+};
+
+export type MessengerError = {
+  code: string;
+  reason?: string;
+  retryAfter?: number;
+};
+
+export type Result<T> =
+  { ok: true; status: number; data: T } | { ok: false; status: number; error: MessengerError };
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export async function call<T = null>(
+  path: string,
+  init: { method?: Method; body?: unknown } = {},
+): Promise<Result<T>> {
+  const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
+  const hasBody = init.body !== undefined;
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1/${path}`, {
+      method,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
+    });
+  } catch {
+    return { ok: false, status: 0, error: { code: 'NETWORK' } };
+  }
+  const text = await response.text().catch(() => '');
+  let json: unknown;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  if (response.ok) return { ok: true, status: response.status, data: json as T };
+  const error = (json as { error?: MessengerError } | null)?.error;
+  return {
+    ok: false,
+    status: response.status,
+    error:
+      error && typeof error.code === 'string'
+        ? error
+        : { code: response.status >= 500 ? 'UNAVAILABLE' : 'UNKNOWN' },
+  };
+}
+
+/** A failure worth retrying with the same request (the server deduplicates sends). */
+export function isTransient(result: { ok: false; status: number }): boolean {
+  return result.status === 0 || result.status === 429 || result.status >= 500;
+}
+
+/** Real private conversations have UUID ids; sample conversations never do. */
+export const isLiveId = (id: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+export const usernamePattern = /^[a-z][a-z0-9_]{2,31}$/;

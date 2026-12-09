@@ -1,0 +1,33 @@
+# Home Page prototype (`/home`) — MA-DEC-023
+
+**Status:** OWNER_APPROVED 2026-12-09, development only. Production, commit, push and deploy need separate owner authorization.
+
+**Changes:** [MA-DEC-021](DECISION_REGISTER_HY.md) said `/chat` is the destination after sign-in. From 2026-12-09 that destination is `/home`. The rest of MA-DEC-021 (Chat UI preview, retention planning) is unchanged.
+
+## Decision
+
+- After registration and email verification, and after a password or provider sign-in, an ACTIVE account with no requirements left goes to `/home`. Before that, it goes to `/account/complete`, which sends it on to `/home` (`apps/web/src/app/(auth)/complete-account.tsx`).
+- `/home` uses the same server-side guard as `/chat`.
+  - The Identity API judges the session (`GET /api/v1/auth/account`).
+  - Signed out → `/login`.
+  - Requirements left → `/account/complete`.
+  - Identity API unavailable → an error page (fail closed).
+  - On Vercel production → 404, like `/chat` (`apps/web/src/server/chat-preview.ts`).
+- Communication and Messages on `/home` open `/chat`. Home in the Chat rail opens `/home`.
+
+## Prototype status
+
+The current Home Page is a **visual prototype**, not a production interface.
+
+- The interface is the supplied animation `apps/web/public/videos/home-animation.mp4` (1920×1080, 17 s, H.264).
+- Messages and Communication are transparent links placed over the buttons drawn in the video. Every other control drawn in the video does nothing: Home, Marketplace, Jobs and Recruitment, Calls and Meetings, AI Assistant, Search, Notifications, Theme, Profile and the floating assistant.
+- A production Home Page needs a real HTML and CSS interface, decided separately (audit finding F-02).
+
+## Playback rules
+
+- **Once per browser session.** The animation plays muted, inline and without controls. A `sessionStorage` flag that holds no account data marks it as played, and the flag is cleared on sign-out. Later visits in the same browser session show the final frame at once.
+- **Final-frame poster.** `apps/web/public/videos/home-final.webp` is the poster. It is shown before playback and whenever the video cannot play: network error, unsupported codec, refused autoplay or reduced motion. The page is never blank.
+
+## Evidence
+
+[Full technical audit 2026-12-09](../audits/MEDUZELLAR_FULL_TECHNICAL_AUDIT_HY.md), findings F-01, F-02, F-05, F-06, and its remediation status section.

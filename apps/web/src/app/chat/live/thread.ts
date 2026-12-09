@@ -1,0 +1,194 @@
+import type { ConversationView, MessageView } from './api';
+
+/**
+ * Pure rules for the live private chat state. The server is the source of truth: these
+ * functions only merge what it reported (HTTP answers and socket events, which can arrive
+ * twice or out of order) into a stable, ordered view.
+ */
+
+/** A message as the screen shows it: stored on the server, or still on its way there. */
+export type Entry = MessageView & {
+  /** `stored`: the server has it. `sending` and `failed` exist only on this screen. */
+  status: 'stored' | 'sending' | 'failed';
+};
+
+export const pendingId = (clientMessageId: string) => `local:${clientMessageId}`;
+
+export function pendingEntry(
+  conversationId: string,
+  senderAccountId: string,
+  clientMessageId: string,
+  text: string,
+  now = new Date(),
+): Entry {
+  return {
+    id: pendingId(clientMessageId),
+    conversationId,
+    sequence: Number.MAX_SAFE_INTEGER,
+    senderAccountId,
+    mine: true,
+    clientMessageId,
+    state: 'VISIBLE',
+    text,
+    revision: 0,
+    createdAt: now.toISOString(),
+    editedAt: null,
+    deletedAt: null,
+    status: 'sending',
+  };
+}
+
+/** Which of two copies of the same message is newer: deletion is final, then revisions. */
+function newer(current: MessageView, incoming: MessageView): boolean {
+  if (current.state === 'DELETED') return false;
+  if (incoming.state === 'DELETED') return true;
+  return incoming.revision >= current.revision;
+}
+
+function order(entries: Entry[]): Entry[] {
+  return [...entries].sort((a, b) =>
+    a.status === 'stored' && b.status === 'stored'
+      ? a.sequence - b.sequence
+      : a.status === 'stored'
+        ? -1
+        : b.status === 'stored'
+          ? 1
+          : a.createdAt.localeCompare(b.createdAt),
+  );
+}
+
+/**
+ * Adds server messages: a stored copy replaces the pending one with the same
+ * clientMessageId, a repeated delivery is ignored, an older revision never wins.
+ */
+export function mergeMessages(entries: Entry[], incoming: MessageView[]): Entry[] {
+  if (!incoming.length) return entries;
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  for (const message of incoming) {
+    if (message.clientMessageId) byId.delete(pendingId(message.clientMessageId));
+    const current = byId.get(message.id);
+    if (!current || newer(current, message)) byId.set(message.id, { ...message, status: 'stored' });
+  }
+  return order([...byId.values()]);
+}
+
+export function setStatus(entries: Entry[], id: string, status: Entry['status']): Entry[] {
+  return entries.map((entry) => (entry.id === id ? { ...entry, status } : entry));
+}
+
+export function withoutMessage(entries: Entry[], id: string): Entry[] {
+  return entries.filter((entry) => entry.id !== id);
+}
+
+/** The newest sequence this screen holds from the server: where catch-up continues. */
+export function newestStored(entries: Entry[]): number {
+  let newest = 0;
+  for (const entry of entries)
+    if (entry.status === 'stored' && entry.sequence > newest) newest = entry.sequence;
+  return newest;
+}
+
+export function oldestStored(entries: Entry[]): number | null {
+  for (const entry of entries) if (entry.status === 'stored') return entry.sequence;
+  return null;
+}
+
+/** Updates the list row for a message the server reported. */
+export function withMessage(
+  conversation: ConversationView,
+  message: MessageView,
+  isNew: boolean,
+): ConversationView {
+  const latest = !conversation.lastMessage || message.sequence >= conversation.lastMessage.sequence;
+  const unseenFromPeer = isNew && !message.mine && message.sequence > conversation.read;
+  return {
+    ...conversation,
+    lastSequence: Math.max(conversation.lastSequence, message.sequence),
+    lastMessageAt: latest ? message.createdAt : conversation.lastMessageAt,
+    lastMessage: latest ? message : conversation.lastMessage,
+    unread: conversation.unread + (unseenFromPeer ? 1 : 0),
+    ...(message.mine && isNew
+      ? {
+          delivered: Math.max(conversation.delivered, message.sequence),
+          read: Math.max(conversation.read, message.sequence),
+        }
+      : {}),
+  };
+}
+
+/** Delivered and Seen only ever move forward; the viewer's own read cursor clears unread. */
+export function withReceipt(
+  conversation: ConversationView,
+  viewerId: string,
+  receipt: { accountId: string; delivered: number; read: number },
+): ConversationView {
+  if (receipt.accountId === viewerId) {
+    const read = Math.max(conversation.read, receipt.read);
+    return {
+      ...conversation,
+      delivered: Math.max(conversation.delivered, receipt.delivered),
+      read,
+      unread: read >= conversation.lastSequence ? 0 : conversation.unread,
+    };
+  }
+  return {
+    ...conversation,
+    peerDelivered: Math.max(conversation.peerDelivered, receipt.delivered),
+    peerRead: Math.max(conversation.peerRead, receipt.read),
+  };
+}
+
+/** Newest activity first; a new, still empty conversation sits at the top. */
+export function sortConversations(list: ConversationView[]): ConversationView[] {
+  const key = (conversation: ConversationView) => conversation.lastMessageAt ?? '~';
+  return [...list].sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0));
+}
+
+export function upsertConversation(
+  list: ConversationView[],
+  conversation: ConversationView,
+): ConversationView[] {
+  return sortConversations([...list.filter((item) => item.id !== conversation.id), conversation]);
+}
+
+/** What a sent message shows: sending, failed, sent (stored), delivered or seen. */
+export type Receipt = 'sending' | 'failed' | 'sent' | 'delivered' | 'seen';
+
+export function receiptOf(entry: Entry, conversation: ConversationView): Receipt {
+  if (entry.status !== 'stored') return entry.status;
+  if (conversation.peerRead >= entry.sequence) return 'seen';
+  if (conversation.peerDelivered >= entry.sequence) return 'delivered';
+  return 'sent';
+}
+
+export const receiptLabel: Record<Receipt, string> = {
+  sending: 'Sending',
+  failed: 'Not sent',
+  sent: 'Sent',
+  delivered: 'Delivered',
+  seen: 'Seen',
+};
+
+export function timeOf(iso: string): string {
+  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** The list line for a conversation; deleted text is never shown. */
+export function previewOf(conversation: ConversationView): string {
+  const message = conversation.lastMessage;
+  if (!message) return 'No messages yet';
+  const text = message.state === 'DELETED' ? 'Message deleted' : (message.text ?? '');
+  return message.mine ? `You: ${text}` : text;
+}
+
+/** "Online", or when the person was last seen if they share it, or nothing at all. */
+export function presenceText(peer: ConversationView['peer'], now = new Date()): string {
+  if (peer.online) return 'Online';
+  if (!peer.lastSeenAt) return 'Offline';
+  const seen = new Date(peer.lastSeenAt);
+  const minutes = Math.floor((now.getTime() - seen.getTime()) / 60_000);
+  if (minutes < 1) return 'Last seen just now';
+  if (minutes < 60) return `Last seen ${minutes} min ago`;
+  if (seen.toDateString() === now.toDateString()) return `Last seen at ${timeOf(peer.lastSeenAt)}`;
+  return `Last seen ${seen.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}

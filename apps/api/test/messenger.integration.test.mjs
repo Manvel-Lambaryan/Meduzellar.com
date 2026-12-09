@@ -1,0 +1,779 @@
+/**
+ * Messenger (MA-DEC-022) integration tests against the local PostgreSQL 17 test database and
+ * Redis (database 13), with real Identity accounts and sessions. Prepare once with:
+ *   pnpm --filter @meduzellar/api db:local reset meduzellar_test
+ */
+import { Buffer } from 'node:buffer';
+import process from 'node:process';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { after, before, describe, test } from 'node:test';
+import pg from 'pg';
+
+Object.assign(process.env, {
+  MDZ_DATABASE_LOCAL: '1',
+  MDZ_DATABASE_IDENTITY_URL: 'postgresql://mdz_api_identity@127.0.0.1:5432/meduzellar_test',
+  MDZ_DATABASE_MESSENGER_URL: 'postgresql://mdz_api_messenger@127.0.0.1:5432/meduzellar_test',
+  MDZ_DATABASE_API_OWNER_POOLS: '2',
+  MDZ_DATABASE_OWNER_POOL_MAX: '4',
+  MDZ_DATABASE_CONNECTION_LIMIT: '20',
+  MDZ_DATABASE_API_REPLICAS: '1',
+  MDZ_DATABASE_WORKER_CONNECTIONS: '0',
+  MDZ_DATABASE_RESERVED_CONNECTIONS: '1',
+});
+
+const require = createRequire(import.meta.url);
+const { OwnerDatabaseService } = require('../dist/owner-database.service.js');
+const { IdentityStore } = require('../dist/identity/store.js');
+const { Sessions } = require('../dist/identity/sessions.js');
+const { RateLimits, connectRedis } = require('../dist/identity/protection.js');
+const { IdentityService } = require('../dist/identity/identity.service.js');
+const { IdentityAccess } = require('../dist/identity/access.js');
+const { CookieJar, IdentityController } = require('../dist/identity/identity.controller.js');
+const { MemoryMailbox } = require('../dist/notifications/messaging.js');
+const { readIdentityConfig } = require('../dist/identity/identity.config.js');
+const { MessengerStore } = require('../dist/messenger/store.js');
+const { MessengerService } = require('../dist/messenger/messenger.service.js');
+const { MessageContent } = require('../dist/messenger/content.js');
+const { MessengerLimits } = require('../dist/messenger/limits.js');
+const { OutboxRelay } = require('../dist/messenger/relay.js');
+const { MessengerGateway, Presence, SocketTickets } = require('../dist/messenger/realtime.js');
+
+const email = new MemoryMailbox();
+let database;
+let redis;
+let identity;
+let sessions;
+let access;
+let messenger;
+let store;
+let presence;
+let admin;
+let identityConfig;
+const events = [];
+const sink = {
+  toAccount: (accountId, event, payload) => events.push({ accountId, event, payload }),
+};
+
+let counter = Math.floor(Math.random() * 400000);
+const ctx = () => ({ ip: `10.9.0.${(counter % 250) + 1}`, userAgent: 'it', correlationId: 'it' });
+const unique = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const is = (code, reason) => (error) =>
+  error?.code === code && (reason === undefined || error.reason === reason);
+
+/** A real ACTIVE account with a FULL session, and (optionally) a Messenger profile. */
+async function user({ profile = true, name } = {}) {
+  counter += 1;
+  const address = `msg-${unique()}@example.com`;
+  const phone = `+37491${String(counter).padStart(6, '0').slice(-6)}`;
+  const registered = await identity.register(
+    { email: address, phone, password: 'correct horse battery', consentVersion: 1 },
+    ctx(),
+  );
+  const pending = await sessions.resolve(registered.session.token);
+  const code = email.last(address, 'EMAIL_VERIFY').text.match(/\b\d{6}\b/)[0];
+  const done = await identity.verifyEmail(pending, code, ctx());
+  const principal = await access.fromToken(done.session.token);
+  assert.ok(principal, 'a FULL session resolves to a principal');
+  const username = `u${unique()}`.slice(0, 20);
+  if (profile)
+    await messenger.saveProfile(principal, {
+      username,
+      displayName: name ?? `Person ${username}`,
+      discoverable: true,
+      showLastSeen: true,
+    });
+  return { principal, token: done.session.token, username, email: address, phone };
+}
+
+/** A minimal Express request/response pair for calling a controller method directly. */
+function http(token) {
+  const headers = new Map();
+  const req = {
+    headers: { cookie: `${new CookieJar(identityConfig).names.session()}=${token}` },
+    ip: '10.9.9.9',
+  };
+  const res = {
+    locals: {},
+    statusCode: 200,
+    setHeader: (name, value) => headers.set(name.toLowerCase(), value),
+    getHeader: (name) => headers.get(name.toLowerCase()),
+    append: (name, value) => headers.set(name.toLowerCase(), value),
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+  return { req, res };
+}
+
+/**
+ * The Messenger gateway on a recording stand-in for the Socket.IO server: rooms, local sockets
+ * and server-to-server events, enough to observe typing and cache behaviour.
+ */
+function gatewayWith(localSockets) {
+  const emitted = [];
+  const serverSide = [];
+  const gateway = new MessengerGateway(new SocketTickets(redis), presence, access, messenger);
+  gateway.server = {
+    to: (room) => ({ emit: (event, payload) => emitted.push({ room, event, payload }) }),
+    in: (rooms) => ({
+      local: {
+        fetchSockets: async () =>
+          localSockets.filter((socket) =>
+            [rooms].flat().includes(`account:${socket.data.accountId}`),
+          ),
+      },
+    }),
+    serverSideEmit: (event, ids) => serverSide.push({ event, ids }),
+    on: () => {},
+  };
+  return { gateway, emitted, serverSide };
+}
+
+const fakeSocket = (principal) => ({
+  id: `s-${unique()}`,
+  data: {
+    accountId: principal.accountId,
+    sessionId: principal.sessionId,
+    typing: { windowStart: Date.now(), count: 0 },
+    targets: new Map(),
+  },
+});
+
+before(async () => {
+  const config = readIdentityConfig({
+    IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
+    IDENTITY_DATA_KEY: 'b2'.repeat(32),
+    REDIS_URL: 'redis://127.0.0.1:6379/13',
+    SMS_ADAPTER: 'none',
+    IDENTITY_PHONE_REQUIRED: '1',
+  });
+  identityConfig = config;
+  redis = connectRedis(config.redisUrl);
+  await redis.flushdb();
+  database = new OwnerDatabaseService();
+  const identityStore = new IdentityStore(database);
+  sessions = new Sessions(identityStore, redis);
+  identity = new IdentityService(
+    config,
+    identityStore,
+    sessions,
+    new RateLimits(config.codePepper, undefined),
+    { verify: async () => {} },
+    { isBreached: async () => false },
+    email,
+    { send: async () => {} },
+  );
+  access = new IdentityAccess(new CookieJar(config), sessions, identityStore);
+  store = new MessengerStore(database);
+  presence = new Presence(redis);
+  messenger = new MessengerService(
+    store,
+    new MessageContent(Buffer.from('c3'.repeat(32), 'hex'), 'it-1'),
+    access,
+    new MessengerLimits(redis),
+    presence,
+  );
+  admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
+  await admin.connect();
+});
+
+after(async () => {
+  await database?.onModuleDestroy();
+  await admin?.end();
+  redis?.disconnect();
+});
+
+describe('profiles and people search', () => {
+  test('search finds discoverable people by username or name prefix, never self, no private data', async () => {
+    const me = await user();
+    const other = await user({ name: 'Ani Hakobyan' });
+    const hidden = await user();
+    await messenger.saveProfile(hidden.principal, {
+      username: hidden.username,
+      displayName: 'Ani Hidden',
+      discoverable: false,
+      showLastSeen: true,
+    });
+    const byUsername = await messenger.searchPeople(me.principal, { q: other.username });
+    assert.deepEqual(byUsername.items, [
+      {
+        accountId: other.principal.accountId,
+        username: other.username,
+        displayName: 'Ani Hakobyan',
+      },
+    ]);
+    const self = await messenger.searchPeople(me.principal, { q: me.username });
+    assert.equal(self.items.length, 0, 'the caller is never a result');
+    const notDiscoverable = await messenger.searchPeople(me.principal, { q: hidden.username });
+    assert.equal(notDiscoverable.items.length, 0);
+    const serialized = JSON.stringify(byUsername);
+    assert.ok(!serialized.includes(other.email) && !serialized.includes(other.phone));
+    // LIKE wildcards are literal: "%" does not match everyone.
+    const wildcard = await messenger.searchPeople(me.principal, { q: '%%%' });
+    assert.equal(wildcard.items.length, 0);
+  });
+
+  test('usernames are unique', async () => {
+    const first = await user();
+    const second = await user();
+    await assert.rejects(
+      messenger.saveProfile(second.principal, {
+        username: first.username,
+        displayName: 'Copy',
+        discoverable: true,
+        showLastSeen: true,
+      }),
+      is('STATE_CONFLICT', 'USERNAME_TAKEN'),
+    );
+  });
+
+  test('a RESTRICTED session (pending account) is not a principal', async () => {
+    const registered = await identity.register(
+      {
+        email: `pending-${unique()}@example.com`,
+        phone: `+37493${String(++counter).padStart(6, '0').slice(-6)}`,
+        password: 'correct horse battery',
+        consentVersion: 1,
+      },
+      ctx(),
+    );
+    assert.equal(await access.fromToken(registered.session.token), null);
+  });
+});
+
+describe('private conversations', () => {
+  test('one conversation per pair, even when both open it at the same moment', async () => {
+    const a = await user();
+    const b = await user();
+    const [x, y, z] = await Promise.all([
+      messenger.openPrivate(a.principal, b.principal.accountId),
+      messenger.openPrivate(b.principal, a.principal.accountId),
+      messenger.openPrivate(a.principal, b.principal.accountId),
+    ]);
+    assert.equal(x.id, y.id);
+    assert.equal(x.id, z.id);
+    const { rows } = await admin.query(
+      'SELECT count(*)::int AS n FROM messenger.conversation_member WHERE conversation_id = $1',
+      [x.id],
+    );
+    assert.equal(rows[0].n, 2);
+    assert.equal(x.peer.accountId, b.principal.accountId);
+    assert.equal(y.peer.accountId, a.principal.accountId);
+  });
+
+  test('cannot open a conversation with yourself, an unknown account or without a profile', async () => {
+    const a = await user();
+    const noProfile = await user({ profile: false });
+    await assert.rejects(
+      messenger.openPrivate(a.principal, a.principal.accountId),
+      is('VALIDATION_FAILED'),
+    );
+    await assert.rejects(messenger.openPrivate(a.principal, randomUUID()), is('NOT_FOUND'));
+    await assert.rejects(
+      messenger.openPrivate(a.principal, noProfile.principal.accountId),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(
+      messenger.openPrivate(noProfile.principal, a.principal.accountId),
+      is('STATE_CONFLICT', 'PROFILE_REQUIRED'),
+    );
+  });
+
+  test('a third person cannot read, send, receipt or report in the conversation (404)', async () => {
+    const a = await user();
+    const b = await user();
+    const intruder = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const { message } = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'private',
+    });
+    await assert.rejects(
+      messenger.conversationFor(intruder.principal, conversation.id),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(
+      messenger.history(intruder.principal, conversation.id, { limit: 10 }),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(
+      messenger.send(intruder.principal, conversation.id, {
+        clientMessageId: randomUUID(),
+        text: 'x',
+      }),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(
+      messenger.receipts(intruder.principal, conversation.id, { read: 1 }),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(
+      messenger.edit(intruder.principal, message.id, { text: 'x', expectedRevision: 1 }),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(
+      messenger.remove(intruder.principal, message.id, 'everyone'),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(
+      messenger.report(intruder.principal, { conversationId: conversation.id, reason: 'spam' }),
+      is('NOT_FOUND'),
+    );
+    assert.equal(await messenger.typingTarget(intruder.principal.accountId, conversation.id), null);
+    const list = await messenger.listConversations(intruder.principal, undefined);
+    assert.ok(!list.items.some((item) => item.id === conversation.id));
+  });
+});
+
+describe('messages', () => {
+  test('stored encrypted: no plaintext in the row, the outbox or the request hash', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const secret = `Barev, secret ${unique()}`;
+    const { message } = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: secret,
+    });
+    const { rows } = await admin.query('SELECT * FROM messenger.message WHERE id = $1', [
+      message.id,
+    ]);
+    const row = rows[0];
+    for (const column of ['ciphertext', 'wrapped_key', 'request_hash'])
+      assert.ok(!Buffer.from(row[column]).includes(Buffer.from(secret)), column);
+    assert.equal(row.key_id, 'it-1');
+    const outbox = await admin.query(
+      'SELECT payload::text AS p FROM messenger.outbox_event WHERE aggregate_id = $1',
+      [message.id],
+    );
+    assert.ok(!outbox.rows[0].p.includes('secret'));
+    // Both members read it back decrypted.
+    const history = await messenger.history(b.principal, conversation.id, { limit: 10 });
+    assert.equal(history.items.at(-1).text, secret);
+    assert.equal(history.items.at(-1).mine, false);
+    assert.equal(history.items.at(-1).clientMessageId, null, 'clientMessageId only for the sender');
+  });
+
+  test('a retry with the same clientMessageId returns the same message; different text is refused', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const clientMessageId = randomUUID();
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        messenger.send(a.principal, conversation.id, { clientMessageId, text: 'once' }),
+      ),
+    );
+    assert.equal(new Set(results.map((r) => r.message.id)).size, 1);
+    assert.equal(results.filter((r) => r.created).length, 1);
+    await assert.rejects(
+      messenger.send(a.principal, conversation.id, { clientMessageId, text: 'other text' }),
+      is('STATE_CONFLICT', 'IDEMPOTENCY_MISMATCH'),
+    );
+    const { rows } = await admin.query(
+      'SELECT count(*)::int AS n FROM messenger.message WHERE conversation_id = $1',
+      [conversation.id],
+    );
+    assert.equal(rows[0].n, 1);
+  });
+
+  test('concurrent senders get gap-free, unique sequences', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        messenger.send(i % 2 ? a.principal : b.principal, conversation.id, {
+          clientMessageId: randomUUID(),
+          text: `m${i}`,
+        }),
+      ),
+    );
+    const history = await messenger.history(a.principal, conversation.id, { limit: 50 });
+    assert.deepEqual(
+      history.items.map((m) => m.sequence),
+      Array.from({ length: 10 }, (_, i) => i + 1),
+    );
+    const page = await messenger.history(a.principal, conversation.id, { limit: 4, after: 6 });
+    assert.deepEqual(
+      page.items.map((m) => m.sequence),
+      [7, 8, 9, 10],
+    );
+    const older = await messenger.history(a.principal, conversation.id, { limit: 3, before: 4 });
+    assert.deepEqual(
+      older.items.map((m) => m.sequence),
+      [1, 2, 3],
+    );
+  });
+
+  test('only the sender edits, with the expected revision', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const { message } = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'first',
+    });
+    await assert.rejects(
+      messenger.edit(b.principal, message.id, { text: 'hijack', expectedRevision: 1 }),
+      is('FORBIDDEN'),
+    );
+    const edited = await messenger.edit(a.principal, message.id, {
+      text: 'second',
+      expectedRevision: 1,
+    });
+    assert.equal(edited.revision, 2);
+    assert.equal(edited.text, 'second');
+    assert.ok(edited.editedAt);
+    await assert.rejects(
+      messenger.edit(a.principal, message.id, { text: 'stale', expectedRevision: 1 }),
+      is('STATE_CONFLICT', 'REVISION_MISMATCH'),
+    );
+  });
+
+  test('delete for me hides for one member; delete for everyone erases content and key', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const one = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'one',
+    });
+    const two = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'two',
+    });
+    await messenger.remove(b.principal, one.message.id, 'me');
+    await messenger.remove(b.principal, one.message.id, 'me');
+    assert.deepEqual(
+      (await messenger.history(b.principal, conversation.id, { limit: 10 })).items.map(
+        (m) => m.text,
+      ),
+      ['two'],
+    );
+    assert.equal(
+      (await messenger.history(a.principal, conversation.id, { limit: 10 })).items.length,
+      2,
+    );
+    await assert.rejects(
+      messenger.remove(b.principal, two.message.id, 'everyone'),
+      is('FORBIDDEN'),
+    );
+    await messenger.remove(a.principal, two.message.id, 'everyone');
+    await messenger.remove(a.principal, two.message.id, 'everyone');
+    const { rows } = await admin.query(
+      'SELECT state, ciphertext, wrapped_key, key_id, request_hash, deleted_at FROM messenger.message WHERE id = $1',
+      [two.message.id],
+    );
+    assert.equal(rows[0].state, 'DELETED');
+    assert.equal(rows[0].ciphertext, null);
+    assert.equal(rows[0].wrapped_key, null);
+    assert.equal(rows[0].key_id, null);
+    assert.equal(rows[0].request_hash, null);
+    assert.ok(rows[0].deleted_at);
+    const seen = (await messenger.history(b.principal, conversation.id, { limit: 10 })).items;
+    assert.deepEqual(
+      seen.map((m) => [m.state, m.text]),
+      [['DELETED', null]],
+    );
+    await assert.rejects(
+      messenger.edit(a.principal, two.message.id, { text: 'back', expectedRevision: 1 }),
+      is('STATE_CONFLICT', 'DELETED'),
+    );
+  });
+
+  test('receipts only move forward, never past the last message; unread counts follow', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    for (const text of ['1', '2', '3'])
+      await messenger.send(a.principal, conversation.id, { clientMessageId: randomUUID(), text });
+    let view = await messenger.conversationFor(b.principal, conversation.id);
+    assert.equal(view.unread, 3);
+    assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { delivered: 99 }), {
+      delivered: 3,
+      read: 0,
+    });
+    assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { read: 2 }), {
+      delivered: 3,
+      read: 2,
+    });
+    assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { read: 1 }), {
+      delivered: 3,
+      read: 2,
+    });
+    view = await messenger.conversationFor(b.principal, conversation.id);
+    assert.equal(view.unread, 1);
+    const senderView = await messenger.conversationFor(a.principal, conversation.id);
+    assert.equal(senderView.peerDelivered, 3);
+    assert.equal(senderView.peerRead, 2);
+    assert.equal(senderView.unread, 0, 'own messages are never unread');
+  });
+});
+
+describe('blocks and reports', () => {
+  test('a block stops sending both ways, hides both from search and typing; unblock restores', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    await assert.rejects(
+      messenger.send(a.principal, conversation.id, { clientMessageId: randomUUID(), text: 'hi' }),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    await assert.rejects(
+      messenger.send(b.principal, conversation.id, { clientMessageId: randomUUID(), text: 'hi' }),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    assert.equal((await messenger.searchPeople(a.principal, { q: b.username })).items.length, 0);
+    assert.equal((await messenger.searchPeople(b.principal, { q: a.username })).items.length, 0);
+    assert.equal(await messenger.typingTarget(a.principal.accountId, conversation.id), null);
+    assert.ok(!(await messenger.contacts(a.principal.accountId)).includes(b.principal.accountId));
+    const blockerView = await messenger.conversationFor(b.principal, conversation.id);
+    assert.equal(blockerView.blockedByMe, true);
+    assert.equal(blockerView.canSend, false);
+    const blockedView = await messenger.conversationFor(a.principal, conversation.id);
+    assert.equal(blockedView.blockedByMe, false, 'the blocked person is not told who blocked');
+    assert.equal(blockedView.canSend, false);
+    await messenger.setBlock(b.principal, a.principal.accountId, false);
+    await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'ok',
+    });
+  });
+
+  test('a block either way refuses edits; history and delete for everyone stay (F-12)', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const fromA = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'before the block',
+    });
+    const fromB = await messenger.send(b.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'reply before the block',
+    });
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    // The blocked person cannot change what the blocker sees...
+    await assert.rejects(
+      messenger.edit(a.principal, fromA.message.id, { text: 'changed', expectedRevision: 1 }),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    // ...and the blocker cannot keep talking through edits either.
+    await assert.rejects(
+      messenger.edit(b.principal, fromB.message.id, { text: 'changed', expectedRevision: 1 }),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    const history = await messenger.history(b.principal, conversation.id, { limit: 10 });
+    assert.deepEqual(
+      history.items.map((m) => [m.text, m.revision]),
+      [
+        ['before the block', 1],
+        ['reply before the block', 1],
+      ],
+      'nothing changed and nothing was lost',
+    );
+    // Removing one's own content stays allowed (approved deletion behaviour).
+    await messenger.remove(a.principal, fromA.message.id, 'everyone');
+    const after = await messenger.history(b.principal, conversation.id, { limit: 10 });
+    assert.equal(after.items[0].state, 'DELETED');
+    // Unblocking restores editing.
+    await messenger.setBlock(b.principal, a.principal.accountId, false);
+    const edited = await messenger.edit(b.principal, fromB.message.id, {
+      text: 'edited after unblock',
+      expectedRevision: 1,
+    });
+    assert.equal(edited.revision, 2);
+  });
+
+  test('a block drops cached typing targets, on this and other instances (F-12)', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const relayEvents = new OutboxRelay(store, messenger, sink);
+    await relayEvents.kick();
+    const socketA = fakeSocket(a.principal);
+    const { gateway, emitted, serverSide } = gatewayWith([socketA]);
+    const typingToB = () =>
+      emitted.filter(
+        (e) => e.room === `account:${b.principal.accountId}` && e.event === 'typing.changed',
+      ).length;
+    await gateway.typingStart(socketA, { conversationId: conversation.id });
+    assert.equal(typingToB(), 1, 'typing reaches the other member');
+    assert.ok(socketA.data.targets.has(conversation.id), 'and its target is cached');
+    // B blocks A; the relay publishes the change to the gateway.
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    await new OutboxRelay(store, messenger, gateway).kick();
+    assert.equal(socketA.data.targets.size, 0, 'the cached target is gone');
+    assert.deepEqual(serverSide, [
+      { event: 'mz:typing-forget', ids: [b.principal.accountId, a.principal.accountId] },
+    ]);
+    await gateway.typingStart(socketA, { conversationId: conversation.id });
+    await gateway.typingStop(socketA, { conversationId: conversation.id });
+    assert.equal(typingToB(), 1, 'no typing reaches the blocker after the block');
+    // Unblocking clears the cached "nobody" too, so typing works again at once.
+    await messenger.setBlock(b.principal, a.principal.accountId, false);
+    await new OutboxRelay(store, messenger, gateway).kick();
+    await gateway.typingStart(socketA, { conversationId: conversation.id });
+    assert.equal(typingToB(), 2);
+  });
+
+  test('a report stores ids and a reason only', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const { message } = await messenger.send(b.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'spam spam',
+    });
+    const { id } = await messenger.report(a.principal, {
+      conversationId: conversation.id,
+      messageId: message.id,
+      reason: 'spam',
+    });
+    const { rows } = await admin.query('SELECT * FROM messenger.report WHERE id = $1', [id]);
+    assert.deepEqual(Object.keys(rows[0]).sort(), [
+      'conversation_id',
+      'created_at',
+      'id',
+      'message_id',
+      'reason',
+      'reporter_account_id',
+      'status',
+    ]);
+    await assert.rejects(
+      messenger.report(a.principal, {
+        conversationId: conversation.id,
+        messageId: randomUUID(),
+        reason: 'spam',
+      }),
+      is('NOT_FOUND'),
+    );
+  });
+});
+
+describe('real-time plumbing', () => {
+  test('the outbox relay delivers each event once, per member, without hidden messages', async () => {
+    const relay = new OutboxRelay(store, messenger, sink);
+    await relay.kick();
+    events.length = 0;
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const sent = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'live',
+    });
+    await messenger.remove(b.principal, sent.message.id, 'me');
+    await messenger.edit(a.principal, sent.message.id, { text: 'live 2', expectedRevision: 1 });
+    await messenger.receipts(b.principal, conversation.id, { read: 1 });
+    await Promise.all([relay.kick(), relay.kick()]);
+    await relay.kick();
+    const mine = events.filter((e) =>
+      [a.principal.accountId, b.principal.accountId].includes(e.accountId),
+    );
+    const of = (event, who) =>
+      mine.filter((e) => e.event === event && e.accountId === who.principal.accountId);
+    assert.equal(of('conversation.created', a).length, 1);
+    assert.equal(of('conversation.created', b).length, 1);
+    assert.equal(of('message.created', a).length, 1);
+    assert.equal(of('message.created', a)[0].payload.message.mine, true);
+    assert.equal(of('message.hidden', b).length, 1);
+    // B hid the message, so the edit reaches only A.
+    assert.equal(of('message.updated', a).length, 1);
+    assert.equal(of('message.updated', b).length, 0);
+    assert.equal(of('receipt.updated', a).length, 1);
+    assert.equal(of('receipt.updated', a)[0].payload.read, 1);
+    const { rows } = await admin.query(
+      'SELECT count(*)::int AS n FROM messenger.outbox_event WHERE published_at IS NULL',
+    );
+    assert.equal(rows[0].n, 0);
+  });
+
+  test('socket tickets are single use and expire', async () => {
+    const tickets = new SocketTickets(redis);
+    const a = await user({ profile: false });
+    const { ticket } = await tickets.issue(a.principal);
+    assert.deepEqual(await tickets.consume(ticket), a.principal);
+    assert.equal(await tickets.consume(ticket), null);
+    assert.equal(await tickets.consume('x'.repeat(43)), null);
+    assert.equal(await tickets.consume({}), null);
+    assert.ok((await redis.ttl(`mz:msg:ticket:test`)) <= 0);
+  });
+
+  test("revoking a session id one does not own ends nobody else's sockets (F-11)", async () => {
+    const attacker = await user();
+    const victim = await user();
+    const ended = [];
+    const stop = access.onSessionEnded((sessionId) => ended.push(sessionId));
+    try {
+      const controller = new IdentityController(identityConfig, identity, null, sessions, access);
+      // The attacker knows the victim's session id and asks to revoke it.
+      const foreign = http(attacker.token);
+      await controller.revokeSession(foreign.req, foreign.res, victim.principal.sessionId);
+      assert.equal(
+        foreign.res.statusCode,
+        204,
+        'the answer looks the same as for one of their own',
+      );
+      assert.deepEqual(ended, [], 'no session-ended notice, so no socket is disconnected');
+      assert.ok(
+        (await access.validSessions([victim.principal.sessionId])).has(victim.principal.sessionId),
+        "the victim's session is still valid",
+      );
+      // An unknown id ends nothing either.
+      await controller.revokeSession(foreign.req, foreign.res, randomUUID());
+      assert.deepEqual(ended, []);
+      // Revoking one's own session still ends its sockets at once.
+      const own = http(attacker.token);
+      await controller.revokeSession(own.req, own.res, attacker.principal.sessionId);
+      assert.deepEqual(ended, [attacker.principal.sessionId]);
+      // Sign-out of an already revoked session notifies nobody again.
+      const again = http(attacker.token);
+      await controller.signOut(again.req, again.res);
+      assert.deepEqual(ended, [attacker.principal.sessionId]);
+    } finally {
+      stop();
+    }
+  });
+
+  test("the gateway disconnects only the revoked session's room (F-11)", async () => {
+    const a = await user();
+    const victim = await user();
+    const disconnected = [];
+    const { gateway } = gatewayWith([]);
+    gateway.server.in = (room) => ({ disconnectSockets: () => disconnected.push(room) });
+    gateway.server.to = () => ({ emit: () => {} });
+    gateway.afterInit();
+    try {
+      const controller = new IdentityController(identityConfig, identity, null, sessions, access);
+      const foreign = http(a.token);
+      await controller.revokeSession(foreign.req, foreign.res, victim.principal.sessionId);
+      assert.deepEqual(disconnected, []);
+      const own = http(a.token);
+      await controller.revokeSession(own.req, own.res, a.principal.sessionId);
+      assert.deepEqual(disconnected, [`session:${a.principal.sessionId}`]);
+    } finally {
+      gateway.onModuleDestroy();
+    }
+  });
+
+  test('presence counts sockets across tabs; sign-out revokes the session for sockets', async () => {
+    const a = await user();
+    assert.equal(await presence.connect(a.principal.accountId, 's1'), true);
+    assert.equal(await presence.connect(a.principal.accountId, 's2'), false);
+    assert.ok((await presence.online([a.principal.accountId])).has(a.principal.accountId));
+    assert.equal(await presence.disconnect(a.principal.accountId, 's1'), false);
+    assert.equal(await presence.disconnect(a.principal.accountId, 's2'), true);
+    assert.ok(!(await presence.online([a.principal.accountId])).has(a.principal.accountId));
+    assert.ok((await access.validSessions([a.principal.sessionId])).has(a.principal.sessionId));
+    const session = await sessions.resolve(a.token);
+    await identity.revokeSession(session, session.id, ctx());
+    assert.equal((await access.validSessions([a.principal.sessionId])).size, 0);
+    assert.equal(await access.fromToken(a.token), null);
+  });
+});

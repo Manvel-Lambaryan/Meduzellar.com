@@ -1,5 +1,12 @@
 import type { Page } from '@playwright/test';
-import { expect, mockApi, pendingAccount, setColorScheme, test } from './fixtures';
+import {
+  activeServerSession,
+  expect,
+  mockApi,
+  pendingAccount,
+  setColorScheme,
+  test,
+} from './fixtures';
 
 test.describe('Coming Soon', () => {
   test('early-access form rejects an invalid email without sending', async ({ page }) => {
@@ -145,6 +152,7 @@ test.describe('Authentication UI', () => {
   });
 
   test('sign-in validates locally, then signs in through the API', async ({ page }) => {
+    await activeServerSession(page);
     const sent: unknown[] = [];
     await mockApi(page, {
       'POST sessions': (request) => {
@@ -167,8 +175,8 @@ test.describe('Authentication UI', () => {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('status')).toHaveText('Email or password is incorrect.');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    // An active account goes to the home page.
-    await expect(page).toHaveURL(/\/$/);
+    // An ACTIVE account goes on through account completion to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
     expect(sent).toEqual([
       { email: 'person@example.com', password: 'not-a-real-password' },
       { email: 'person@example.com', password: 'not-a-real-password' },
@@ -545,6 +553,7 @@ test.describe('Authentication UI', () => {
 
 test.describe('Complete your account (DSG-28)', () => {
   test('verifies the email code, then the phone code, then activates', async ({ page }) => {
+    await activeServerSession(page);
     let requirements = [...pendingAccount.requirements];
     const calls: string[] = [];
     await mockApi(page, {
@@ -624,7 +633,8 @@ test.describe('Complete your account (DSG-28)', () => {
     await expect(page.getByRole('status')).toHaveText('We sent a code to your phone.');
     await page.getByLabel('Phone code').fill('222222');
     await page.getByRole('button', { name: 'Verify phone' }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('You’re all set');
+    // Activated: account completion continues to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
     expect(calls).toEqual(['email:123456', 'email:111111', 'send-sms', 'phone']);
   });
 
@@ -657,6 +667,7 @@ test.describe('Complete your account (DSG-28)', () => {
   test('email-code activation (MA-DEC-019): a Google account adds phone and consent, verifies its email, no phone step', async ({
     page,
   }) => {
+    await activeServerSession(page);
     let requirements = ['email_verification', 'phone', 'consent'];
     let phoneVerified = false;
     const calls: string[] = [];
@@ -701,10 +712,9 @@ test.describe('Complete your account (DSG-28)', () => {
     ]);
     await page.getByLabel('Email code').fill('111111');
     await page.getByRole('button', { name: 'Verify email' }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('You’re all set');
-    // The email code never claims a verified phone, and no SMS is requested.
-    await expect(page.getByText('Your email is verified.', { exact: false })).toBeVisible();
-    await expect(page.getByText(/phone are verified/)).toHaveCount(0);
+    // Activated: account completion continues to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
+    // No SMS was requested: the email code never stands in for phone verification.
     expect(calls).toEqual(['completion', 'email']);
   });
 
@@ -942,6 +952,7 @@ test.describe('Bot check (Cloudflare Turnstile)', () => {
 
 test.describe('Password recovery sign-in', () => {
   test('a completed reset signs this browser in', async ({ page }) => {
+    await activeServerSession(page);
     await mockApi(page, {
       'POST recovery': { status: 202 },
       'POST recovery/complete': { json: { signedIn: true } },
@@ -955,7 +966,8 @@ test.describe('Password recovery sign-in', () => {
     await page.getByLabel('Confirm new password').fill('another-long-password');
     await page.getByRole('button', { name: 'Reset password' }).click();
     await expect(page).toHaveURL(/\/account\/complete$/);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('You’re all set');
+    // Activated: account completion continues to the Home Page (2026-12-09).
+    await expect(page).toHaveURL(/\/home$/);
   });
 });
 

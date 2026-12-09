@@ -1,0 +1,57 @@
+import type { Redis } from 'ioredis';
+import {
+  RateLimiterMemory,
+  RateLimiterRedis,
+  RateLimiterRes,
+  type RateLimiterAbstract,
+} from 'rate-limiter-flexible';
+import { MessengerError } from './errors.js';
+
+/** Per-account limits (points per duration in seconds). Keys are account ids, never content. */
+const policies = {
+  search: { points: 30, duration: 60 },
+  createConversation: { points: 20, duration: 60 },
+  send: { points: 30, duration: 10 },
+  change: { points: 60, duration: 60 },
+  receipts: { points: 240, duration: 60 },
+  report: { points: 10, duration: 3600 },
+  block: { points: 30, duration: 3600 },
+  profile: { points: 10, duration: 60 },
+  ticket: { points: 30, duration: 60 },
+} as const;
+
+export type MessengerLimitName = keyof typeof policies;
+
+export class MessengerLimits {
+  private readonly limiters = new Map<MessengerLimitName, RateLimiterAbstract>();
+
+  constructor(redis: Redis | undefined) {
+    for (const [name, policy] of Object.entries(policies) as [
+      MessengerLimitName,
+      { points: number; duration: number },
+    ][]) {
+      const options = { keyPrefix: `mz:msg:rl:${name}`, ...policy };
+      this.limiters.set(
+        name,
+        redis
+          ? new RateLimiterRedis({ ...options, storeClient: redis, useRedisPackage: false })
+          : new RateLimiterMemory(options),
+      );
+    }
+  }
+
+  async consume(name: MessengerLimitName, accountId: string): Promise<void> {
+    try {
+      await this.limiters.get(name)!.consume(accountId);
+    } catch (error) {
+      if (error instanceof RateLimiterRes) {
+        throw new MessengerError(
+          'RATE_LIMITED',
+          undefined,
+          Math.max(1, Math.ceil(error.msBeforeNext / 1000)),
+        );
+      }
+      throw new MessengerError('DEPENDENCY_UNAVAILABLE');
+    }
+  }
+}

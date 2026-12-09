@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { isActive } from '../../components/account-access';
 import { readWorkspaceIntent } from '../../components/workspace-intent';
 import { CodeField, maskPhone, Steps, useCountdown, type Step } from './account-parts';
 import {
@@ -75,7 +76,12 @@ const headings: Record<View, { title: string; text: string }> = {
   unavailable: { title: 'Complete your account', text: 'We couldn’t load your account.' },
 };
 
-export function CompleteAccount() {
+/**
+ * `chatAvailable`: an ACTIVE account with nothing left to do goes on to the Home Page,
+ * `/home` (owner directive 2026-12-09; it was `/chat` from 2026-12-07). Off where the Chat
+ * preview is closed (Vercel production), as `/home` is too.
+ */
+export function CompleteAccount({ chatAvailable = false }: { chatAvailable?: boolean }) {
   const id = useId();
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -107,6 +113,13 @@ export function CompleteAccount() {
     : account
       ? viewFor(account.requirements, changingPhone)
       : 'loading';
+  // Same rule as the /home and /chat guards (account-access.ts), so the pages never bounce.
+  const openingChat =
+    chatAvailable && view === 'ready' && !!account && isActive(account.state, account.requirements);
+
+  useEffect(() => {
+    if (openingChat) router.replace('/home');
+  }, [openingChat, router]);
 
   const load = useCallback(async () => {
     const [result, config] = await Promise.all([api<AccountStatus>('account'), identityConfig()]);
@@ -307,19 +320,30 @@ export function CompleteAccount() {
   const resendLabel = (label: string) => (wait > 0 ? `${label} in ${wait}s` : label);
 
   // Server-rendered first, so the arrival from a provider callback is branded from the first paint.
-  if (view === 'loading')
-    return <AuthProgress detail="Checking your account…" headingRef={heading} />;
+  // Nothing left to do but the account is not ACTIVE yet: a session opened before activation
+  // (the API activates such accounts at the next sign-in). Never claim the account is active.
+  const signInAgain = view === 'ready' && !!account && account.state !== 'ACTIVE';
+  const title = signInAgain ? 'Sign in to continue' : headings[view].title;
+  const intro = signInAgain
+    ? 'Your account details are complete. Sign in again to open your account.'
+    : headings[view].text;
+
+  if (view === 'loading' || openingChat)
+    return (
+      <AuthProgress
+        detail={openingChat ? 'Opening your chats…' : 'Checking your account…'}
+        headingRef={heading}
+      />
+    );
 
   return (
     <>
       <header className={styles.heading}>
         <h1 tabIndex={-1} ref={heading}>
-          {headings[view].title}
+          {title}
         </h1>
         <p>
-          {view === 'phone' && phoneMask
-            ? `We’ll text a 6-digit code to ${phoneMask}.`
-            : headings[view].text}
+          {view === 'phone' && phoneMask ? `We’ll text a 6-digit code to ${phoneMask}.` : intro}
         </p>
       </header>
       {stepItems.length > 1 || (stepItems.length === 1 && view !== 'ready') ? (
@@ -467,7 +491,7 @@ export function CompleteAccount() {
       {/* Outside the send/confirm switch, so the check survives it. */}
       {view === 'phone' ? phoneBot.view : null}
 
-      {view === 'ready' ? (
+      {view === 'ready' && !signInAgain ? (
         <div className={styles.form}>
           <p className={styles.notice}>
             {account?.phoneVerified
@@ -483,8 +507,12 @@ export function CompleteAccount() {
         {status}
       </p>
       <p className={styles.switch}>
-        <button type="button" className={styles.textButton} onClick={() => void signOut()}>
-          Sign out
+        <button
+          type="button"
+          className={signInAgain ? styles.primary : styles.textButton}
+          onClick={() => void signOut()}
+        >
+          {signInAgain ? 'Sign in again' : 'Sign out'}
         </button>
       </p>
     </>

@@ -1,4 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { realtimeConnectSource, realtimeOrigin } from './server/realtime-origin';
+
+/** The Messenger socket (MA-DEC-022) is the only other origin a page may connect to. */
+const realtimeSource = realtimeConnectSource(realtimeOrigin());
 
 /**
  * Per-request Content Security Policy with a script nonce.
@@ -23,7 +27,7 @@ export function proxy(request: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    "connect-src 'self'",
+    `connect-src 'self'${realtimeSource ? ` ${realtimeSource}` : ''}`,
     `frame-src ${turnstile}`,
     "object-src 'none'",
     "base-uri 'none'",

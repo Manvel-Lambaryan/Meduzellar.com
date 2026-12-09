@@ -5,18 +5,24 @@ import { DatabaseModule } from './database.module.js';
 import { HealthController } from './health.controller.js';
 import type { IdentityConfig } from './identity/identity.config.js';
 import { IdentityModule } from './identity/identity.module.js';
+import type { MessengerConfig } from './messenger/messenger.config.js';
+import { MessengerModule } from './messenger/messenger.module.js';
 import { ProfileModule } from './professional-network/profile.module.js';
 import { DenyByDefaultGuard } from './security.js';
 
 @Module({})
 export class AppModule {
-  /** Identity routes exist only when a validated identity configuration is passed. */
-  static create(identity?: IdentityConfig, professionalProfile = false): DynamicModule {
+  static create(
+  identity?: IdentityConfig,
+  messenger?: MessengerConfig,
+  professionalProfile = false,
+): DynamicModule {
     return {
       module: AppModule,
       imports: [
         DatabaseModule,
         ...(identity ? [IdentityModule.register(identity)] : []),
+        ...(identity && messenger ? [MessengerModule.register(messenger)] : []),
         ...(identity && professionalProfile ? [ProfileModule] : []),
       ],
       controllers: [HealthController],

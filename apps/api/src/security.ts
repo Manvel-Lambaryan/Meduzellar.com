@@ -14,6 +14,9 @@ const IDENTITY_ROUTE = 'identity_route';
  */
 export const IdentityRoute = () => SetMetadata(IDENTITY_ROUTE, true);
 
+const MESSENGER_ROUTE = 'messenger_route';
+/** Marks Messenger endpoints; each handler requires a FULL session itself (MA-DEC-022). */
+export const MessengerRoute = () => SetMetadata(MESSENGER_ROUTE, true);
 const PROFILE_ROUTE = 'profile_route';
 /** Marks professional-profile endpoints; handlers resolve the actor through Identity. */
 export const ProfileRoute = () => SetMetadata(PROFILE_ROUTE, true);
@@ -27,6 +30,7 @@ export class DenyByDefaultGuard implements CanActivate {
     return (
       this.reflector.getAllAndOverride<boolean>(PUBLIC_INFRASTRUCTURE, targets) === true ||
       this.reflector.getAllAndOverride<boolean>(IDENTITY_ROUTE, targets) === true ||
+      this.reflector.getAllAndOverride<boolean>(MESSENGER_ROUTE, targets) === true ||
       this.reflector.getAllAndOverride<boolean>(PROFILE_ROUTE, targets) === true
     );
   }

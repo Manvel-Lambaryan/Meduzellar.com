@@ -71,6 +71,10 @@ const exact = new Set([
   'GITHUB_CLIENT_ID',
   'GITHUB_CLIENT_SECRET',
   'GITHUB_REDIRECT_URI',
+  // Messenger private messaging MVP (MA-DEC-022)
+  'MESSENGER_ENABLED',
+  'MESSENGER_KEK',
+  'MESSENGER_KEK_ID',
 ]);
 const env = Object.fromEntries(
   Object.entries(configuration).filter(([key]) => exact.has(key.toUpperCase())),
