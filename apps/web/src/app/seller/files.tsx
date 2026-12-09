@@ -11,7 +11,7 @@ const maxArchive = 50 * 1024 * 1024;
 const maxInline = 6 * 1024 * 1024;
 const maxImages = 5;
 
-function base64(blob: Blob): Promise<string> {
+export function base64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
@@ -21,7 +21,7 @@ function base64(blob: Blob): Promise<string> {
 }
 
 /** Any picture becomes a WebP of at most 1600px; redrawing also drops its metadata. */
-async function toWebp(file: File): Promise<Blob | null> {
+export async function toWebp(file: File): Promise<Blob | null> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, 1600 / bitmap.width, 1600 / bitmap.height);
   const canvas = document.createElement('canvas');

@@ -78,7 +78,15 @@ function browser() {
       else cookies.delete(name);
     }
     const text = await response.text();
-    return { status: response.status, body: text ? JSON.parse(text) : null };
+    // Pictures are not JSON; report them as plain text.
+    const parsed = (() => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return text;
+      }
+    })();
+    return { status: response.status, body: text ? parsed : null };
   };
 }
 
@@ -426,6 +434,209 @@ describe('product drafts', () => {
     for (let count = 1; count < 49; count += 1) assert.equal((await create(call)).status, 201);
     const last = await Promise.all([create(call), create(call)]);
     assert.deepEqual(last.map((answer) => answer.status).sort(), [201, 409]);
+  });
+});
+
+describe('Shop Basic (M4)', () => {
+  const shop = 'marketplace/seller/shop';
+  const open = (call, body) => call('POST', shop, { body });
+  const patch = (call, version, body) =>
+    call('PATCH', shop, { body, headers: { 'If-Match': String(version) } });
+  const slugOf = () => `shop-${Date.now().toString(36)}-${visitors}`;
+
+  test('only an active personal seller has a shop, and it starts closed', async () => {
+    assert.equal((await browser()('GET', shop)).status, 401);
+    const { call } = await account('USER');
+    assert.deepEqual((await call('GET', shop)).body, { shop: null });
+    const slug = slugOf();
+    const made = await open(call, { slug, name: 'Sapphire Labs' });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.deepEqual(made.body, {
+      slug,
+      name: 'Sapphire Labs',
+      tagline: '',
+      about: '',
+      theme: 'ocean',
+      bannerStyle: 'aurora',
+      cardStyle: 'classic',
+      bannerTitle: '',
+      bannerText: '',
+      bannerImage: null,
+      published: false,
+      version: 1,
+    });
+    assert.equal((await browser()('GET', `marketplace/shops/${slug}`)).status, 404);
+  });
+
+  test('refuses unsafe addresses, unknown fields and a second shop', async () => {
+    const { call } = await account('USER');
+    for (const body of [
+      { slug: 'Upper', name: 'Shop' },
+      { slug: 'ab', name: 'Shop' },
+      { slug: 'a--b', name: 'Shop' },
+      { slug: '-abc', name: 'Shop' },
+      { slug: 'admin', name: 'Shop' },
+      { slug: 'api', name: 'Shop' },
+      { slug: 'has space', name: 'Shop' },
+      { slug: slugOf(), name: 'Shop', theme: 'neon' },
+      { slug: slugOf(), name: 'Shop', ownerId: '00000000-0000-4000-8000-000000000000' },
+      { slug: slugOf(), name: 'Shop', version: 9 },
+      { slug: slugOf(), name: 'Shop', published: 'yes' },
+    ]) {
+      assert.equal((await open(call, body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await open(call, { slug: slugOf(), name: 'One' })).status, 201);
+    assert.equal((await open(call, { slug: slugOf(), name: 'Two' })).status, 409);
+  });
+
+  test('an address belongs to one shop', async () => {
+    const first = await account('USER');
+    const second = await account('USER');
+    const slug = slugOf();
+    assert.equal((await open(first.call, { slug, name: 'First' })).status, 201);
+    const clash = await open(second.call, { slug, name: 'Second' });
+    assert.equal(clash.status, 400);
+    assert.deepEqual(clash.body.error?.fields ?? clash.body.fields, [
+      { field: 'slug', code: 'taken' },
+    ]);
+    const mine = await open(second.call, { slug: slugOf(), name: 'Second' });
+    assert.equal((await patch(second.call, mine.body.version, { slug })).status, 400);
+  });
+
+  test('a published shop lists only its own published products', async () => {
+    const seller = await account('USER');
+    const other = await account('USER');
+    const slug = slugOf();
+    const made = (await open(seller.call, { slug, name: 'Glass', tagline: 'UI kits' })).body;
+    const publish = (id) =>
+      admin.query(
+        "UPDATE marketplace.product SET status = 'PUBLISHED', published_at = now() WHERE id = $1",
+        [id],
+      );
+    const live = (await create(seller.call)).body;
+    const hidden = (await create(seller.call, { ...draft, title: 'Unfinished draft' })).body;
+    const foreign = (await create(other.call, { ...draft, title: 'Someone else' })).body;
+    await publish(live.id);
+    await publish(foreign.id);
+
+    const stale = await patch(seller.call, 99, { published: true });
+    assert.equal(stale.status, 409);
+    const opened = await patch(seller.call, made.version, {
+      published: true,
+      theme: 'sunset',
+      about: 'We make interfaces.',
+      bannerStyle: 'waves',
+      cardStyle: 'overlay',
+      bannerTitle: 'Glass interfaces',
+      bannerText: 'Made to be seen through.',
+    });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    assert.equal(opened.body.version, made.version + 1);
+
+    const view = await browser()('GET', `marketplace/shops/${slug}`);
+    assert.equal(view.status, 200);
+    assert.deepEqual(view.body.shop, {
+      slug,
+      name: 'Glass',
+      tagline: 'UI kits',
+      about: 'We make interfaces.',
+      theme: 'sunset',
+      bannerStyle: 'waves',
+      cardStyle: 'overlay',
+      bannerTitle: 'Glass interfaces',
+      bannerText: 'Made to be seen through.',
+      bannerImage: null,
+    });
+    assert.deepEqual(
+      view.body.items.map((item) => item.id),
+      [live.id],
+    );
+    assert.equal(
+      view.body.items.some((item) => item.id === hidden.id),
+      false,
+    );
+    // Nothing about who owns it, which version it is, or whether it is a draft.
+    assert.equal(/owner|version|published|status/i.test(JSON.stringify(view.body.shop)), false);
+
+    // Closing the shop takes the page down at once.
+    assert.equal((await patch(seller.call, opened.body.version, { published: false })).status, 200);
+    assert.equal((await browser()('GET', `marketplace/shops/${slug}`)).status, 404);
+    assert.equal((await browser()('GET', 'marketplace/shops/NOT_A_SLUG!')).status, 404);
+  });
+
+  test('styles are chosen from the lists, and the banner picture is an owner upload', async () => {
+    const seller = await account('USER');
+    const other = await account('USER');
+    const slug = slugOf();
+    const made = (await open(seller.call, { slug, name: 'Banner Co' })).body;
+    for (const body of [
+      { bannerStyle: 'sparkle' },
+      { cardStyle: 'neon' },
+      { bannerTitle: 'x'.repeat(81) },
+      { bannerText: 'x'.repeat(201) },
+      { bannerImage: 'a'.repeat(64) },
+    ]) {
+      assert.equal(
+        (await patch(seller.call, made.version, body)).status,
+        400,
+        JSON.stringify(body),
+      );
+    }
+    const styled = await patch(seller.call, made.version, {
+      bannerStyle: 'grid',
+      cardStyle: 'list',
+      bannerTitle: 'Hello',
+      bannerText: 'Welcome in',
+      published: true,
+    });
+    assert.equal(styled.status, 200, JSON.stringify(styled.body));
+    assert.equal(styled.body.bannerStyle, 'grid');
+
+    const webp = Buffer.alloc(30);
+    webp.write('RIFF', 0);
+    webp.writeUInt32LE(22, 4);
+    webp.write('WEBPVP8 ', 8);
+    webp.writeUInt32LE(10, 16);
+    const banner = 'marketplace/seller/shop/banner';
+    const send = (call, version, content) =>
+      call('POST', banner, {
+        body: { data: content.toString('base64') },
+        headers: { 'If-Match': String(version) },
+      });
+    const png = Buffer.from('89504e470d0a1a0a', 'hex');
+    assert.equal((await send(seller.call, styled.body.version, png)).status, 400);
+    assert.equal((await send(other.call, 1, webp)).status, 404); // no shop of their own
+    const put = await send(seller.call, styled.body.version, webp);
+    assert.equal(put.status, 201, JSON.stringify(put.body));
+    assert.match(put.body.bannerImage, /^[0-9a-f]{64}$/);
+    assert.equal((await send(seller.call, styled.body.version, webp)).status, 409); // stale
+
+    const url = `marketplace/shops/${slug}/banner/${put.body.bannerImage}`;
+    assert.equal((await browser()('GET', url)).status, 200);
+    assert.equal(
+      (await browser()('GET', `marketplace/shops/${slug}/banner/${'0'.repeat(64)}`)).status,
+      404,
+    );
+    const seen = (await browser()('GET', `marketplace/shops/${slug}`)).body.shop;
+    assert.equal(seen.bannerImage, put.body.bannerImage);
+
+    // A closed shop's picture is for its owner only.
+    assert.equal((await patch(seller.call, put.body.version, { published: false })).status, 200);
+    assert.equal((await browser()('GET', url)).status, 404);
+    assert.equal((await other.call('GET', url)).status, 404);
+    assert.equal((await seller.call('GET', url)).status, 200);
+
+    const gone = await seller.call('DELETE', banner, { headers: { 'If-Match': '4' } });
+    assert.equal(gone.status, 200, JSON.stringify(gone.body));
+    assert.equal(gone.body.bannerImage, null);
+  });
+
+  test('the shop table cannot be deleted from by the API role', async () => {
+    const { rows } = await admin.query(
+      `SELECT has_table_privilege('mdz_api_marketplace', 'marketplace.shop', 'UPDATE') AS write,
+              has_table_privilege('mdz_api_marketplace', 'marketplace.shop', 'DELETE') AS remove`,
+    );
+    assert.deepEqual(rows[0], { write: true, remove: false });
   });
 });
 

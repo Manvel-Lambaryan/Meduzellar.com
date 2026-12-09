@@ -769,3 +769,42 @@
     justify-content: flex-end;
   }
 }
+
+/* Shop themes: a radio inside a chip keeps its natural size, with a colour dot. */
+.panel .chips input[type='radio'] {
+  inline-size: auto;
+  min-block-size: 0;
+  margin: 0;
+}
+
+.swatch {
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  background: var(--dot, #2f6df0);
+}
+
+.chips label[data-theme-choice='ocean'] {
+  --dot: linear-gradient(135deg, #1fa3ff, #2347d8);
+}
+
+.chips label[data-theme-choice='sunset'] {
+  --dot: linear-gradient(135deg, #ff9a3c, #e0357a);
+}
+
+.chips label[data-theme-choice='forest'] {
+  --dot: linear-gradient(135deg, #7bd36b, #167a5a);
+}
+
+.chips label[data-theme-choice='violet'] {
+  --dot: linear-gradient(135deg, #b07cff, #5b2fd1);
+}
+
+.chips label[data-theme-choice='graphite'] {
+  --dot: linear-gradient(135deg, #8a97ad, #1e293b);
+}
+
+.chips label[data-theme-choice='rose'] {
+  --dot: linear-gradient(135deg, #ff8fb1, #c2255c);
+}
+

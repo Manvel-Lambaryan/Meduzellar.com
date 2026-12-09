@@ -30,6 +30,7 @@ import { MarketplaceRoute } from '../security.js';
 import { isCleanWebp, type FileStore } from './files.js';
 import { scan } from './scan.js';
 import type { ProductService } from './product.service.js';
+import type { ShopService } from './shop.service.js';
 import {
   currency,
   detailTerms,
@@ -40,11 +41,18 @@ import {
   productRating,
   productTypes,
   reviewDecision,
+  shopCreate,
+  bannerStyles,
+  cardStyles,
+  shopLimits,
+  shopPatch,
+  shopThemes,
   upload,
   packageUpload,
 } from './rules.js';
 
 export const PRODUCT_SERVICE = Symbol('PRODUCT_SERVICE');
+export const SHOP_SERVICE = Symbol('SHOP_SERVICE');
 export const MARKETPLACE_ACCESS = Symbol('MARKETPLACE_ACCESS');
 
 export type MarketplaceAccess = {
@@ -80,6 +88,7 @@ export class ProductController {
     @Inject(IDENTITY_CONFIG) config: IdentityConfig,
     @Inject(IDENTITY_ACTORS) private readonly actors: IdentityActors,
     @Inject(PRODUCT_SERVICE) private readonly products: ProductService,
+    @Inject(SHOP_SERVICE) private readonly shops: ShopService,
     @Inject(MARKETPLACE_ACCESS) private readonly access: MarketplaceAccess,
     @Inject(RateLimits) private readonly limits: RateLimits,
   ) {
@@ -112,7 +121,103 @@ export class ProductController {
       details: detailTerms,
       currency,
       limits,
+      // Shop Basic is development-only; production offers no shop options.
+      shop: this.shops.open
+        ? { themes: shopThemes, bannerStyles, cardStyles, limits: shopLimits }
+        : null,
     };
+  }
+
+  @Get('seller/shop')
+  async shop(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return { shop: await this.shops.own(await this.seller(req, res)) };
+  }
+
+  @Post('seller/shop')
+  async openShop(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const ownerId = await this.seller(req, res);
+    return this.shops.create(ownerId, parse(shopCreate, body));
+  }
+
+  @Patch('seller/shop')
+  async saveShop(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const ownerId = await this.seller(req, res);
+    return this.shops.save(ownerId, versionOf(ifMatch), parse(shopPatch, body));
+  }
+
+  /** The banner picture is an upload of its own, so a failed upload never loses the text. */
+  @Post('seller/shop/banner')
+  async setBanner(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const ownerId = await this.seller(req, res);
+    const version = versionOf(ifMatch);
+    // Ownership first: nothing is written to disk for someone without a shop.
+    if (!(await this.shops.own(ownerId))) throw new IdentityError('NOT_FOUND');
+    const content = Buffer.from(parse(upload, body).data, 'base64');
+    if (content.length > limits.imageBytes || !isCleanWebp(content)) {
+      throw new IdentityError('VALIDATION_FAILED');
+    }
+    const sha256 = await this.access.files.put(content, 'webp');
+    return this.shops.setBanner(ownerId, version, sha256);
+  }
+
+  @Delete('seller/shop/banner')
+  async removeBanner(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('if-match') ifMatch: string | undefined,
+  ) {
+    const ownerId = await this.seller(req, res);
+    return this.shops.setBanner(ownerId, versionOf(ifMatch), null);
+  }
+
+  /** Public once the shop is; before that only its owner. */
+  @Get('shops/:slug/banner/:sha256')
+  async banner(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('slug') slug: string,
+    @Param('sha256') sha256: string,
+  ) {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > shopLimits.slug) {
+      throw new IdentityError('NOT_FOUND');
+    }
+    const shop = await this.shops.bannerOf(slug);
+    if (!shop.bannerImage || shop.bannerImage !== sha256) throw new IdentityError('NOT_FOUND');
+    if (!shop.published) {
+      const actor = await this.actors.resolve(this.cookies.read(req, 'session'));
+      if (actor.kind !== 'active' || actor.accountId !== shop.ownerId) {
+        throw new IdentityError('NOT_FOUND');
+      }
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    return new StreamableFile(await this.access.files.read(sha256, 'webp'), {
+      type: 'image/webp',
+    });
+  }
+
+  /** A published shop with its owner's published products; the owner's id is never returned. */
+  @Get('shops/:slug')
+  async publicShop(@Res({ passthrough: true }) res: Response, @Param('slug') slug: string) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > shopLimits.slug) {
+      throw new IdentityError('NOT_FOUND');
+    }
+    const { shop, ownerId } = await this.shops.published(slug);
+    return { shop, items: await this.products.catalogOf(ownerId) };
   }
 
   @Get('seller/products')

@@ -3,8 +3,14 @@ import { OwnerDatabaseService } from '../owner-database.service.js';
 import { ProfileService } from '../professional-network/public.js';
 import { accountIds } from './enabled.js';
 import { BlobFileStore, LocalFileStore } from './files.js';
-import { MARKETPLACE_ACCESS, PRODUCT_SERVICE, ProductController } from './product.controller.js';
+import {
+  MARKETPLACE_ACCESS,
+  PRODUCT_SERVICE,
+  ProductController,
+  SHOP_SERVICE,
+} from './product.controller.js';
 import { ProductService } from './product.service.js';
+import { ShopService } from './shop.service.js';
 
 /** Marketplace. Needs the Identity module, which provides the actor and the rate limits. */
 @Module({
@@ -15,6 +21,13 @@ import { ProductService } from './product.service.js';
       inject: [OwnerDatabaseService],
       useFactory: (database: OwnerDatabaseService) =>
         new ProductService(database, process.env.NODE_ENV !== 'production'),
+    },
+    {
+      // Shop Basic is authorized for development only.
+      provide: SHOP_SERVICE,
+      inject: [OwnerDatabaseService],
+      useFactory: (database: OwnerDatabaseService) =>
+        new ShopService(database, process.env.NODE_ENV !== 'production'),
     },
     {
       provide: MARKETPLACE_ACCESS,

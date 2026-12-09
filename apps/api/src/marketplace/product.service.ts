@@ -402,6 +402,19 @@ export class ProductService {
       .sort((a, b) => Number(b.forYou) - Number(a.forYou));
   }
 
+  /** One seller's published products, for their public shop. */
+  async catalogOf(ownerId: string): Promise<Listing[]> {
+    const rows = await this.run((client) =>
+      client.product.findMany({
+        where: { ownerId, status: 'PUBLISHED' },
+        orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }],
+        take: 100,
+      }),
+    );
+    const ratings = await this.ratings(rows.map((row) => row.id));
+    return rows.map((row) => listing(row, new Set(), ratings.get(row.id)));
+  }
+
   async published(id: string): Promise<Listing> {
     const row = await this.run((client) =>
       client.product.findFirst({ where: { id, status: 'PUBLISHED' } }),

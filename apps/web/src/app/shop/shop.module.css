@@ -1,0 +1,1131 @@
+/*
+ * A seller's public shop (M4 Shop Basic). Six ready-made looks; the banner is dressed with
+ * the categories the shop really sells. Colour comes from two variables per theme, so the
+ * accents below the banner always match it.
+ */
+.shop {
+  --from: #1fa3ff;
+  --to: #2347d8;
+  --glow: #5fd0ff;
+  --card: light-dark(#ffffff, #06142f);
+  --line: light-dark(#d5e1f7, #1d3a66);
+  --tint: light-dark(
+    color-mix(in srgb, var(--to) 8%, #ffffff),
+    color-mix(in srgb, var(--from) 12%, #06142f)
+  );
+  display: grid;
+  gap: 1.5rem;
+  inline-size: 100%;
+  max-inline-size: 72rem;
+  margin-inline: auto;
+}
+
+.shop[data-shop-theme='sunset'] {
+  --from: #ee8226;
+  --to: #b82373;
+  --glow: #ffd27a;
+}
+
+.shop[data-shop-theme='forest'] {
+  --from: #36a25c;
+  --to: #0b4f40;
+  --glow: #b6f0a0;
+}
+
+.shop[data-shop-theme='violet'] {
+  --from: #a06bff;
+  --to: #4a2bc4;
+  --glow: #e0c8ff;
+}
+
+.shop[data-shop-theme='graphite'] {
+  --from: #44546f;
+  --to: #101826;
+  --glow: #9fb4d6;
+}
+
+.shop[data-shop-theme='rose'] {
+  --from: #e8487f;
+  --to: #9e1244;
+  --glow: #ffc2d8;
+}
+
+/* ───── Banner ───── */
+.banner {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: 1.5rem;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  border-radius: 1.75rem;
+  background: linear-gradient(135deg, var(--from), var(--to));
+  box-shadow:
+    0 1.5rem 3rem -1rem color-mix(in srgb, var(--to) 60%, transparent),
+    inset 0 1px 0 #ffffff59;
+  color: #ffffff;
+  min-block-size: 30rem;
+  align-content: space-between;
+  padding-block: clamp(2rem, 5vw, 4rem);
+  overflow: hidden;
+}
+
+.aurora {
+  position: absolute;
+  inset: -30%;
+  z-index: -2;
+  background:
+    radial-gradient(
+      40% 50% at 20% 30%,
+      color-mix(in srgb, var(--glow) 70%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      35% 45% at 80% 20%,
+      color-mix(in srgb, var(--from) 80%, #ffffff),
+      transparent 70%
+    ),
+    radial-gradient(
+      45% 55% at 70% 90%,
+      color-mix(in srgb, var(--glow) 45%, transparent),
+      transparent 70%
+    );
+  filter: blur(30px);
+  opacity: 0.85;
+}
+
+.dots {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(#ffffff33 1.2px, transparent 1.4px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(100deg, transparent 25%, #000 90%);
+}
+
+.floating {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: min(46%, 26rem);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.floating span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inline-size: calc(3.5rem + var(--n) * 0.6rem);
+  aspect-ratio: 1;
+  border: 1px solid #ffffff59;
+  border-radius: 28%;
+  background: #ffffff1f;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 0.75rem 2rem #00000026;
+}
+
+.floating span:nth-child(1) {
+  inset-block-start: 12%;
+  inset-inline-end: 8%;
+}
+
+.floating span:nth-child(2) {
+  inset-block-end: 10%;
+  inset-inline-end: 27%;
+}
+
+.floating span:nth-child(3) {
+  inset-block-start: 40%;
+  inset-inline-end: 42%;
+}
+
+.floating span:nth-child(4) {
+  inset-block-end: 16%;
+  inset-inline-end: 5%;
+}
+
+.floating span:nth-child(5) {
+  inset-block-start: 8%;
+  inset-inline-end: 30%;
+}
+
+.floating svg {
+  inline-size: 52%;
+  block-size: 52%;
+  fill: none;
+  stroke: #ffffffd9;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.logo {
+  display: grid;
+  place-items: center;
+  inline-size: clamp(4.5rem, 9vw, 6rem);
+  aspect-ratio: 1;
+  border: 2px solid #ffffff8c;
+  border-radius: 1.6rem;
+  background: linear-gradient(145deg, #ffffff47, #ffffff14);
+  box-shadow:
+    0 1rem 2rem #00000033,
+    inset 0 1px 0 #ffffff80;
+  backdrop-filter: blur(10px);
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 800;
+  text-shadow: 0 2px 12px #0000004d;
+}
+
+.banner .eyebrow {
+  margin: 0 0 0.25rem;
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.banner h1 {
+  margin: 0;
+  font-size: clamp(2.25rem, 6vw, 4.5rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 18px #00000040;
+}
+
+.banner .tagline {
+  max-inline-size: 36rem;
+  margin: 0.5rem 0 0;
+  color: #ffffff;
+  font-size: clamp(1.0625rem, 2vw, 1.3rem);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 10px #00000040;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.facts li {
+  padding: 0.4375rem 1rem;
+  border: 1px solid #ffffff40;
+  border-radius: 99rem;
+  background: #00000047;
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 0.9375rem;
+}
+
+.facts strong {
+  font-size: 1.0625rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.cta,
+.ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-block-size: 48px;
+  padding-inline: 1.5rem;
+  border-radius: 99rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.cta {
+  border: 0;
+  background: #ffffff;
+  box-shadow: 0 0.75rem 1.75rem -0.5rem #00000066;
+  color: color-mix(in srgb, var(--to) 85%, #000000);
+}
+
+.ghost {
+  border: 1px solid #ffffff80;
+  background: #0000003d;
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+}
+
+.ghost svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cta:hover,
+.ghost:hover {
+  transform: translateY(-2px);
+}
+
+.ghost:hover {
+  background: #00000059;
+}
+
+.cta:focus-visible,
+.ghost:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* ───── About ───── */
+.about {
+  max-inline-size: 52rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-inline-start: 5px solid var(--from);
+  border-radius: 1rem;
+  background: linear-gradient(120deg, var(--tint), var(--card) 60%);
+}
+
+.about h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+.about p {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.65;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* ───── Products ───── */
+.products {
+  display: grid;
+  gap: 1rem;
+  scroll-margin-block-start: 6rem;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.toolbar h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+  padding-inline: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 99rem;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.filters button:hover {
+  transform: translateY(-1px);
+  border-color: var(--from);
+}
+
+.filters button[aria-pressed='true'] {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--from), var(--to));
+  color: #ffffff;
+}
+
+.filters button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.filters svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.filters small {
+  min-inline-size: 1.5rem;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 99rem;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ───── Empty ───── */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  padding: clamp(2rem, 6vw, 4rem) 1.5rem;
+  border: 1px dashed color-mix(in srgb, var(--from) 55%, var(--line));
+  border-radius: 1.5rem;
+  background: radial-gradient(60% 80% at 50% 0%, var(--tint), transparent);
+  text-align: center;
+}
+
+.empty svg {
+  inline-size: 7.5rem;
+  fill: none;
+  stroke: var(--from);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.empty h2 {
+  margin: 0.5rem 0 0;
+  font-size: 1.5rem;
+}
+
+.empty p {
+  max-inline-size: 28rem;
+  margin: 0;
+  color: var(--muted);
+}
+
+/* ───── Motion (only when welcome) ───── */
+@media (prefers-reduced-motion: no-preference) {
+  .banner {
+    animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .aurora {
+    animation: drift 14s ease-in-out infinite alternate;
+  }
+
+  .waves::before {
+    animation: sway 16s linear infinite;
+  }
+
+  .waves::after {
+    animation: sway 24s linear infinite reverse;
+  }
+
+  @keyframes sway {
+    to {
+      transform: translateX(-50%);
+    }
+  }
+
+  .floating span {
+    animation: bob 6s ease-in-out infinite;
+    animation-delay: calc(var(--n) * -1.3s);
+  }
+
+  .grid li {
+    animation: rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--n) * 70ms + 150ms);
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem);
+    }
+  }
+
+  @keyframes drift {
+    to {
+      transform: translate3d(4%, -3%, 0) rotate(6deg) scale(1.06);
+    }
+  }
+
+  @keyframes bob {
+    50% {
+      transform: translateY(-0.75rem) rotate(4deg);
+    }
+  }
+}
+
+@media (max-width: 40rem) {
+  .floating {
+    opacity: 0.45;
+    inline-size: 70%;
+  }
+}
+
+/* ───── Banner picture and styles (chosen by the seller) ───── */
+.cover {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 60% 22%;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--to) 88%, #000000) 8%, transparent 80%),
+    linear-gradient(0deg, #00000066, transparent 50%);
+}
+
+.waves,
+.lines {
+  display: none;
+}
+
+.banner[data-cover] .aurora,
+.banner[data-cover] .dots,
+.banner[data-cover] .floating {
+  display: none;
+}
+
+.banner[data-banner='waves'] .aurora,
+.banner[data-banner='waves'] .dots {
+  display: none;
+}
+
+.banner[data-banner='waves'] .waves {
+  display: block;
+}
+
+.waves {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: -1;
+  block-size: 58%;
+  overflow: hidden;
+}
+
+.waves::before,
+.waves::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 0;
+  inline-size: 200%;
+  background-repeat: repeat-x;
+  background-position: bottom;
+  background-size: 25% 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 200' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.17' d='M0 100C150 40 300 160 450 100S750 40 900 100V200H0Z'/%3E%3C/svg%3E");
+}
+
+.waves::after {
+  inset-block-start: 22%;
+  background-size: 33.3333% 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 200' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.12' d='M0 110C200 170 250 50 450 110S700 170 900 110V200H0Z'/%3E%3C/svg%3E");
+}
+
+.banner[data-banner='grid'] .aurora,
+.banner[data-banner='grid'] .dots,
+.banner[data-banner='grid'] .floating,
+.banner[data-banner='minimal'] .aurora,
+.banner[data-banner='minimal'] .dots,
+.banner[data-banner='minimal'] .floating {
+  display: none;
+}
+
+.banner[data-banner='grid'] .lines {
+  display: block;
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(#ffffff26 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, #ffffff26 1px, transparent 1px) 0 0 / 40px 40px;
+  mask-image: linear-gradient(100deg, transparent 10%, #000 85%);
+}
+
+.lines::after {
+  content: '';
+  position: absolute;
+  inset-block: -20%;
+  inset-inline-end: -6%;
+  inline-size: 44%;
+  background: linear-gradient(160deg, #ffffff3d, #ffffff0a);
+  clip-path: polygon(34% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.banner[data-banner='minimal'] {
+  padding-block: clamp(1.25rem, 3vw, 2rem);
+  box-shadow: none;
+}
+
+.banner[data-banner='minimal'] h1 {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+}
+
+/* ───── Product cards (four looks) ───── */
+.card {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--card);
+  box-shadow: 0 0.5rem 1.5rem -0.75rem #00000040;
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.card:hover {
+  transform: translateY(-4px);
+  border-color: var(--from);
+  box-shadow: 0 1.25rem 2.5rem -1rem color-mix(in srgb, var(--to) 55%, transparent);
+}
+
+.card:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.cardArt {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  background: linear-gradient(135deg, var(--from), var(--to));
+  overflow: hidden;
+}
+
+.cardArt img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  transition: transform 0.5s ease;
+}
+
+.card:hover .cardArt img {
+  transform: scale(1.06);
+}
+
+.cardArt svg {
+  inline-size: 34%;
+  block-size: 34%;
+  fill: none;
+  stroke: #ffffffd9;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cardPrice {
+  position: absolute;
+  inset-block-end: 0.625rem;
+  inset-inline-start: 0.625rem;
+  padding: 0.3125rem 0.75rem;
+  border-radius: 99rem;
+  background: #000000a6;
+  backdrop-filter: blur(6px);
+  color: #ffffff;
+  font-size: 0.9375rem;
+}
+
+.cardBody {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem 1.125rem 1.125rem;
+}
+
+.cardBody small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cardBody strong {
+  font-size: 1.125rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.cardRating {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* Overlay: the picture fills the card, the words sit on it. */
+.card[data-card='overlay'] {
+  aspect-ratio: 3 / 4;
+  border: 0;
+  color: #ffffff;
+}
+
+.card[data-card='overlay'] .cardArt {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+}
+
+.card[data-card='overlay'] .cardPrice {
+  inset-block: 0.75rem auto;
+  inset-inline: auto 0.75rem;
+}
+
+.card[data-card='overlay'] .cardBody {
+  position: relative;
+  align-self: end;
+  padding-block-start: 3.5rem;
+  background: linear-gradient(transparent, #000000e0 72%);
+}
+
+.card[data-card='overlay'] .cardBody small,
+.card[data-card='overlay'] .cardRating {
+  color: #ffffffe6;
+}
+
+/* List: a row, picture on the side. */
+.card[data-card='list'] {
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  align-items: center;
+  border-radius: 1rem;
+}
+
+.card[data-card='list'] .cardArt {
+  aspect-ratio: 1;
+  block-size: 100%;
+  inline-size: 100%;
+}
+
+.card[data-card='list'] .cardPrice {
+  inset-block-end: 0.4rem;
+  inset-inline-start: 0.4rem;
+  padding: 0.1875rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.card[data-card='list'] .cardBody {
+  padding-block: 0.875rem;
+}
+
+.grid[data-card='list'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+}
+
+/* Outline: flat, with a line in the shop's colour. */
+.card[data-card='outline'] {
+  border: 2px solid var(--from);
+  background: transparent;
+  box-shadow: none;
+}
+
+.card[data-card='outline']:hover {
+  background: var(--tint);
+}
+
+.card[data-card='outline'] .cardArt {
+  aspect-ratio: 16 / 10;
+  margin: 0.625rem;
+  border-radius: 0.875rem;
+}
+
+/* ───── More banner styles ───── */
+.art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.art::before,
+.art::after {
+  content: '';
+  position: absolute;
+}
+
+.banner[data-banner='nebula'] .aurora,
+.banner[data-banner='nebula'] .dots,
+.banner[data-banner='nebula'] .floating,
+.banner[data-banner='sunburst'] .aurora,
+.banner[data-banner='sunburst'] .dots,
+.banner[data-banner='sunburst'] .floating,
+.banner[data-banner='bubbles'] .aurora,
+.banner[data-banner='bubbles'] .dots,
+.banner[data-banner='bubbles'] .floating,
+.banner[data-banner='ribbons'] .aurora,
+.banner[data-banner='ribbons'] .dots,
+.banner[data-banner='ribbons'] .floating,
+.banner[data-banner='topo'] .aurora,
+.banner[data-banner='topo'] .dots,
+.banner[data-banner='topo'] .floating,
+.banner[data-banner='mosaic'] .aurora,
+.banner[data-banner='mosaic'] .dots,
+.banner[data-banner='mosaic'] .floating {
+  display: none;
+}
+
+.banner[data-banner='nebula'] .art,
+.banner[data-banner='sunburst'] .art,
+.banner[data-banner='bubbles'] .art,
+.banner[data-banner='ribbons'] .art,
+.banner[data-banner='topo'] .art,
+.banner[data-banner='mosaic'] .art {
+  display: block;
+}
+
+.banner[data-cover] .art {
+  display: none;
+}
+
+/* Nebula: a deep night sky with colour clouds and stars */
+.banner[data-banner='nebula'] .art {
+  background:
+    radial-gradient(55% 90% at 88% 15%, #ff5fd2b0, transparent 62%),
+    radial-gradient(50% 80% at 58% 105%, #5f7bffb0, transparent 66%),
+    radial-gradient(38% 70% at 100% 95%, #29e0ffa6, transparent 62%),
+    linear-gradient(135deg, #0a0c2ae6, #1a0f45d9);
+}
+
+.banner[data-banner='nebula'] .art::before {
+  inset: 0;
+  background:
+    radial-gradient(1.6px 1.6px at 24px 34px, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 96px 80px, #ffffffd0, transparent),
+    radial-gradient(2px 2px at 150px 22px, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 60px 140px, #ffffffb0, transparent);
+  background-size: 170px 170px;
+}
+
+.banner[data-banner='nebula'] .art::after {
+  inset: 0;
+  background:
+    radial-gradient(1.4px 1.4px at 40px 60px, #bfe9ff, transparent),
+    radial-gradient(1.8px 1.8px at 180px 120px, #ffd1f4, transparent),
+    radial-gradient(1.2px 1.2px at 110px 200px, #fff, transparent);
+  background-size: 251px 233px;
+}
+
+/* Sunburst: slowly turning rays from the top corner */
+.banner[data-banner='sunburst'] .art {
+  background: radial-gradient(circle at 86% 0, #ffffff80 0, #ffffff00 30%);
+}
+
+.banner[data-banner='sunburst'] .art::before {
+  inset-block-start: -45rem;
+  inset-inline-end: -30rem;
+  inline-size: 90rem;
+  block-size: 90rem;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#ffffff2e 0 5deg, transparent 5deg 15deg);
+  mask-image: radial-gradient(circle, #000 8%, transparent 52%);
+}
+
+/* Bubbles: soft glass spheres drifting up */
+.banner[data-banner='bubbles'] .art::before,
+.banner[data-banner='bubbles'] .art::after {
+  inset: 0;
+  background-repeat: no-repeat;
+}
+
+.banner[data-banner='bubbles'] .art::before {
+  background-image:
+    radial-gradient(
+      circle closest-side at 34% 32%,
+      #ffffff8c,
+      #ffffff1f 45%,
+      #ffffff2e 92%,
+      transparent 94%
+    ),
+    radial-gradient(
+      circle closest-side at 34% 32%,
+      #ffffff8c,
+      #ffffff1f 45%,
+      #ffffff2e 92%,
+      transparent 94%
+    ),
+    radial-gradient(
+      circle closest-side at 34% 32%,
+      #ffffff8c,
+      #ffffff1f 45%,
+      #ffffff2e 92%,
+      transparent 94%
+    );
+  background-position:
+    92% 18%,
+    74% 78%,
+    58% 8%;
+  background-size:
+    9rem 9rem,
+    6rem 6rem,
+    3.5rem 3.5rem;
+}
+
+.banner[data-banner='bubbles'] .art::after {
+  background-image:
+    radial-gradient(
+      circle closest-side at 34% 32%,
+      #ffffff80,
+      #ffffff1a 45%,
+      #ffffff29 92%,
+      transparent 94%
+    ),
+    radial-gradient(
+      circle closest-side at 34% 32%,
+      #ffffff80,
+      #ffffff1a 45%,
+      #ffffff29 92%,
+      transparent 94%
+    ),
+    radial-gradient(
+      circle closest-side at 34% 32%,
+      #ffffff80,
+      #ffffff1a 45%,
+      #ffffff29 92%,
+      transparent 94%
+    );
+  background-position:
+    100% 92%,
+    66% 40%,
+    82% 100%;
+  background-size:
+    4.5rem 4.5rem,
+    2.25rem 2.25rem,
+    7rem 7rem;
+}
+
+/* Ribbons: flowing silk lines */
+.banner[data-banner='ribbons'] .art::before,
+.banner[data-banner='ribbons'] .art::after {
+  inset-block-start: 38%;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: 200%;
+  background-repeat: repeat-x;
+  background-position: center;
+  background-size: 50% 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 300' preserveAspectRatio='none' fill='none' stroke='%23fff' stroke-linecap='round'%3E%3Cpath stroke-opacity='.16' stroke-width='34' d='M0 250C150 150 300 350 450 250S750 150 900 250'/%3E%3Cpath stroke-opacity='.34' stroke-width='16' d='M0 200C150 100 300 300 450 200S750 100 900 200'/%3E%3Cpath stroke-opacity='.55' stroke-width='5' d='M0 150C150 50 300 250 450 150S750 50 900 150'/%3E%3C/svg%3E");
+}
+
+.banner[data-banner='ribbons'] .art::after {
+  inset-block-start: 52%;
+  transform: scaleY(-1);
+  opacity: 0.55;
+  background-size: 66.6667% 100%;
+}
+
+/* Contours: map lines around two peaks */
+.banner[data-banner='topo'] .art::before {
+  inset: -10%;
+  background:
+    repeating-radial-gradient(circle at 84% 22%, transparent 0 16px, #ffffff33 16px 18px),
+    repeating-radial-gradient(circle at 58% 118%, transparent 0 22px, #ffffff26 22px 24px);
+  mask-image: linear-gradient(100deg, transparent 12%, #000 80%);
+}
+
+/* Mosaic: a field of tilted tiles */
+.banner[data-banner='mosaic'] .art::before {
+  inset: -40% -10% -40% 30%;
+  background: repeating-conic-gradient(#ffffff2b 0 25%, transparent 0 50%) 0 0 / 64px 64px;
+  transform: rotate(18deg);
+  mask-image: linear-gradient(90deg, transparent, #000 45%);
+}
+
+.banner[data-banner='mosaic'] .art::after {
+  inset: 0;
+  background:
+    radial-gradient(circle at 92% 25%, #ffffff55, transparent 22%),
+    radial-gradient(circle at 70% 90%, #ffffff33, transparent 25%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .banner[data-banner='nebula'] .art::before {
+    animation: twinkle 4s ease-in-out infinite alternate;
+  }
+
+  .banner[data-banner='nebula'] .art::after {
+    animation: twinkle 6s ease-in-out -2s infinite alternate;
+  }
+
+  .banner[data-banner='sunburst'] .art::before {
+    animation: turn 120s linear infinite;
+  }
+
+  .banner[data-banner='bubbles'] .art::before {
+    animation: float 9s ease-in-out infinite alternate;
+  }
+
+  .banner[data-banner='bubbles'] .art::after {
+    animation: float 13s ease-in-out -4s infinite alternate-reverse;
+  }
+
+  .banner[data-banner='ribbons'] .art::before {
+    animation: sway 28s linear infinite;
+  }
+
+  .banner[data-banner='ribbons'] .art::after {
+    animation: sway 40s linear infinite reverse;
+  }
+
+  .banner[data-banner='topo'] .art::before {
+    animation: breathe 14s ease-in-out infinite alternate;
+  }
+
+  .banner[data-banner='mosaic'] .art::before {
+    animation: slide 18s linear infinite;
+  }
+
+  @keyframes twinkle {
+    from {
+      opacity: 0.35;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes float {
+    to {
+      transform: translateY(-9%);
+    }
+  }
+
+  @keyframes breathe {
+    to {
+      transform: scale(1.1) rotate(2deg);
+    }
+  }
+
+  @keyframes slide {
+    to {
+      background-position: 64px 64px;
+    }
+  }
+}
+
+/* Phones: the text spans the whole banner, so lighten the art and re-aim its masks */
+@media (max-width: 40rem) {
+  .art {
+    opacity: 0.8;
+  }
+
+  .banner[data-banner='grid'] .lines {
+    mask-image: linear-gradient(180deg, transparent 5%, #000 95%);
+    background-size: 28px 28px;
+  }
+
+  .banner[data-banner='grid'] .lines::after {
+    inline-size: 70%;
+    inset-block: -10% auto;
+    block-size: 60%;
+  }
+
+  .waves {
+    block-size: 42%;
+  }
+
+  .banner[data-banner='sunburst'] .art::before {
+    inset-block-start: -40rem;
+    inset-inline-end: -36rem;
+    mask-image: radial-gradient(circle, #000 6%, transparent 44%);
+  }
+
+  .banner[data-banner='topo'] .art::before {
+    mask-image: linear-gradient(200deg, #000 5%, transparent 75%);
+  }
+
+  .banner[data-banner='mosaic'] .art::before {
+    inset: -20% -30% -20% -10%;
+    background-size: 44px 44px;
+    mask-image: linear-gradient(200deg, #000 5%, transparent 70%);
+  }
+
+  .banner[data-banner='bubbles'] .art::before {
+    background-size:
+      6rem 6rem,
+      4rem 4rem,
+      2.5rem 2.5rem;
+  }
+
+  .banner[data-banner='ribbons'] .art::before,
+  .banner[data-banner='ribbons'] .art::after {
+    background-size: 100% 100%;
+  }
+}
+
+@media (max-width: 40rem) {
+  .banner {
+    min-block-size: 0;
+  }
+}
+
+@media (max-width: 40rem) {
+  .banner {
+    min-block-size: 24rem;
+  }
+}

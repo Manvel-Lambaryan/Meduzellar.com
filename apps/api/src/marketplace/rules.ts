@@ -135,6 +135,98 @@ export const productRating = z
   })
   .strict();
 
+/** Shop Basic (M4): ready-made looks only. Codes are stored; never rename or reuse one. */
+export const shopThemes: readonly Term[] = [
+  ['ocean', 'Ocean'],
+  ['sunset', 'Sunset'],
+  ['forest', 'Forest'],
+  ['violet', 'Violet'],
+  ['graphite', 'Graphite'],
+  ['rose', 'Rose'],
+].map(([id, en]) => ({ code: id!, labels: { en: en! }, active: true }));
+
+/** How the banner and the product cards are drawn. Codes are stored; never rename or reuse one. */
+export const bannerStyles: readonly Term[] = [
+  ['aurora', 'Aurora'],
+  ['waves', 'Waves'],
+  ['grid', 'Geometric'],
+  ['minimal', 'Minimal'],
+  ['nebula', 'Nebula'],
+  ['sunburst', 'Sunburst'],
+  ['bubbles', 'Bubbles'],
+  ['ribbons', 'Ribbons'],
+  ['topo', 'Contours'],
+  ['mosaic', 'Mosaic'],
+].map(([id, en]) => ({ code: id!, labels: { en: en! }, active: true }));
+
+export const cardStyles: readonly Term[] = [
+  ['classic', 'Classic'],
+  ['overlay', 'Overlay'],
+  ['list', 'List'],
+  ['outline', 'Outline'],
+].map(([id, en]) => ({ code: id!, labels: { en: en! }, active: true }));
+
+export const shopLimits = {
+  name: 60,
+  tagline: 140,
+  about: 1000,
+  slug: 32,
+  bannerTitle: 80,
+  bannerText: 200,
+} as const;
+
+/** Words a shop address must never take: they belong to the product's own routes. */
+const reservedSlugs = new Set([
+  'admin',
+  'api',
+  'app',
+  'new',
+  'shop',
+  'shops',
+  'seller',
+  'sellers',
+  'marketplace',
+  'login',
+  'signup',
+  'settings',
+  'meduzellar',
+  'support',
+  'help',
+  'static',
+  'assets',
+  'www',
+]);
+
+const slug = z
+  .string()
+  .min(3)
+  .max(shopLimits.slug)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  .refine((value) => !reservedSlugs.has(value));
+
+const shopFields = {
+  slug,
+  name: text(shopLimits.name).pipe(z.string().min(2)),
+  tagline: text(shopLimits.tagline),
+  about: text(shopLimits.about),
+  theme: code(shopThemes),
+  bannerStyle: code(bannerStyles),
+  cardStyle: code(cardStyles),
+  bannerTitle: text(shopLimits.bannerTitle),
+  bannerText: text(shopLimits.bannerText),
+  published: z.boolean(),
+};
+
+/** Strict: owner, version and timestamps can never arrive from the client. */
+export const shopCreate = z
+  .object(shopFields)
+  .partial()
+  .required({ slug: true, name: true })
+  .strict();
+export const shopPatch = z.object(shopFields).partial().strict();
+
+export type ShopCreate = z.infer<typeof shopCreate>;
+export type ShopPatch = z.infer<typeof shopPatch>;
 export type ProductRating = z.infer<typeof productRating>;
 export type ProductCreate = z.infer<typeof productCreate>;
 export type ProductPatch = z.infer<typeof productPatch>;

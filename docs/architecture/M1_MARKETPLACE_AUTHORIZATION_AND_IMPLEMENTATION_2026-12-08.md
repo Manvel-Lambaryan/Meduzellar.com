@@ -92,3 +92,18 @@ The owner asked for a review section on the product page. Production keeps it cl
   Published products only; a seller cannot rate their own; author ids are never returned.
 - Limits: no purchase check, names are typed and unverified, no moderation, takedown or delete.
   These are needed before production.
+
+## M4 Shop Basic — լիազորում և իրականացում (2026-12-09, միայն development)
+
+Սեփականատերը խնդրել է անցնել հաջորդ փուլին և ընտրել «M4 Shop Basic, միայն development»։ Production-ը, վճարումները, բաժանորդագրությունը և M5+ մնում են փակ։ Վերևի «M4+ փակ է» գրառումը M4-ի համար այլևս ուժի մեջ չէ, բայց միայն development-ում։
+
+- Տվյալներ՝ `marketplace.shop` (migration `20261209000100`), մեկ խանութ մեկ վաճառողի համար, եզակի `slug`. DB role-ը կարող է SELECT/INSERT/UPDATE, ոչ DELETE։ Owner-ի id-ն cross-schema foreign key չունի։
+- API՝ `GET/POST/PATCH seller/shop` (`If-Match` version, ինչպես ապրանքների մոտ) և հանրային `GET shops/:slug`։ Հանրային պատասխանը չի պարունակում owner, version, state. ցույց է տալիս միայն հրապարակված խանութը և նրա սեփականատիրոջ հրապարակված ապրանքները։ `NODE_ENV=production`-ում բոլոր shop endpoint-ները 404 են, `options`-ը `shop: null` է։
+- Վալիդացիա՝ slug 3–32 նիշ (`a-z0-9` և միայնակ գծիկ, ծայրերում գծիկ չկա), վերապահված բառեր (`admin`, `api`, `shop`, …), թեմաներ՝ `ocean`, `sunset`, `forest`. անհայտ դաշտերը մերժվում են (strict)։ Զբաղված slug-ը՝ `400` `fields: [{slug, taken}]`։
+- Web՝ `/seller/shop` (խմբագրիչ, sidebar-ում «My Shop») և հանրային `/shop/[slug]`։
+- Թեստեր՝ API integration (5 նոր՝ իրավունքներ, մերժումներ, slug-ի եզակիություն, հանրային տեսանելիություն, DELETE-ի արգելք), web e2e (2 նոր՝ axe, overflow, light/dark)։
+- **Սահմանափակումներ՝** ապրանքի էջը դեռ չի հղվում խանութին. խանութի բոլոր հրապարակված ապրանքները ցուցադրվում են (ընտրություն չկա). մինչև 100 ապրանք. բաժանորդագրություն, սեփական domain, editor և analytics չկան. slug-ի փոփոխությունը կոտրում է հին հղումը. production migration-ը չի արվել։
+
+### M4 addendum: shop style studio (2026-12-09, development only)
+
+A seller edits the shop in `/seller/shop` with a live preview that follows every choice before it is saved. Choices: banner style (aurora, waves, grid, minimal), banner title and description, a banner picture (WebP, up to 1 MB, uploaded after the text is saved, served by `GET /marketplace/shops/:slug/banner/:sha256`, private until the shop is published), colour theme and product card style (classic, overlay, list, outline). Migration `20261209000200_marketplace_shop_style` adds the columns. Production stays closed.

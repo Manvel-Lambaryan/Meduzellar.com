@@ -37,7 +37,56 @@ export type Options = {
     technologies: number;
     priceMinor: number;
   };
+  /** Null where shops are not open (production). */
+  shop: {
+    themes: Term[];
+    bannerStyles: Term[];
+    cardStyles: Term[];
+    limits: {
+      name: number;
+      tagline: number;
+      about: number;
+      slug: number;
+      bannerTitle: number;
+      bannerText: number;
+    };
+  } | null;
 };
+
+/** A seller's own shop (M4 Shop Basic). */
+export type Shop = {
+  slug: string;
+  name: string;
+  tagline: string;
+  about: string;
+  theme: string;
+  bannerStyle: string;
+  cardStyle: string;
+  bannerTitle: string;
+  bannerText: string;
+  /** SHA-256 of the stored banner picture, if there is one. */
+  bannerImage: string | null;
+  published: boolean;
+  version: number;
+};
+
+/** A published shop as anyone sees it: no owner, no state. */
+export type PublicShop = Pick<
+  Shop,
+  | 'slug'
+  | 'name'
+  | 'tagline'
+  | 'about'
+  | 'theme'
+  | 'bannerStyle'
+  | 'cardStyle'
+  | 'bannerTitle'
+  | 'bannerText'
+  | 'bannerImage'
+>;
+
+export const shopBannerUrl = (slug: string, sha256: string) =>
+  marketplace(`shops/${slug}/banner/${sha256}`);
 
 export type Passport = {
   sha256: string;

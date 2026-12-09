@@ -15,6 +15,7 @@ const nav: [IconName, string, string?][] = [
   ['home', 'Home'],
   ['bag', 'Marketplace', '/marketplace'],
   ['list', 'My Products', '/seller'],
+  ['box', 'My Shop', '/seller/shop'],
   ['jobs', 'Jobs'],
   ['chat', 'Communities'],
   ['phone', 'Messages'],

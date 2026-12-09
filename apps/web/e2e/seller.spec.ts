@@ -128,6 +128,8 @@ test('the brand wordmark loads', async ({ page }) => {
 });
 
 test('the catalog filters published products and keeps buying closed', async ({ page }) => {
+  // Headless Chromium draws WebGL in software, which starves this test; the hero's plain picture is what it checks.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const item = (id: string, title: string, type: string, forYou: boolean) => ({
     id,
     title,
@@ -286,4 +288,208 @@ test('the top bar shows whether this browser is signed in', async ({ page }) => 
   await sellerApi(page);
   await page.goto('/seller');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+});
+
+test('a seller opens a shop and visitors see its products', async ({ page }) => {
+  const themes = [term('ocean', 'Ocean'), term('sunset', 'Sunset'), term('forest', 'Forest')];
+  const limits = {
+    name: 60,
+    tagline: 140,
+    about: 1000,
+    slug: 32,
+    bannerTitle: 80,
+    bannerText: 200,
+  };
+  const bannerStyles = [
+    term('aurora', 'Aurora'),
+    term('waves', 'Waves'),
+    term('grid', 'Geometric'),
+    term('minimal', 'Minimal'),
+  ];
+  const cardStyles = [
+    term('classic', 'Classic'),
+    term('overlay', 'Overlay'),
+    term('list', 'List'),
+    term('outline', 'Outline'),
+  ];
+  let shop: Record<string, unknown> | null = null;
+  const sent: unknown[] = [];
+  const listed = {
+    id: 'a',
+    title: 'Astronaut App',
+    type: 'templates',
+    forYou: false,
+    summary: 'Glass components',
+    description: 'Buttons and cards.',
+    fields: ['software'],
+    technologies: ['react'],
+    priceMinor: 4900,
+    currency: 'USD',
+    details: { sellerName: 'Glass Labs' },
+    images: [],
+    package: null,
+    rating: { average: 0, count: 0 },
+  };
+  await page.route('**/api/v1/marketplace/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/options')) {
+      return route.fulfill({
+        json: { ...options, shop: { themes, bannerStyles, cardStyles, limits } },
+      });
+    }
+    if (path.endsWith('/seller/products')) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith('/seller/shop/banner')) {
+      sent.push({ method: request.method(), banner: Boolean(request.postDataJSON()?.data) });
+      shop = { ...shop, bannerImage: 'b'.repeat(64), version: Number(shop?.version) + 1 };
+      return route.fulfill({ status: 201, json: shop });
+    }
+    if (path.endsWith('/seller/shop')) {
+      if (request.method() === 'GET') return route.fulfill({ json: { shop } });
+      const body = request.postDataJSON() as Record<string, unknown>;
+      sent.push({ method: request.method(), body });
+      const version = shop ? Number(shop.version) + 1 : 1;
+      shop = {
+        tagline: '',
+        about: '',
+        theme: 'ocean',
+        bannerStyle: 'aurora',
+        cardStyle: 'classic',
+        bannerTitle: '',
+        bannerText: '',
+        bannerImage: null,
+        published: false,
+        ...shop,
+        ...body,
+        version,
+      };
+      return route.fulfill({ status: request.method() === 'POST' ? 201 : 200, json: shop });
+    }
+    if (path.endsWith('/shops/glass-labs')) {
+      return route.fulfill({
+        json: {
+          shop: {
+            slug: 'glass-labs',
+            name: 'Glass Labs',
+            tagline: 'UI kits',
+            about: 'We make interfaces.',
+            theme: 'sunset',
+            bannerStyle: 'waves',
+            cardStyle: 'overlay',
+            bannerTitle: 'Glass interfaces',
+            bannerText: 'Made to be seen through.',
+            bannerImage: null,
+          },
+          items: [listed],
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/seller/shop');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your shop' })).toBeVisible();
+  const name = page.getByLabel('Shop name');
+  const address = page.getByLabel('Shop address');
+  await name.fill('Glass Labs');
+  // The address is tidied as it is typed: lowercase, hyphens, no spaces or symbols.
+  await address.fill('Glass Labs!');
+  await expect(address).toHaveValue('glass-labs-');
+  await page.getByRole('button', { name: 'Create Shop' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'cannot end with a hyphen' }),
+  ).toBeVisible();
+  expect(sent).toHaveLength(0);
+
+  await address.fill('glass-labs');
+  await page.getByRole('radio', { name: 'Sunset' }).check();
+
+  // The preview follows every choice before anything is saved.
+  const preview = page.getByRole('region', { name: 'Live preview' });
+  await expect(preview.getByText('Not saved yet')).toBeVisible();
+  await expect(preview.getByRole('heading', { level: 1, name: 'Glass Labs' })).toBeVisible();
+  await page.getByLabel('Banner title').fill('Glass interfaces');
+  await page.getByLabel('Banner description').fill('Made to be seen through.');
+  await expect(preview.getByRole('heading', { level: 1, name: 'Glass interfaces' })).toBeVisible();
+  await expect(preview.getByText('Made to be seen through.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Waves' }).check({ force: true });
+  await expect(preview.locator('header[data-banner="waves"]')).toBeVisible();
+  await page.getByRole('radio', { name: 'Overlay' }).check({ force: true });
+  await expect(preview.locator('[data-card="overlay"]').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Mobile' }).click();
+  await expect(page.getByRole('button', { name: 'Mobile' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // A chosen picture appears at once and is only sent on save.
+  const pixel = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQX/z/PwAFZwLBBW6bhwAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await page
+    .getByLabel('Choose picture')
+    .setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: pixel });
+  await expect(preview.locator('header[data-cover]')).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await page.getByRole('button', { name: 'Create Shop' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved\.$/ })).toBeVisible();
+  // Only the fields of the form are sent: never an owner, version or state of ours.
+  expect(sent[0]).toEqual({
+    method: 'POST',
+    body: {
+      slug: 'glass-labs',
+      name: 'Glass Labs',
+      tagline: '',
+      about: '',
+      theme: 'sunset',
+      bannerStyle: 'waves',
+      cardStyle: 'overlay',
+      bannerTitle: 'Glass interfaces',
+      bannerText: 'Made to be seen through.',
+      published: false,
+    },
+  });
+  expect(sent[1]).toEqual({ method: 'POST', banner: true });
+
+  await page.getByRole('checkbox', { name: 'Make my shop public' }).check();
+  await page.getByRole('button', { name: 'Save Shop' }).click();
+  await expect(page.getByText('Saved. Your shop is public.')).toBeVisible();
+  for (const scheme of ['light', 'dark'] as const) {
+    await setColorScheme(page, scheme);
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  }
+
+  await page.getByRole('link', { name: 'View shop' }).click();
+  await expect(page).toHaveURL(/\/shop\/glass-labs$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Glass interfaces' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Astronaut App/ })).toBeVisible();
+  for (const scheme of ['light', 'dark'] as const) {
+    await setColorScheme(page, scheme);
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.screenshot({
+      path: `.playwright/shop-${test.info().project.name}-${scheme}.png`,
+      fullPage: true,
+    });
+  }
+});
+
+test('a shop that is not published is not available', async ({ page }) => {
+  await page.route('**/api/v1/marketplace/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return path.endsWith('/options')
+      ? route.fulfill({ json: options })
+      : route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+  await page.goto('/shop/nobody');
+  await expect(page.getByText('This shop isn’t available.')).toBeVisible();
 });

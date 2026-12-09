@@ -52,6 +52,10 @@ export async function createApi(
       const route = (name: string) =>
         new RegExp(`^/api/v1/marketplace/seller/products/[0-9a-f-]{36}/${name}/?$`, 'i');
       app.use(route('images'), express.json({ limit: '2mb', type: 'application/json' }));
+      app.use(
+        /^\/api\/v1\/marketplace\/seller\/shop\/banner\/?$/,
+        express.json({ limit: '2mb', type: 'application/json' }),
+      );
       if (!env.BLOB_READ_WRITE_TOKEN) {
         app.use(route('package'), express.json({ limit: '9mb', type: 'application/json' }));
       }

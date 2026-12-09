@@ -340,3 +340,28 @@ model ProductReview {
   @@map("product_review")
   @@schema("marketplace")
 }
+
+/// A seller's public storefront (M4 Shop Basic): one per owner, listing their published products.
+model Shop {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Identity account id (public contract); deliberately no cross-schema foreign key.
+  ownerId   String   @unique @map("owner_id") @db.Uuid
+  slug      String   @unique @db.VarChar(32)
+  name      String   @db.VarChar(60)
+  tagline   String   @default("") @db.VarChar(140)
+  about     String   @default("") @db.VarChar(1000)
+  theme     String   @default("ocean") @db.VarChar(16)
+  published Boolean  @default(false)
+  bannerStyle String @default("aurora") @map("banner_style") @db.VarChar(16)
+  cardStyle   String @default("classic") @map("card_style") @db.VarChar(16)
+  bannerTitle String @default("") @map("banner_title") @db.VarChar(80)
+  bannerText  String @default("") @map("banner_text") @db.VarChar(200)
+  /// SHA-256 of the stored WebP banner picture.
+  bannerImage String? @map("banner_image") @db.VarChar(64)
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("shop")
+  @@schema("marketplace")
+}
