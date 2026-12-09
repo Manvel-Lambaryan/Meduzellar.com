@@ -13,8 +13,8 @@ export const metadata: Metadata = {
 /**
  * `/home`: the authenticated Home Page and the destination after sign-up, sign-in and
  * verification. Same guard as `/chat`: rendered only for an ACTIVE account with nothing
- * left to complete, as the Identity API reports it for this request; closed wherever the
- * Chat is (Vercel production), because its Messages and Communication entries open `/chat`.
+ * left to complete, as the Identity API reports it for this request. Open on Vercel
+ * production too (MA-DEC-024), like `/chat`.
  */
 export default async function HomePage() {
   if (!chatPreviewEnabled()) notFound();

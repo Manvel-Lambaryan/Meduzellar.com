@@ -39,6 +39,7 @@ import { ShopService } from './shop.service.js';
           reviewers: accountIds(env.MARKETPLACE_REVIEWER_IDS),
           // An empty list means any User in development; production requires a list.
           sellers: accountIds(env.MARKETPLACE_SELLER_IDS),
+          anySeller: env.MARKETPLACE_SELLER_IDS?.trim() === '*',
           files: env.BLOB_READ_WRITE_TOKEN
             ? new BlobFileStore(env.BLOB_READ_WRITE_TOKEN)
             : new LocalFileStore(env.MARKETPLACE_STORAGE_DIR),

@@ -61,6 +61,8 @@ export type MarketplaceAccess = {
   /** Account ids allowed to approve products. Empty means nobody. */
   reviewers: ReadonlySet<string>;
   sellers: ReadonlySet<string>;
+  /** MARKETPLACE_SELLER_IDS=*: every active User account may sell (owner, 2026-12-10). */
+  anySeller?: boolean;
   autoApprove: boolean;
   files: FileStore;
   /** The viewer's chosen fields, for ordering only. */
@@ -106,8 +108,8 @@ export class ProductController {
     const actor = await this.actors.resolve(this.cookies.read(req, 'session'));
     if (actor.kind === 'anonymous') throw new IdentityError('UNAUTHENTICATED');
     if (actor.kind !== 'active' || actor.intent !== 'USER') throw new IdentityError('FORBIDDEN');
-    const { sellers } = this.access;
-    const listedOnly = sellers.size > 0 || process.env.NODE_ENV === 'production';
+    const { sellers, anySeller } = this.access;
+    const listedOnly = !anySeller && (sellers.size > 0 || process.env.NODE_ENV === 'production');
     if (listedOnly && !sellers.has(actor.accountId)) throw new IdentityError('FORBIDDEN');
     if (req.method !== 'GET') await this.limits.consume('marketplaceWrite', actor.accountId);
     return actor.accountId;
