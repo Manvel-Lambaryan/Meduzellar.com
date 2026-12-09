@@ -7,7 +7,7 @@ import { AppModule } from './app.module.js';
 import { readApiConfig, type ApiConfig } from './config.js';
 import { readIdentityConfig } from './identity/identity.config.js';
 import { connectRedis } from './identity/protection.js';
-import { readMessengerConfig } from './messenger/messenger.config.js';
+import { loadMessengerConfig } from './messenger/messenger.config.js';
 import { MessengerIoAdapter } from './messenger/realtime.js';
 import { SafeLogger } from './logger.js';
 import { marketplaceEnabled } from './marketplace/enabled.js';
@@ -32,7 +32,7 @@ export async function createApi(
   const ingress = readIngress(env);
   // Identity is opt-in; without it the API keeps its read-only infrastructure surface.
   const identity = env.IDENTITY_ENABLED === '1' ? readIdentityConfig(env) : undefined;
-  const messenger = readMessengerConfig(env, identity);
+  const messenger = await loadMessengerConfig(env, identity);
   const profiles = professionalProfileEnabled(env, identity !== undefined);
   const marketplace = marketplaceEnabled(env, identity !== undefined);
   const app = await NestFactory.create<NestExpressApplication>(
