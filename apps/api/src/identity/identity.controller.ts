@@ -227,6 +227,13 @@ export class IdentityController {
     return this.identity.status(await this.session(req));
   }
 
+  /** The caller's own name and account type for the account menu (MA-DEC-028). */
+  @Get('account/profile')
+  async ownProfile(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.identity.ownProfile(await this.session(req));
+  }
+
   @Post('account/completion')
   async complete(
     @Req() req: Request,

@@ -4,6 +4,12 @@
 
 **Changes:** [MA-DEC-021](DECISION_REGISTER_HY.md) said `/chat` is the destination after sign-in. From 2026-12-09 that destination is `/home`. The rest of MA-DEC-021 (Chat UI preview, retention planning) is unchanged.
 
+**Fix (2026-12-10):** the sign-in destination did not follow this decision. After a password sign-in or a provider link, an ACTIVE account went to `/` (Coming Soon) in a production build, and `/marketplace` in development (`activeDestination` in `apps/web/src/components/professional-profile.ts`). After activation, the redirects to `/home` and `/onboarding` raced. Now:
+
+- Sign-in goes to `/home`. Two cases resume first: an open User/Office question goes to `/account/complete`, and professional onboarding that was started and not finished goes to `/onboarding` (B-03a).
+- The visit that activates a new Individual account goes to `/onboarding`, with the choice made on sign-up (B-03a). Every other account goes to `/home`.
+- Finishing or skipping onboarding is unchanged (B-03a).
+
 ## Decision
 
 - After registration and email verification, and after a password or provider sign-in, an ACTIVE account with no requirements left goes to `/home`. Before that, it goes to `/account/complete`, which sends it on to `/home` (`apps/web/src/app/(auth)/complete-account.tsx`).

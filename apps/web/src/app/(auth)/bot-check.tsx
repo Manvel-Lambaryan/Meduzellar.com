@@ -52,7 +52,8 @@ function loadTurnstile(): Promise<TurnstileApi> {
 
 function siteTheme(): 'light' | 'dark' | 'auto' {
   const theme = document.documentElement.dataset.theme;
-  return theme === 'light' || theme === 'dark' ? theme : 'auto';
+  // Turnstile has light and dark only; Midnight is a dark theme.
+  return theme === 'light' ? 'light' : theme === 'dark' || theme === 'midnight' ? 'dark' : 'auto';
 }
 
 /**

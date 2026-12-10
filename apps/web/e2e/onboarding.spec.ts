@@ -125,7 +125,7 @@ test('an Office account never sees professional onboarding', async ({ page }) =>
   expect(server.sent).toEqual([]);
 });
 
-for (const scheme of ['light', 'dark'] as const) {
+for (const scheme of ['light', 'dark', 'midnight'] as const) {
   test(`every step is accessible and fits the screen (${scheme})`, async ({ page }, info) => {
     await setColorScheme(page, scheme);
     await profileApi(page);

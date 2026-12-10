@@ -93,6 +93,18 @@ export const test = base.extend<{
             },
           });
 
+        // The account menu's own-account header (MA-DEC-028): no name by
+        // default, so the menu falls back to the Messenger profile.
+        if (url.endsWith('/api/v1/auth/account/profile'))
+          return route.fulfill({
+            json: {
+              givenName: null,
+              familyName: null,
+              displayName: null,
+              accountType: 'PERSONAL',
+            },
+          });
+
         const messenger = messengerAnswer(route.request());
 
         return messenger
@@ -132,9 +144,7 @@ export const test = base.extend<{
         }
       });
 
-      page.on('pageerror', (error) =>
-        errors.push(`pageerror: ${error.message}`),
-      );
+      page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
 
       await use(errors);
 
@@ -183,21 +193,9 @@ const viewer = '0193a000-0000-7000-8000-000000000001';
 const peerId = '0193a000-0000-7000-8000-0000000000a1';
 
 const liveMessages = [
-  [
-    1,
-    peerId,
-    'Hi! 👋\nHow is the homepage going?',
-  ],
-  [
-    2,
-    viewer,
-    'Hi, Arman!\nIt’s almost ready. The new futuristic version looks amazing. 🚀',
-  ],
-  [
-    3,
-    peerId,
-    'The new design looks great! 👌\nLet’s review it together in a call?',
-  ],
+  [1, peerId, 'Hi! 👋\nHow is the homepage going?'],
+  [2, viewer, 'Hi, Arman!\nIt’s almost ready. The new futuristic version looks amazing. 🚀'],
+  [3, peerId, 'The new design looks great! 👌\nLet’s review it together in a call?'],
 ].map(([sequence, sender, text]) => ({
   id: `0193a000-0000-7000-8000-00000000010${sequence}`,
   conversationId: liveChat.id,
@@ -279,10 +277,7 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
     };
   }
 
-  if (
-    method === 'GET' &&
-    pathname === '/api/v1/messenger/profile'
-  )
+  if (method === 'GET' && pathname === '/api/v1/messenger/profile')
     return {
       json: {
         profile: {
@@ -295,10 +290,7 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
       },
     };
 
-  if (
-    method === 'GET' &&
-    pathname === '/api/v1/conversations'
-  )
+  if (method === 'GET' && pathname === '/api/v1/conversations')
     return {
       json: {
         items: [liveConversation],
@@ -313,23 +305,15 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
       },
     };
 
-  if (
-    method === 'GET' &&
-    pathname === `${conversation}/messages`
-  )
+  if (method === 'GET' && pathname === `${conversation}/messages`)
     return {
       json: {
-        items: new URL(request.url()).searchParams.has('after')
-          ? []
-          : liveMessages,
+        items: new URL(request.url()).searchParams.has('after') ? [] : liveMessages,
         hasMore: false,
       },
     };
 
-  if (
-    method === 'POST' &&
-    pathname === `${conversation}/receipts`
-  )
+  if (method === 'POST' && pathname === `${conversation}/receipts`)
     return {
       json: {
         delivered: 3,
@@ -337,10 +321,7 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
       },
     };
 
-  if (
-    method === 'POST' &&
-    pathname === `${conversation}/messages`
-  ) {
+  if (method === 'POST' && pathname === `${conversation}/messages`) {
     const body = request.postDataJSON() as {
       clientMessageId: string;
       text: string;
@@ -361,10 +342,7 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
     };
   }
 
-  if (
-    pathname.startsWith('/api/v1/conversations/') &&
-    method === 'GET'
-  )
+  if (pathname.startsWith('/api/v1/conversations/') && method === 'GET')
     return {
       status: 404,
       json: {
@@ -384,10 +362,7 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
  */
 export async function mockApi(
   page: Page,
-  answers: Record<
-    string,
-    MockAnswer | ((request: PwRequest) => MockAnswer)
-  >,
+  answers: Record<string, MockAnswer | ((request: PwRequest) => MockAnswer)>,
 ) {
   await page.route('**/api/v1/auth/**', async (route) => {
     const request = route.request();
@@ -401,14 +376,9 @@ export async function mockApi(
 
     if (!answer) return route.fallback();
 
-    const { status = 200, json } =
-      typeof answer === 'function'
-        ? answer(request)
-        : answer;
+    const { status = 200, json } = typeof answer === 'function' ? answer(request) : answer;
 
-    return json === undefined
-      ? route.fulfill({ status })
-      : route.fulfill({ status, json });
+    return json === undefined ? route.fulfill({ status }) : route.fulfill({ status, json });
   });
 }
 
@@ -418,24 +388,38 @@ export async function mockApi(
 export const pendingAccount = {
   accountId: '0193a000-0000-7000-8000-000000000001',
   state: 'PENDING',
-  requirements: [
-    'email_verification',
-    'phone_verification',
-  ],
+  requirements: ['email_verification', 'phone_verification'],
   emailVerified: false,
   phoneVerified: false,
   providers: [],
   hasPassword: true,
 };
 
-export async function setColorScheme(
-  page: Page,
-  scheme: 'light' | 'dark',
-) {
+export async function setColorScheme(page: Page, scheme: 'light' | 'dark' | 'midnight') {
   await page.emulateMedia({
-    colorScheme: scheme,
+    colorScheme: scheme === 'light' ? 'light' : 'dark',
     reducedMotion: 'reduce',
   });
+
+  // Midnight (MA-DEC-029) is never the OS scheme: it is chosen in the
+  // switcher and saved, so every page load starts from the saved choice.
+  if (scheme === 'midnight') {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('welcome-theme', 'midnight');
+      } catch {
+        // about:blank has no storage.
+      }
+    });
+
+    if (page.url().startsWith('http')) {
+      await page.evaluate(() => {
+        localStorage.setItem('welcome-theme', 'midnight');
+        document.documentElement.dataset.theme = 'midnight';
+        window.dispatchEvent(new Event('storage'));
+      });
+    }
+  }
 }
 
 /**

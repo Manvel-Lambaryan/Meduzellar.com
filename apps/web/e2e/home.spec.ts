@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, mockApi, pendingAccount, test } from './fixtures';
+import { expect, mockApi, pendingAccount, setColorScheme, test } from './fixtures';
 
 /**
  * Home Page (`/home`): the supplied animation, behind the same guard as `/chat`. The
@@ -11,6 +11,9 @@ async function signIn(context: BrowserContext, account: 'active' | 'pending' | '
     { name: 'mdz_e2e', value: account, domain: '127.0.0.1', path: '/', httpOnly: true },
   ]);
 }
+
+// These checks use the original (Dark) version; the theme versions are covered below.
+test.use({ colorScheme: 'dark' });
 
 const video = (page: Page) => page.getByTestId('home-animation');
 
@@ -214,5 +217,108 @@ test.describe('final frame and once per session', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/login$/);
     expect(await playedFlag(page)).toBeNull();
+  });
+});
+
+/**
+ * One version of the animation and final frame per theme (MA-DEC-031): only the active
+ * theme's video loads, a theme change during playback continues from the same point, and
+ * after the end it shows that theme's final frame.
+ */
+test.describe('theme versions', () => {
+  test.beforeEach(async ({ context }) => signIn(context, 'active'));
+
+  const versions = {
+    light: { video: '/videos/home-animation-light.mp4', poster: '/videos/home-final-light.webp' },
+    dark: { video: '/videos/home-animation.mp4', poster: '/videos/home-final.webp' },
+    midnight: {
+      video: '/videos/home-animation-midnight.mp4',
+      poster: '/videos/home-final-midnight.webp',
+    },
+  } as const;
+  const stage = (page: Page) => page.getByTestId('home-stage');
+  const background = (page: Page) =>
+    stage(page).evaluate((n) => getComputedStyle(n).backgroundImage);
+  const position = (page: Page) =>
+    video(page).evaluate((v: HTMLVideoElement) => ({
+      src: new URL(v.currentSrc).pathname,
+      time: v.currentTime,
+    }));
+
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
+    test(`${scheme}: loads only its own video and final frame`, async ({ page }) => {
+      const requested: string[] = [];
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('.mp4')) requested.push(path);
+      });
+      await setColorScheme(page, scheme);
+      // setColorScheme also asks for reduced motion; these checks need the animation.
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto('/home');
+      await expect(video(page)).toHaveAttribute('src', versions[scheme].video);
+      await expect(video(page)).toHaveAttribute('poster', versions[scheme].poster);
+      expect(await background(page)).toContain(versions[scheme].poster);
+      const poster = await page.request.get(versions[scheme].poster);
+      expect(poster.headers()['content-type']).toContain('image/webp');
+      await page.waitForTimeout(800);
+      expect([...new Set(requested)]).toEqual([versions[scheme].video]);
+    });
+  }
+
+  test('the final frame is right before any script runs', async ({ page }) => {
+    await setColorScheme(page, 'midnight');
+    await page.route('**/_next/static/chunks/**/*.js', (route) =>
+      route.fulfill({ contentType: 'text/javascript', body: '' }),
+    );
+    await page.goto('/home', { waitUntil: 'domcontentloaded' });
+    expect(await background(page)).toContain(versions.midnight.poster);
+  });
+
+  test('a theme change while playing continues from the same point', async ({ page }) => {
+    await setColorScheme(page, 'dark');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/home');
+    test.skip(!(await playsMp4(page)), 'this browser has no H.264 decoder');
+    await expect.poll(async () => (await position(page)).time).toBeGreaterThan(1.5);
+    const before = await position(page);
+    await page.getByRole('button', { name: 'Light mode' }).click();
+    await expect.poll(async () => (await position(page)).src).toBe(versions.light.video);
+    const after = await position(page);
+    // Continued, not restarted: later than before the change, and only by moments.
+    expect(after.time).toBeGreaterThanOrEqual(before.time);
+    expect(after.time - before.time).toBeLessThan(3);
+    await expect(page.getByTestId('home-animation-next')).toHaveCount(0);
+    await expect(stage(page)).toHaveAttribute('data-stage', 'video');
+    expect(await video(page).evaluate((v: HTMLVideoElement) => !v.paused && !v.ended)).toBe(true);
+  });
+
+  test('a theme change after the end shows that theme’s final frame', async ({ page }) => {
+    await setColorScheme(page, 'dark');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/home');
+    test.skip(!(await playsMp4(page)), 'this browser has no H.264 decoder');
+    await video(page).evaluate((v: HTMLVideoElement) => (v.currentTime = v.duration - 0.2));
+    await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.ended)).toBe(true);
+    await page.getByRole('button', { name: 'Midnight mode' }).click();
+    await expect(stage(page)).toHaveAttribute('data-stage', 'final');
+    await expect(video(page)).toHaveCount(0);
+    expect(await background(page)).toContain(versions.midnight.poster);
+  });
+
+  test('the clickable areas sit in the same place in every theme', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const boxes: Record<string, unknown> = {};
+    for (const scheme of ['light', 'dark', 'midnight'] as const) {
+      await setColorScheme(page, scheme);
+      await page.goto('/home');
+      await expect(stage(page)).toHaveAttribute('data-stage', 'final');
+      expect(await background(page)).toContain(versions[scheme].poster);
+      boxes[scheme] = await page
+        .locator('[data-spot]')
+        .evaluateAll((spots) => spots.map((spot) => spot.getBoundingClientRect().toJSON()));
+    }
+    expect(boxes.light).toEqual(boxes.dark);
+    expect(boxes.midnight).toEqual(boxes.dark);
   });
 });

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 're
 import { flushSync } from 'react-dom';
 import { DomainIcon, EcosystemSection } from './ecosystem-section';
 import { meduzaArtwork, WelcomeIntro } from './welcome-intro';
+import { moveThemeFocus, themeLabels, ThemeIcon, themes } from '../../components/theme/theme';
 import { saveThemePreference, useThemePreference, type Theme } from '../theme-preference';
 import { TransitionLink } from '../transition-coordinator';
 import styles from './welcome.module.css';
@@ -39,7 +40,7 @@ export function WelcomeExperience() {
   const [selectedTheme, setTheme] = useState<Theme | null>(null);
   const { savedTheme, systemDark } = useThemePreference();
   const theme = selectedTheme ?? savedTheme;
-  const isDark = theme ? theme === 'dark' : systemDark;
+  const resolvedTheme: Theme = theme ?? (systemDark ? 'dark' : 'light');
 
   useEffect(() => () => stopScroll.current?.(), []);
 
@@ -112,7 +113,7 @@ export function WelcomeExperience() {
 
     const previousTransition = themeTransition.current;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const alreadySelected = (nextTheme === 'dark') === isDark;
+    const alreadySelected = nextTheme === resolvedTheme;
     const root = document.documentElement;
 
     function clearReveal() {
@@ -191,23 +192,33 @@ export function WelcomeExperience() {
             />
           </a>
           <div className={styles.headerControls}>
-            <div className={styles.themeToggle} role="group" aria-label="Color theme">
-              <button
-                type="button"
-                onClick={(event) => selectTheme('light', event.currentTarget)}
-                aria-label="Light mode"
-                aria-pressed={!isDark}
-              >
-                <span className={styles.sunIcon} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={(event) => selectTheme('dark', event.currentTarget)}
-                aria-label="Dark mode"
-                aria-pressed={isDark}
-              >
-                <span className={styles.moonIcon} aria-hidden="true" />
-              </button>
+            <div
+              className={styles.themeToggle}
+              role="group"
+              aria-label="Color theme"
+              onKeyDown={moveThemeFocus}
+            >
+              {themes.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={(event) => selectTheme(option, event.currentTarget)}
+                  aria-label={themeLabels[option]}
+                  title={themeLabels[option]}
+                  aria-pressed={resolvedTheme === option}
+                >
+                  {option === 'midnight' ? (
+                    <span className={styles.midnightIcon} aria-hidden="true">
+                      <ThemeIcon theme="midnight" />
+                    </span>
+                  ) : (
+                    <span
+                      className={option === 'light' ? styles.sunIcon : styles.moonIcon}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              ))}
             </div>
           </div>
         </header>

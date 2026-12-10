@@ -1,7 +1,7 @@
 /* Ratings and comments under a single product. */
 
 .stars {
-  color: light-dark(#cfd6e4, #34456b);
+  color: light-dark(#cfd6e4, var(--midnight-muted, #34456b));
   letter-spacing: 0.0625rem;
 }
 
@@ -60,7 +60,7 @@
   place-items: center;
   inline-size: 2.25rem;
   block-size: 2.75rem;
-  color: light-dark(#8590a8, #5a6c94);
+  color: light-dark(#8590a8, var(--midnight-muted, #5a6c94));
   font-size: 1.625rem;
   cursor: pointer;
 }

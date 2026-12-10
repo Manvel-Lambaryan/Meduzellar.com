@@ -3,14 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../app/(auth)/api';
 import { Icon, type IconName } from '../../app/chat/icons';
 import { forgetHomeAnimation } from '../../app/home/animation-session';
@@ -206,6 +199,95 @@ export function SiteHeader({ search: filter, signedIn: known, badge }: Props) {
   );
 }
 
+/** What the account menu shows: the person's own data only (MA-DEC-028). */
+type Me = {
+  name: string | null;
+  initials: string;
+  username: string | null;
+  type: string | null;
+};
+
+type OwnProfile = {
+  givenName: string | null;
+  familyName: string | null;
+  displayName: string | null;
+  accountType: 'PERSONAL' | 'ORGANIZATION' | null;
+};
+
+const accountTypes = { PERSONAL: 'Personal account', ORGANIZATION: 'Organization account' };
+
+/** "Ani Hakobyan" → "AH", "Տիգրան" → "Տ"; the first letters of the first two words. */
+export function initialsOf(name: string | null): string {
+  return (name ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => [...word][0]!.toLocaleUpperCase())
+    .join('');
+}
+
+/**
+ * The signed-in person's name and account type (Identity, their own account only) and their
+ * public username (Messenger), if they have one. Nothing is invented when a part is missing.
+ */
+function useMe(): Me | 'loading' {
+  const [me, setMe] = useState<Me | 'loading'>('loading');
+  useEffect(() => {
+    let live = true;
+    void Promise.all([
+      api<OwnProfile>('account/profile'),
+      api<{ profile: { username: string; displayName: string } | null }>(
+        '/api/v1/messenger/profile',
+      ),
+    ]).then(([own, messenger]) => {
+      if (!live) return;
+      const profile = own.ok ? own.data : null;
+      const handle = messenger.ok ? messenger.data?.profile : null;
+      // A provider account without a name still has the public name it chose for Messenger.
+      const name = profile?.displayName ?? handle?.displayName ?? null;
+      setMe({
+        name,
+        initials: initialsOf(name),
+        username: handle?.username ?? null,
+        type: profile?.accountType ? accountTypes[profile.accountType] : null,
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return me;
+}
+
+/** The top of the account menu: who is signed in. */
+function AccountIdentity({ me }: { me: Me | 'loading' }) {
+  if (me === 'loading')
+    return (
+      <div className={styles.identity} aria-busy="true">
+        <span className={styles.identityAvatar} aria-hidden="true" />
+        <span className={styles.identityText} aria-hidden="true">
+          <span className={styles.skeleton} />
+          <span className={styles.skeleton} data-short="true" />
+        </span>
+        <span className={styles.visuallyHidden}>Loading your account…</span>
+      </div>
+    );
+  return (
+    <div className={styles.identity} data-testid="account-identity">
+      <span className={styles.identityAvatar} aria-hidden="true">
+        {me.initials || <Icon name="user" />}
+      </span>
+      <span className={styles.identityText}>
+        <span className={styles.identityName} title={me.name ?? undefined}>
+          {me.name ?? 'Your account'}
+        </span>
+        {me.username ? <span className={styles.identityMeta}>@{me.username}</span> : null}
+        {me.type ? <span className={styles.identityType}>{me.type}</span> : null}
+      </span>
+    </div>
+  );
+}
+
 function AccountMenu({ announce }: { announce: (message: string) => void }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -213,6 +295,7 @@ function AccountMenu({ announce }: { announce: (message: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const me = useMe();
 
   useEffect(() => {
     if (!open) return;
@@ -264,7 +347,8 @@ function AccountMenu({ announce }: { announce: (message: string) => void }) {
         <Icon name="chevronDown" className={styles.chevron} />
       </button>
       <div id={menuId} className={styles.panel} hidden={!open}>
-        <p className={styles.panelTitle}>Your account</p>
+        <AccountIdentity me={me} />
+        <hr className={styles.separator} />
         <button
           type="button"
           className={styles.menuItem}
@@ -295,6 +379,7 @@ function AccountMenu({ announce }: { announce: (message: string) => void }) {
           <Icon name="settings" />
           Settings
         </button>
+        <hr className={styles.separator} />
         <button
           type="button"
           className={styles.menuItem}

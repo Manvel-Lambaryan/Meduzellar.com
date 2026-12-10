@@ -97,12 +97,14 @@ export const home =
     ? '/marketplace'
     : '/';
 
-/** Where a signed-in, active account goes. Never back to sign-in. */
+/**
+ * Where a signed-in, active account goes. Never back to sign-in. The Home Page (`/home`,
+ * MA-DEC-023/024) unless the User/Office question is still open, or the professional
+ * onboarding was started and not finished (B-03a), which resume first.
+ */
 export async function activeDestination(): Promise<string> {
   const status = await onboardingStatus();
-  if (status?.audience === 'UNDECIDED') return choicePostponed() ? home : '/account/complete';
-  if (home !== '/') return home;
-  if (status?.audience !== 'INDIVIDUAL') return '/';
-  if (status.state === 'IN_PROGRESS') return '/onboarding';
-  return status.state === 'NOT_STARTED' ? '/account/complete' : '/';
+  if (status?.audience === 'UNDECIDED' && !choicePostponed()) return '/account/complete';
+  if (status?.audience === 'INDIVIDUAL' && status.state === 'IN_PROGRESS') return '/onboarding';
+  return '/home';
 }

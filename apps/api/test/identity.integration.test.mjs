@@ -40,6 +40,7 @@ const { GoogleOidc } = require('../dist/identity/oidc.js');
 const { GitHubOAuth } = require('../dist/identity/github.js');
 const { MemoryMailbox } = require('../dist/notifications/messaging.js');
 const { readIdentityConfig } = require('../dist/identity/identity.config.js');
+const { CookieJar, IdentityController } = require('../dist/identity/identity.controller.js');
 
 const clientId = 'it-client';
 const clientSecret = 'it-secret';
@@ -134,8 +135,8 @@ async function register(instance = a, overrides = {}) {
 }
 
 /** Registers and verifies email and phone: an ACTIVE account with a FULL session. */
-async function activeAccount() {
-  const account = await register();
+async function activeAccount(overrides = {}) {
+  const account = await register(a, overrides);
   await a.identity.verifyEmail(
     account.session,
     codeIn(email, account.email, 'EMAIL_VERIFY'),
@@ -741,6 +742,84 @@ describe('sign-in and sessions', () => {
     assert.ok(await a.sessions.resolve(two.full.token), 'foreign session untouched');
     await a.identity.revokeSession(one.fullSession, one.fullSession.id, ctx());
     assert.equal(await a.sessions.resolve(one.full.token), null);
+  });
+});
+
+describe('own account profile for the account menu (MA-DEC-028)', () => {
+  test('an ACTIVE account reads its own name and type, nothing private, never cached', async () => {
+    const person = await activeAccount({
+      givenName: 'Ani',
+      familyName: 'Hakobyan',
+      intent: 'OFFICE',
+    });
+    const other = await activeAccount({
+      givenName: 'Tiko',
+      familyName: 'Petrosyan',
+      intent: 'USER',
+    });
+    const mine = await a.identity.ownProfile(person.fullSession);
+    assert.deepEqual(mine, {
+      givenName: 'Ani',
+      familyName: 'Hakobyan',
+      displayName: 'Ani Hakobyan',
+      accountType: 'ORGANIZATION',
+    });
+    assert.equal((await a.identity.ownProfile(other.fullSession)).accountType, 'PERSONAL');
+    const text = JSON.stringify(mine);
+    assert.ok(!text.includes(person.email) && !text.includes(person.phone));
+    // Through the controller: no-store, and the answer follows the cookie, never a parameter.
+    const headers = new Map();
+    const res = {
+      locals: {},
+      setHeader: (name, value) => headers.set(name.toLowerCase(), value),
+      getHeader: (name) => headers.get(name.toLowerCase()),
+      append: () => undefined,
+      status() {
+        return this;
+      },
+    };
+    const controller = new IdentityController(config, a.identity, a.oauth, a.sessions, null);
+    const req = {
+      headers: { cookie: `${new CookieJar(config).names.session()}=${other.full.token}` },
+      ip: '10.0.0.9',
+    };
+    assert.equal((await controller.ownProfile(req, res)).displayName, 'Tiko Petrosyan');
+    assert.equal(headers.get('cache-control'), 'no-store');
+  });
+
+  test('no name gives nulls; no intent gives no type', async () => {
+    const person = await activeAccount();
+    assert.deepEqual(await a.identity.ownProfile(person.fullSession), {
+      givenName: null,
+      familyName: null,
+      displayName: null,
+      accountType: null,
+    });
+  });
+
+  test('signed out 401; pending, restricted and decoy sessions all get the same 403', async () => {
+    await assert.rejects(a.identity.ownProfile(null), is('UNAUTHENTICATED'));
+    const pending = await register(a, { givenName: 'Pending' });
+    await assert.rejects(a.identity.ownProfile(pending.session), is('FORBIDDEN'));
+    const duplicate = await a.identity.register(
+      {
+        email: pending.email,
+        phone: newPhone(),
+        password: 'another long password',
+        consentVersion: 1,
+        givenName: 'Pending',
+      },
+      ctx(),
+    );
+    const decoy = await a.sessions.resolve(duplicate.session.token);
+    assert.equal(decoy.decoy, true);
+    await assert.rejects(a.identity.ownProfile(decoy), is('FORBIDDEN'));
+    const suspended = await activeAccount({ givenName: 'Gone' });
+    await admin.query(`UPDATE identity.account SET state = 'SUSPENDED' WHERE id = $1`, [
+      suspended.fullSession.accountId,
+    ]);
+    const after = await a.sessions.resolve(suspended.full.token);
+    if (after) await assert.rejects(a.identity.ownProfile(after), is('FORBIDDEN'));
   });
 });
 

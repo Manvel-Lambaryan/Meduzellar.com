@@ -9,9 +9,9 @@
   /* Room for the button that hangs over the bottom edge. */
   margin-block-end: 1.5rem;
   padding-block-end: 2.75rem;
-  border: 1px solid light-dark(#cddcf0, #1d3a6e99);
+  border: 1px solid light-dark(#cddcf0, var(--midnight-line, #1d3a6e99));
   border-radius: 1.25rem;
-  background: light-dark(#ffffffd1, #081633c7);
+  background: light-dark(#ffffffd1, var(--midnight-glass-strong, #081633c7));
   backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059);
   color: var(--ink);
@@ -119,7 +119,7 @@
   inline-size: 0.5rem;
   block-size: 0.5rem;
   border-radius: 50%;
-  background: light-dark(#c9ced8, #4a5f8a);
+  background: light-dark(#c9ced8, var(--midnight-hover, #4a5f8a));
 }
 
 .dots button[aria-pressed='true']::before {

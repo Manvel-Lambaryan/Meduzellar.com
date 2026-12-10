@@ -13,6 +13,55 @@ html[data-theme='dark'] {
   color-scheme: dark;
 }
 
+/*
+ * Midnight (MA-DEC-029): a third theme, pure black with deep navy surfaces and sapphire
+ * accents. It is a dark color scheme, so light-dark() resolves to the dark side, and these
+ * tokens replace the Dark values where a page reads them. They exist only while Midnight is
+ * selected, so Light and Dark never see them: every use is `var(--midnight-…, <dark value>)`
+ * or a rule under html[data-theme='midnight'].
+ */
+html[data-theme='midnight'] {
+  color-scheme: dark;
+  background-color: #000000;
+  --midnight-bg: #000000;
+  --midnight-bg-2: #030711;
+  --midnight-navy: #00152e;
+  --midnight-surface: #071020;
+  --midnight-raised: #0a1628;
+  --midnight-hover: #102039;
+  --midnight-line: #172b46;
+  --midnight-line-strong: #24406a;
+  --midnight-accent: #2563eb;
+  --midnight-accent-2: #3979c9;
+  /* Sapphire for text, icons and focus rings on black: 9.7:1 on #000, 8.4:1 on #0a1628. */
+  --midnight-accent-text: #7fb2ff;
+  --midnight-on-accent: #ffffff;
+  --midnight-ink: #f5f7fa;
+  --midnight-soft: #a5b5cc;
+  --midnight-muted: #788ba5;
+  --midnight-glass: #071020cc;
+  --midnight-glass-strong: #0a1628eb;
+  --midnight-tint: #2563eb1f;
+  --midnight-glow: #2563eb33;
+  --midnight-shadow: #000000b3;
+  --midnight-waves: url('/brand/identity/waves-desktop-midnight.webp');
+}
+
+/* Portrait screens get the portrait crop, as the existing wave backgrounds do. */
+@media (max-width: 42rem), (max-width: 64rem) and (orientation: portrait) {
+  html[data-theme='midnight'] {
+    --midnight-waves: url('/brand/identity/waves-mobile-midnight.webp');
+  }
+}
+
+html[data-theme='midnight'] body {
+  background-color: #000000;
+}
+
+html[data-meduzellar-transition-theme='midnight'] {
+  background-color: #000000;
+}
+
 html[data-meduzellar-transition-theme='light'] {
   background-color: #f2f8ff;
 }

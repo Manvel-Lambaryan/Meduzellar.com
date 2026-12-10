@@ -288,6 +288,45 @@ export class IdentityService {
     };
   }
 
+  /**
+   * The caller's own name and account type, for their account menu (MA-DEC-028). Only a FULL
+   * session of an ACTIVE account: a pending account and a decoy get the same 403, so the
+   * answer never tells a decoy from a real registration. Never another account, never email
+   * or phone. `accountType` comes from the onboarding choice and is a label, not a role.
+   */
+  async ownProfile(session: ResolvedSession | null): Promise<{
+    givenName: string | null;
+    familyName: string | null;
+    displayName: string | null;
+    accountType: 'PERSONAL' | 'ORGANIZATION' | null;
+  }> {
+    const resolved = this.requireSession(session);
+    if (resolved.decoy || resolved.kind !== 'FULL') throw new IdentityError('FORBIDDEN');
+    const account = await this.store.read((client) =>
+      client.account.findUniqueOrThrow({
+        where: { id: resolved.accountId },
+        select: { state: true, givenName: true, familyName: true, onboardingIntent: true },
+      }),
+    );
+    if (account.state !== 'ACTIVE') throw new IdentityError('FORBIDDEN');
+    const displayName =
+      [account.givenName, account.familyName]
+        .map((part) => part?.trim())
+        .filter(Boolean)
+        .join(' ') || null;
+    return {
+      givenName: account.givenName,
+      familyName: account.familyName,
+      displayName,
+      accountType:
+        account.onboardingIntent === 'OFFICE'
+          ? 'ORGANIZATION'
+          : account.onboardingIntent === 'USER'
+            ? 'PERSONAL'
+            : null,
+    };
+  }
+
   async verifyEmail(
     session: ResolvedSession | null,
     code: string,
