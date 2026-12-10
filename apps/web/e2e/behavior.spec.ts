@@ -181,8 +181,12 @@ test.describe('Authentication UI', () => {
       { email: 'person@example.com', password: 'not-a-real-password' },
       { email: 'person@example.com', password: 'not-a-real-password' },
     ]);
-    // The session is an HttpOnly cookie set by the API; nothing lands in web storage.
-    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+    // The session is an HttpOnly cookie set by the API; nothing of it lands in web storage.
+    // The only key allowed is the Home Page's own "animation already played" flag
+    // (MA-DEC-023), written once the video starts.
+    const stored = await page.evaluate(() => [localStorage.length, Object.keys(sessionStorage)]);
+    expect(stored[0]).toBe(0);
+    expect(stored[1]).toEqual((stored[1] as string[]).length ? ['mz:home-animation-played'] : []);
   });
 
   test('an account that still needs its email code goes to Complete your account', async ({
@@ -412,6 +416,7 @@ test.describe('Authentication UI', () => {
   });
 
   test('a Google email match asks for proof before linking', async ({ page }) => {
+    await activeServerSession(page);
     const confirm: unknown[] = [];
     await mockApi(page, {
       'POST links/pending/proof': { status: 202 },
@@ -446,8 +451,8 @@ test.describe('Authentication UI', () => {
     await expect(page.getByText('That code is not correct. 4 attempts left.')).toBeVisible();
     await page.getByLabel('Code from your email').fill('654321');
     await page.getByRole('button', { name: 'Link Google' }).click();
-    // Linked to an active account: the home page.
-    await expect(page).toHaveURL(/\/$/);
+    // Linked to an active account: the Home Page, as after any sign-in (MA-DEC-023).
+    await expect(page).toHaveURL(/\/home$/);
     expect(confirm).toEqual([{ code: '123456' }, { code: '654321' }]);
   });
 
