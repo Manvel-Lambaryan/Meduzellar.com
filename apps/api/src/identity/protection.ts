@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { isIP } from 'node:net';
 import { Redis } from 'ioredis';
 import {
@@ -202,19 +203,75 @@ export class PwnedPasswordsRange implements BreachedPasswords {
   }
 }
 
+const redisLog = new Logger('Redis');
+
+/** Reconnects with a capped backoff (0.2 s, 0.4 s, … at most 5 s) for as long as it takes. */
+export function redisRetryDelay(attempt: number): number {
+  return Math.min(attempt * 200, 5_000);
+}
+
+/**
+ * Every client gets an `error` listener: without one ioredis prints each failed connection
+ * attempt, and Node treats an unhandled `error` event as fatal for emitters that have no
+ * fallback. The log names the client and the error code only, never the URL (it may carry a
+ * password), once per outage, and again when the connection is back.
+ */
+export function watchRedis(client: Redis, name: string): Redis {
+  let down = false;
+  client.on('error', (error: NodeJS.ErrnoException) => {
+    if (down) return;
+    down = true;
+    redisLog.warn(`Redis (${name}) unavailable: ${error.code ?? error.name}; reconnecting`);
+  });
+  client.on('ready', () => {
+    if (!down) return;
+    down = false;
+    redisLog.log(`Redis (${name}) connection restored`);
+  });
+  return client;
+}
+
 /**
  * Hosted on Vercel the API starts on the first request, and Nest's start-up keeps the CPU busy
  * while the TLS connection to Redis is still being made; a suspended instance can also wake with
  * a dropped socket. So a command waits briefly for the connection instead of failing at once.
  * It is still bounded: a command that cannot run fails, and the caller answers 503 (fail closed).
  */
-export function connectRedis(url: string): Redis {
-  return new Redis(url, {
-    lazyConnect: false,
-    enableOfflineQueue: true,
-    maxRetriesPerRequest: 1,
-    connectTimeout: 10_000,
-    commandTimeout: 5_000,
-    keepAlive: 30_000,
-  });
+export function connectRedis(url: string, name = 'commands'): Redis {
+  return watchRedis(
+    new Redis(url, {
+      lazyConnect: false,
+      enableOfflineQueue: true,
+      maxRetriesPerRequest: 1,
+      connectTimeout: 10_000,
+      commandTimeout: 5_000,
+      keepAlive: 30_000,
+      retryStrategy: redisRetryDelay,
+    }),
+    name,
+  );
+}
+
+/**
+ * The two connections of the Socket.IO Redis adapter. The adapter subscribes and publishes
+ * without handling the returned promise, so a command that failed while Redis is down would be
+ * an unhandled rejection and stop the process. Here those commands wait for the connection to
+ * come back instead of failing (no retry limit, no command timeout). Only real-time fan-out
+ * between API instances uses them: sessions, rate limits and socket tickets keep the bounded
+ * clients of `connectRedis` and still fail closed.
+ */
+export function connectRedisPubSub(url: string): { pub: Redis; sub: Redis } {
+  const open = (name: string) =>
+    watchRedis(
+      new Redis(url, {
+        lazyConnect: false,
+        enableOfflineQueue: true,
+        maxRetriesPerRequest: null,
+        connectTimeout: 10_000,
+        keepAlive: 30_000,
+        retryStrategy: redisRetryDelay,
+      }),
+      name,
+    );
+  return { pub: open('socket publish'), sub: open('socket subscribe') };
 }
