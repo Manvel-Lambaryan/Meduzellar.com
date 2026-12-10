@@ -27,7 +27,7 @@
   min-block-size: clamp(30rem, 62svh, 44rem);
   overflow: hidden;
   padding: 2rem clamp(1.25rem, 3vw, 2.75rem) 5.5rem;
-  border: 1px solid light-dark(#ffffffb3, #1d3a6e99);
+  border: 1px solid light-dark(#ffffffb3, var(--midnight-line, #1d3a6e99));
   border-radius: var(--round);
   background: #061a3a8c;
   backdrop-filter: blur(18px) saturate(1.2);

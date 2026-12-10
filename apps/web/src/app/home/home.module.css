@@ -64,11 +64,50 @@
 }
 
 .video {
+  position: absolute;
+  inset: 0;
   display: block;
   inline-size: 100%;
   block-size: 100%;
   object-fit: fill;
   pointer-events: none;
+}
+
+/* The other theme's version, loading out of sight until it meets the playing one. */
+.video:not([data-ready]) {
+  opacity: 0;
+}
+
+/*
+ * One version per theme (MA-DEC-031). The final frame follows <html data-theme>, which the
+ * root layout sets before first paint, so the right picture is there before any script.
+ * The page edge takes each version's own edge colours.
+ */
+:global(html[data-theme='light']) .home {
+  background: linear-gradient(180deg, #f4fafc 0%, #cfe6fb 55%, #7dbcf5 100%);
+}
+
+:global(html[data-theme='light']) .frame {
+  background-image: url('/videos/home-final-light.webp');
+}
+
+:global(html[data-theme='midnight']) .home {
+  background: linear-gradient(180deg, #000000 0%, #00041c 50%, #000000 100%);
+}
+
+:global(html[data-theme='midnight']) .frame {
+  background-image: url('/videos/home-final-midnight.webp');
+}
+
+/* No saved choice yet: the system scheme decides, as the theme switcher does. */
+@media (prefers-color-scheme: light) {
+  :global(html:not([data-theme])) .home {
+    background: linear-gradient(180deg, #f4fafc 0%, #cfe6fb 55%, #7dbcf5 100%);
+  }
+
+  :global(html:not([data-theme])) .frame {
+    background-image: url('/videos/home-final-light.webp');
+  }
 }
 
 /*
@@ -170,5 +209,24 @@
 @media (forced-colors: active) {
   .hotspot {
     outline: 1px solid LinkText;
+  }
+}
+
+/* On the white version the cyan focus ring and the white hover would not show. */
+:global(html[data-theme='light']) .hotspot:focus-visible {
+  outline-color: #1b62e4;
+}
+
+:global(html[data-theme='light']) .hotspot:hover {
+  background: #1b62e40f;
+}
+
+@media (prefers-color-scheme: light) {
+  :global(html:not([data-theme])) .hotspot:focus-visible {
+    outline-color: #1b62e4;
+  }
+
+  :global(html:not([data-theme])) .hotspot:hover {
+    background: #1b62e40f;
   }
 }

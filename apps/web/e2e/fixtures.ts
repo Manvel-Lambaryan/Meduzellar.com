@@ -93,6 +93,18 @@ export const test = base.extend<{
             },
           });
 
+        // The account menu's own-account header (MA-DEC-028): no name by
+        // default, so the menu falls back to the Messenger profile.
+        if (url.endsWith('/api/v1/auth/account/profile'))
+          return route.fulfill({
+            json: {
+              givenName: null,
+              familyName: null,
+              displayName: null,
+              accountType: 'PERSONAL',
+            },
+          });
+
         const messenger = messengerAnswer(route.request());
 
         return messenger
@@ -430,12 +442,32 @@ export const pendingAccount = {
 
 export async function setColorScheme(
   page: Page,
-  scheme: 'light' | 'dark',
+  scheme: 'light' | 'dark' | 'midnight',
 ) {
   await page.emulateMedia({
-    colorScheme: scheme,
+    colorScheme: scheme === 'light' ? 'light' : 'dark',
     reducedMotion: 'reduce',
   });
+
+  // Midnight (MA-DEC-029) is never the OS scheme: it is chosen in the
+  // switcher and saved, so every page load starts from the saved choice.
+  if (scheme === 'midnight') {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('welcome-theme', 'midnight');
+      } catch {
+        // about:blank has no storage.
+      }
+    });
+
+    if (page.url().startsWith('http')) {
+      await page.evaluate(() => {
+        localStorage.setItem('welcome-theme', 'midnight');
+        document.documentElement.dataset.theme = 'midnight';
+        window.dispatchEvent(new Event('storage'));
+      });
+    }
+  }
 }
 
 /**

@@ -7,8 +7,8 @@
   --from: #1fa3ff;
   --to: #2347d8;
   --glow: #5fd0ff;
-  --card: light-dark(#ffffff, #06142f);
-  --line: light-dark(#d5e1f7, #1d3a66);
+  --card: light-dark(#ffffff, var(--midnight-surface, #06142f));
+  --line: light-dark(#d5e1f7, var(--midnight-line, #1d3a66));
   --tint: light-dark(
     color-mix(in srgb, var(--to) 8%, #ffffff),
     color-mix(in srgb, var(--from) 12%, #06142f)

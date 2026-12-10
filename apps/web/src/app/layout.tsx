@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 // Copies the saved theme to <html> before first paint, so pages that render the
 // OS theme on the server do not flash before hydration. Same key as ThemeProvider.
 const themeScript =
-  "try{var t=localStorage.getItem('welcome-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}";
+  "try{var t=localStorage.getItem('welcome-theme');if(t==='light'||t==='dark'||t==='midnight')document.documentElement.dataset.theme=t}catch(e){}";
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // Request-time rendering lets Next.js apply the per-request CSP nonce from src/proxy.ts.

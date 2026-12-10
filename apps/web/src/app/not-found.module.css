@@ -1,18 +1,18 @@
 .page {
   color-scheme: only dark;
-  --ink: light-dark(#102039, #f7fcff);
-  --muted: light-dark(#24426a, #e1efff);
-  --glass: light-dark(#e4f3ff, #05234a);
-  --accent: light-dark(#2068b7, #61ddff);
-  --rim: light-dark(#627fab, #4994cb);
-  --focus: light-dark(#084591, #a8f3ff);
+  --ink: light-dark(#102039, var(--midnight-ink, #f7fcff));
+  --muted: light-dark(#24426a, var(--midnight-soft, #e1efff));
+  --glass: light-dark(#e4f3ff, var(--midnight-raised, #05234a));
+  --accent: light-dark(#2068b7, var(--midnight-accent-text, #61ddff));
+  --rim: light-dark(#627fab, var(--midnight-line, #4994cb));
+  --focus: light-dark(#084591, var(--midnight-accent-text, #a8f3ff));
   --stage-edge: light-dark(
     radial-gradient(ellipse 74% 73% at 58% 58%, #000 45%, #000d 68%, transparent 100%),
     linear-gradient(#000, #000)
   );
   --frame-gutter: clamp(0.4rem, 0.88vw, 1.05rem);
   padding: var(--frame-gutter);
-  background: light-dark(#e0f0ff, #02071d);
+  background: light-dark(#e0f0ff, var(--midnight-bg-2, #02071d));
   color: var(--ink);
 }
 
@@ -23,15 +23,27 @@
   isolation: isolate;
   overflow: clip;
   min-block-size: calc(100svh - 2 * var(--frame-gutter));
-  border: 1px solid light-dark(#2068b7, #72ebff);
+  border: 1px solid light-dark(#2068b7, var(--midnight-line-strong, #72ebff));
   border-radius: clamp(1.25rem, 2.6vw, 2.4rem);
   background:
-    radial-gradient(ellipse at 16% 54%, light-dark(#e8f4ff, #0c3060), transparent 55%),
-    radial-gradient(ellipse at 62% 74%, light-dark(#a3cfff, #09528e), transparent 68%),
-    linear-gradient(153deg, light-dark(#f6fbff, #02091f), light-dark(#c3e6ff, #061735));
+    radial-gradient(
+      ellipse at 16% 54%,
+      light-dark(#e8f4ff, var(--midnight-hover, #0c3060)),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 62% 74%,
+      light-dark(#a3cfff, var(--midnight-hover, #09528e)),
+      transparent 68%
+    ),
+    linear-gradient(
+      153deg,
+      light-dark(#f6fbff, var(--midnight-bg-2, #02091f)),
+      light-dark(#c3e6ff, var(--midnight-raised, #061735))
+    );
   box-shadow:
-    inset 0 0 0 2px light-dark(#ffffffb0, #58d6ff50),
-    0 0 1rem light-dark(#2f9fec52, #098aff82);
+    inset 0 0 0 2px light-dark(#ffffffb0, var(--midnight-glow, #58d6ff50)),
+    0 0 1rem light-dark(#2f9fec52, var(--midnight-glow, #098aff82));
 }
 
 .frame::after {
@@ -43,11 +55,11 @@
 .frame::after {
   z-index: 3;
   inset: 2px;
-  border: 1px solid light-dark(#ecfaff, #b8f3ff);
+  border: 1px solid light-dark(#ecfaff, var(--midnight-line-strong, #b8f3ff));
   border-radius: inherit;
   box-shadow:
-    inset 0 0 0.65rem light-dark(#3ab3e86e, #109fff9e),
-    0 0 0.52rem light-dark(#39c3ff6e, #07bfff);
+    inset 0 0 0.65rem light-dark(#3ab3e86e, var(--midnight-glow, #109fff9e)),
+    0 0 0.52rem light-dark(#39c3ff6e, var(--midnight-glow, #07bfff));
 }
 
 .header {
@@ -73,8 +85,12 @@
   align-items: center;
   border: 1px solid var(--rim);
   border-radius: 999px;
-  background: linear-gradient(160deg, var(--glass), light-dark(#d0e8ff, #021834));
-  box-shadow: inset 0 0.05rem 0.65rem light-dark(#fff, #64bdff38);
+  background: linear-gradient(
+    160deg,
+    var(--glass),
+    light-dark(#d0e8ff, var(--midnight-surface, #021834))
+  );
+  box-shadow: inset 0 0.05rem 0.65rem light-dark(#fff, var(--midnight-glow, #64bdff38));
 }
 
 .page a:focus-visible {

@@ -2,9 +2,14 @@
   color-scheme: light dark;
   min-block-size: 100svh;
   padding: 2rem 1rem 3rem;
-  background: light-dark(#f4f9ff, #06122b);
-  color: light-dark(#0b1d3f, #e8f2ff);
+  background: light-dark(#f4f9ff, var(--midnight-surface, #06122b));
+  color: light-dark(#0b1d3f, var(--midnight-ink, #e8f2ff));
   line-height: 1.65;
+}
+
+/* Midnight (MA-DEC-029): black page; text and links use the tokens in globals.css. */
+:global(html[data-theme='midnight']) .page {
+  background: var(--midnight-bg);
 }
 
 .main {
@@ -33,14 +38,14 @@
 }
 
 .main a {
-  color: light-dark(#0a55d6, #4fe0ff);
+  color: light-dark(#0a55d6, var(--midnight-accent-text, #4fe0ff));
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
 
 .draft {
   padding: 0.625rem 0.875rem;
-  border: 1px solid light-dark(#0a55d655, #4fe0ff55);
+  border: 1px solid light-dark(#0a55d655, var(--midnight-line, #4fe0ff55));
   border-radius: 0.75rem;
   font-size: 0.875rem;
 }

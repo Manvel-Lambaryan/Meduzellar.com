@@ -98,7 +98,7 @@ test('an account that may not sell is told so and stays on the page', async ({ p
   await expect(page.getByRole('alert').first()).toContainText('personal (User) accounts only');
 });
 
-for (const scheme of ['light', 'dark'] as const) {
+for (const scheme of ['light', 'dark', 'midnight'] as const) {
   test(`the draft form is accessible and fits the screen (${scheme})`, async ({ page }, info) => {
     await sellerApi(page);
     await setColorScheme(page, scheme);
@@ -186,7 +186,7 @@ test('the catalog filters published products and keeps buying closed', async ({ 
   await page.goto('/marketplace');
   await expect(page.getByRole('heading', { name: 'For your field' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add To Cart' }).first()).toBeDisabled();
-  for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
     await setColorScheme(page, scheme);
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
@@ -218,7 +218,7 @@ test('the catalog filters published products and keeps buying closed', async ({ 
   await page.getByRole('button', { name: 'Post review' }).click();
   await expect(page.getByText('Your review is saved.')).toBeVisible();
   await expect(page.getByText('4.0 · 1 review').first()).toBeVisible();
-  for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
     await setColorScheme(page, scheme);
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
@@ -506,7 +506,7 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
   await page.getByRole('checkbox', { name: 'Make my shop public' }).check();
   await page.getByRole('button', { name: 'Save Shop' }).click();
   await expect(page.getByText('Saved. Your shop is public.')).toBeVisible();
-  for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
     await setColorScheme(page, scheme);
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
@@ -520,7 +520,7 @@ test('a seller opens a shop and visitors see its products', async ({ page }) => 
   await expect(page.getByRole('link', { name: /Astronaut App/ }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Spring drop' })).toBeVisible();
   await expect(page.getByText('Fast delivery')).toBeVisible();
-  for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
     await setColorScheme(page, scheme);
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])

@@ -13,18 +13,36 @@
   color: var(--sh-fg);
   border-end-start-radius: 1.5rem;
   border-end-end-radius: 1.5rem;
-  --sh-bg1: light-dark(#ffffff, #02112e);
-  --sh-bg2: light-dark(#f1f5fd, #01102b);
-  --sh-edge: light-dark(#c9d7f0, #1d3f84);
-  --sh-fg: light-dark(#0b1f44, #e7f0ff);
-  --sh-strong: light-dark(#0b1f44, #ffffff);
-  --sh-soft: light-dark(#3d5683, #b9cdee);
+  --sh-bg1: light-dark(#ffffff, var(--midnight-surface, #02112e));
+  --sh-bg2: light-dark(#f1f5fd, var(--midnight-surface, #01102b));
+  --sh-edge: light-dark(#c9d7f0, var(--midnight-line, #1d3f84));
+  --sh-fg: light-dark(#0b1f44, var(--midnight-ink, #e7f0ff));
+  --sh-strong: light-dark(#0b1f44, var(--midnight-ink, #ffffff));
+  --sh-soft: light-dark(#3d5683, var(--midnight-soft, #b9cdee));
   --sh-tint: light-dark(#0b2a6a14, #ffffff14);
-  --sh-line: light-dark(#b7c8e6, #27508f);
-  --sh-panel: light-dark(#ffffff, #04183d);
-  --sh-back: light-dark(#ffffffb3, #00061a66);
-  --sh-accent: light-dark(#1b62e4, #8fd8ff);
-  --sh-ring: light-dark(#1b62e4, #91e8ff);
+  --sh-line: light-dark(#b7c8e6, var(--midnight-line, #27508f));
+  --sh-panel: light-dark(#ffffff, var(--midnight-raised, #04183d));
+  --sh-back: light-dark(#ffffffb3, var(--midnight-glass, #00061a66));
+  --sh-accent: light-dark(#1b62e4, var(--midnight-accent-text, #8fd8ff));
+  --sh-ring: light-dark(#1b62e4, var(--midnight-accent-text, #91e8ff));
+}
+
+/* Midnight (MA-DEC-029): a black bar with a navy edge; tokens from globals.css. */
+:global(html[data-theme='midnight']) .header {
+  --sh-bg1: var(--midnight-bg-2);
+  --sh-bg2: var(--midnight-bg);
+  --sh-tint: var(--midnight-hover);
+  box-shadow: 0 0.75rem 2rem -1.25rem #2563eb40;
+}
+
+:global(html[data-theme='midnight']) .header .theme button[aria-pressed='true'] {
+  background: var(--midnight-accent);
+}
+
+:global(html[data-theme='midnight']) .header .link[aria-current='page'] {
+  border-color: #3979c966;
+  background: var(--midnight-tint);
+  box-shadow: inset 0 1px 0 #ffffff1a;
 }
 
 .logo {
@@ -304,7 +322,9 @@
   z-index: 10;
   display: grid;
   gap: 0.25rem;
-  min-inline-size: 13rem;
+  inline-size: max-content;
+  min-inline-size: 15rem;
+  max-inline-size: min(19rem, calc(100vw - 1.5rem));
   padding: 0.5rem;
   border: 1px solid var(--sh-line);
   border-radius: 1rem;
@@ -316,14 +336,97 @@
   display: none;
 }
 
-.panelTitle {
-  margin: 0;
-  padding: 0.375rem 0.625rem;
+/* Who is signed in (MA-DEC-028): the name leads, the username and account type follow. */
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding: 0.5rem 0.625rem 0.625rem;
+}
+
+.identityAvatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1fa3ff, #2347d8);
+  box-shadow: 0 0.375rem 1rem -0.375rem #1a7bffaa;
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.identityAvatar svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.identityText {
+  display: grid;
+  flex: 1;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.identityName {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--sh-strong);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.identityMeta {
+  overflow: hidden;
   color: var(--sh-soft);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identityType {
+  justify-self: start;
+  margin-block-start: 0.25rem;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--sh-line);
+  border-radius: 99rem;
+  color: var(--sh-accent);
+  font-size: 0.6875rem;
   font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.skeleton {
+  display: block;
+  inline-size: 9rem;
+  block-size: 0.75rem;
+  border-radius: 99rem;
+  background: var(--sh-tint);
+}
+
+.skeleton[data-short] {
+  inline-size: 5.5rem;
+}
+
+.separator {
+  margin: 0.25rem 0.375rem;
+  border: 0;
+  border-block-start: 1px solid var(--sh-line);
+  opacity: 0.6;
 }
 
 .menuItem {
@@ -341,8 +444,15 @@
   cursor: pointer;
 }
 
+/* Pages that reset their own buttons (the Chat shell) must not strip the menu's padding,
+   or the button rows drift out of line with the link rows. */
+.panel .menuItem {
+  padding: 0 0.625rem;
+}
+
 .menuItem:hover {
   background: var(--sh-tint);
+  color: var(--sh-strong);
 }
 
 .visuallyHidden {

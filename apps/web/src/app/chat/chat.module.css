@@ -6,23 +6,23 @@
 
 .app {
   color-scheme: light;
-  --canvas: light-dark(#e9f2fe, #030a1d);
-  --panel: light-dark(#ffffffd1, #081633c7);
-  --panel-solid: light-dark(#ffffff, #0a1838);
-  --raised: light-dark(#f1f6fe, #0f2149);
-  --line: light-dark(#cddcf0, #1d3a6e99);
-  --line-strong: light-dark(#a9c3e6, #2c5395);
-  --ink: light-dark(#0c1f45, #f2f7ff);
-  --muted: light-dark(#4a5f80, #a8bcdb);
-  --accent: light-dark(#1557d4, #4c95ff);
+  --canvas: light-dark(#e9f2fe, var(--midnight-bg-2, #030a1d));
+  --panel: light-dark(#ffffffd1, var(--midnight-glass-strong, #081633c7));
+  --panel-solid: light-dark(#ffffff, var(--midnight-raised, #0a1838));
+  --raised: light-dark(#f1f6fe, var(--midnight-hover, #0f2149));
+  --line: light-dark(#cddcf0, var(--midnight-line, #1d3a6e99));
+  --line-strong: light-dark(#a9c3e6, var(--midnight-line, #2c5395));
+  --ink: light-dark(#0c1f45, var(--midnight-ink, #f2f7ff));
+  --muted: light-dark(#4a5f80, var(--midnight-soft, #a8bcdb));
+  --accent: light-dark(#1557d4, var(--midnight-accent-text, #4c95ff));
   --accent-fill: #1b62e4;
   --accent-fill-2: #1d68ea;
   --on-accent: #ffffff;
-  --focus: light-dark(#0b4ea8, #91e8ff);
+  --focus: light-dark(#0b4ea8, var(--midnight-accent-text, #91e8ff));
   --online: light-dark(#13853b, #3ad673);
-  --bubble-in: light-dark(#ffffff, #10234b);
-  --bubble-in-line: light-dark(#d5e2f4, #22417a99);
-  --glow: light-dark(#5b9cff33, #2f7bff4d);
+  --bubble-in: light-dark(#ffffff, var(--midnight-hover, #10234b));
+  --bubble-in-line: light-dark(#d5e2f4, var(--midnight-line, #22417a99));
+  --glow: light-dark(#5b9cff33, var(--midnight-glow, #2f7bff4d));
   --waves-light: url('/brand/identity/waves-desktop-light.webp');
   --waves-dark: url('/brand/identity/waves-desktop-dark.webp');
   --waves: var(--waves-light);
@@ -70,6 +70,15 @@
 :global(html[data-theme='light']) .app[data-theme='system'] {
   color-scheme: light;
   --waves: var(--waves-light);
+}
+
+/* Midnight (MA-DEC-029): the colours come from the --midnight-* tokens in globals.css. */
+:global(html[data-theme='midnight']) .app {
+  color-scheme: dark;
+  --waves: var(--midnight-waves);
+  --accent-fill: var(--midnight-accent);
+  --accent-fill-2: #1f57d6;
+  --bubble-in: var(--midnight-raised);
 }
 
 .app :where(button, input, textarea) {
@@ -1291,7 +1300,7 @@
   gap: 0.75rem;
   min-block-size: 100dvh;
   padding: 1.5rem;
-  color: light-dark(#0c1f45, #f2f7ff);
+  color: light-dark(#0c1f45, var(--midnight-ink, #f2f7ff));
   text-align: center;
 }
 
@@ -1904,4 +1913,172 @@
 
 .personItem[aria-disabled='true'] {
   cursor: progress;
+}
+
+/*
+ * Light Messenger ambience (MA-DEC-030): white stays dominant, with ice-blue gradients,
+ * soft sapphire light in the corners and the brand waves drifting slowly behind glass.
+ * Every value lives in a --lux-* property that exists only in Light, so Dark and Midnight
+ * read the fallbacks below, which are their unchanged values.
+ */
+.app[data-theme='light'],
+:global(html[data-theme='light']) .app[data-theme='system'] {
+  --lux-on: '';
+  --lux-isolation: isolate;
+  --lux-line: #d3e4fb;
+  --lux-rail: linear-gradient(180deg, #ffffffd9 0%, #f5f9ffcc 55%, #eaf3ffcc 100%);
+  --lux-sidebar:
+    radial-gradient(120% 40% at 0% 100%, #dceaff99, transparent 70%),
+    linear-gradient(180deg, #ffffffe6 0%, #f5f9ffd9 55%, #eaf3ffd1 100%);
+  --lux-main:
+    radial-gradient(50% 42% at 100% 100%, #2563eb17, transparent 70%),
+    radial-gradient(60% 50% at 100% 100%, #b6d5ff8c, transparent 72%),
+    radial-gradient(50% 45% at 0% 100%, #dceaffb3, transparent 72%),
+    radial-gradient(60% 28% at 50% 0%, #ffffffb3, transparent 75%),
+    linear-gradient(165deg, #ffffffbf 0%, #f5f9ffa6 48%, #eaf3ff99 100%);
+  --lux-shadow-rail: 0 0.5rem 1.75rem -0.75rem #2563eb1f, inset 0 1px 0 #ffffff;
+  --lux-shadow-sidebar: 0 0.875rem 2.5rem -1rem #2563eb2e, inset 0 1px 0 #ffffff;
+  --lux-shadow-main:
+    0 1.25rem 3.5rem -1.25rem #2563eb33, 0 0 0 1px #ffffff99 inset, inset 0 1px 0 #ffffff;
+  --lux-hover: linear-gradient(90deg, #eaf3ff, #f5f9ff);
+  --lux-hover-shadow: 0 0.375rem 1.25rem -0.5rem #2563eb33, inset 0 0 0 1px #dceaff;
+  --lux-lift: 0 0.375rem 1rem -0.375rem #2563eb40;
+  --lux-light: lux-light 46s ease-in-out infinite alternate;
+  --lux-waves: lux-waves 70s ease-in-out infinite alternate;
+}
+
+/* Before hydration with no saved theme, the OS decides; Light gets the same ambience. */
+@media (prefers-color-scheme: light) {
+  :global(html:not([data-theme])) .app[data-theme='system'] {
+    --lux-on: '';
+    --lux-isolation: isolate;
+    --lux-line: #d3e4fb;
+    --lux-rail: linear-gradient(180deg, #ffffffd9 0%, #f5f9ffcc 55%, #eaf3ffcc 100%);
+    --lux-sidebar:
+      radial-gradient(120% 40% at 0% 100%, #dceaff99, transparent 70%),
+      linear-gradient(180deg, #ffffffe6 0%, #f5f9ffd9 55%, #eaf3ffd1 100%);
+    --lux-main:
+      radial-gradient(50% 42% at 100% 100%, #2563eb17, transparent 70%),
+      radial-gradient(60% 50% at 100% 100%, #b6d5ff8c, transparent 72%),
+      radial-gradient(50% 45% at 0% 100%, #dceaffb3, transparent 72%),
+      radial-gradient(60% 28% at 50% 0%, #ffffffb3, transparent 75%),
+      linear-gradient(165deg, #ffffffbf 0%, #f5f9ffa6 48%, #eaf3ff99 100%);
+    --lux-shadow-rail: 0 0.5rem 1.75rem -0.75rem #2563eb1f, inset 0 1px 0 #ffffff;
+    --lux-shadow-sidebar: 0 0.875rem 2.5rem -1rem #2563eb2e, inset 0 1px 0 #ffffff;
+    --lux-shadow-main:
+      0 1.25rem 3.5rem -1.25rem #2563eb33, 0 0 0 1px #ffffff99 inset, inset 0 1px 0 #ffffff;
+    --lux-hover: linear-gradient(90deg, #eaf3ff, #f5f9ff);
+    --lux-hover-shadow: 0 0.375rem 1.25rem -0.5rem #2563eb33, inset 0 0 0 1px #dceaff;
+    --lux-lift: 0 0.375rem 1rem -0.375rem #2563eb40;
+    --lux-light: lux-light 46s ease-in-out infinite alternate;
+    --lux-waves: lux-waves 70s ease-in-out infinite alternate;
+  }
+}
+
+.app {
+  isolation: var(--lux-isolation, auto);
+}
+
+/* Drifting sapphire light and a second, slower layer of the brand waves. */
+.app::before,
+.app::after {
+  content: var(--lux-on, none);
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.app::before {
+  inset: -12%;
+  background:
+    radial-gradient(32% 30% at 12% 88%, #2563eb1c, transparent 70%),
+    radial-gradient(36% 34% at 92% 92%, #2563eb24, transparent 70%),
+    radial-gradient(30% 28% at 82% 8%, #b6d5ff73, transparent 70%),
+    radial-gradient(28% 26% at 30% 12%, #dceaffa6, transparent 70%);
+  animation: var(--lux-light, none);
+}
+
+.app::after {
+  inset: -4%;
+  background: var(--waves-light) center / cover no-repeat;
+  opacity: 0.5;
+  animation: var(--lux-waves, none);
+}
+
+@keyframes lux-light {
+  from {
+    transform: translate3d(-2%, 1.5%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(2.5%, -2%, 0) scale(1.06);
+  }
+}
+
+@keyframes lux-waves {
+  from {
+    transform: translate3d(-1.5%, 0.5%, 0) scale(1.02);
+  }
+  to {
+    transform: translate3d(1.5%, -1%, 0) scale(1.05);
+  }
+}
+
+.rail {
+  border-color: var(--lux-line, var(--line));
+  background: var(--lux-rail, var(--panel));
+  box-shadow: var(--lux-shadow-rail, 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059));
+}
+
+.sidebar {
+  border-color: var(--lux-line, var(--line));
+  background: var(--lux-sidebar, var(--panel));
+  box-shadow: var(--lux-shadow-sidebar, 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059));
+}
+
+.main {
+  border-color: var(--lux-line, var(--line));
+  background: var(--lux-main, var(--panel));
+  box-shadow: var(--lux-shadow-main, 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059));
+}
+
+.item:not([aria-current='page']):hover {
+  background: var(--lux-hover, var(--raised));
+  box-shadow: var(--lux-hover-shadow, none);
+}
+
+.actionButton:hover,
+.newChat:hover {
+  box-shadow: var(--lux-lift, 0 0 0 3px var(--glow));
+}
+
+.railItem:not([aria-current='page']):hover {
+  box-shadow: var(--lux-lift, none);
+}
+
+/* Phones: the waves layer is the costliest part; keep only the drifting light. */
+@media (max-width: 47.99rem) {
+  .app::after {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app::before,
+  .app::after {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app::after {
+    display: none;
+  }
+
+  .rail,
+  .sidebar,
+  .main {
+    background: var(--panel-solid);
+    backdrop-filter: none;
+  }
 }

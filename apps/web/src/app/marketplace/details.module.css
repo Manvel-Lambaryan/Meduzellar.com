@@ -1,8 +1,8 @@
 /* Description and Product Passport under a single product: compact cards. */
 
 .panel {
-  --edge: light-dark(#cddcf0, #1d3a6e99);
-  --tint: light-dark(#f4f7fed1, #0b1e40c7);
+  --edge: light-dark(#cddcf0, var(--midnight-line, #1d3a6e99));
+  --tint: light-dark(#f4f7fed1, var(--midnight-glass-strong, #0b1e40c7));
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -15,8 +15,8 @@
   /* light-dark() takes colours only, so the gradient is built from two of them. */
   background: linear-gradient(
     160deg,
-    light-dark(#ffffffd9, #0a1c3cc7),
-    light-dark(#ffffffcc, #081633c2) 60%
+    light-dark(#ffffffd9, var(--midnight-glass-strong, #0a1c3cc7)),
+    light-dark(#ffffffcc, var(--midnight-glass-strong, #081633c2)) 60%
   );
   backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: 0 0.75rem 2rem light-dark(#1c4fa31a, #00000059);
@@ -121,7 +121,7 @@
   gap: 0.5rem;
   min-block-size: 44px;
   padding-inline: 1rem;
-  border: 1px solid light-dark(#0a55d6, #5b8de0);
+  border: 1px solid light-dark(#0a55d6, var(--midnight-line-strong, #5b8de0));
   border-radius: 0.625rem;
   font-size: 0.875rem;
   font-weight: 700;

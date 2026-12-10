@@ -273,7 +273,7 @@ test.describe('layout', () => {
   });
 });
 
-for (const scheme of ['light', 'dark'] as const) {
+for (const scheme of ['light', 'dark', 'midnight'] as const) {
   for (const id of [
     '',
     `/${liveChat.id}`,
@@ -445,4 +445,40 @@ test.describe('people search in Chats', () => {
       .analyze();
     expect(results.violations.map(({ id, nodes }) => `${id} ×${nodes.length}`)).toEqual([]);
   });
+});
+
+test.describe('Light ambience (MA-DEC-030)', () => {
+  const ambience = (page: Page) =>
+    page
+      .locator('[data-theme]:not(html)')
+      .first()
+      .evaluate((app) => {
+        const layer = getComputedStyle(app, '::before');
+        const waves = getComputedStyle(app, '::after');
+        return { content: layer.content, light: layer.animationName, waves: waves.animationName };
+      });
+
+  test('Light drifts slowly; reduced motion holds it still', async ({ page, context }) => {
+    await signIn(context, 'active');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/chat');
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    const moving = await ambience(page);
+    expect(moving.content).not.toBe('none');
+    expect(moving.light).toContain('lux-light');
+
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    expect((await ambience(page)).light).toBe('none');
+    expect((await ambience(page)).waves).toBe('none');
+  });
+
+  for (const scheme of ['dark', 'midnight'] as const) {
+    test(`${scheme} has no ambience layers`, async ({ page, context }) => {
+      await signIn(context, 'active');
+      await setColorScheme(page, scheme);
+      await page.goto('/chat');
+      await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+      expect((await ambience(page)).content).toBe('none');
+    });
+  }
 });

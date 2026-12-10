@@ -205,7 +205,11 @@ export function TransitionCoordinator({ children }: { children: ReactNode }) {
       const themePage = document.querySelector<HTMLElement>('[data-theme]');
       root.dataset.meduzellarTransition = direction;
       root.dataset.meduzellarTransitionTheme =
-        themePage && getComputedStyle(themePage).colorScheme.includes('dark') ? 'dark' : 'light';
+        root.dataset.theme === 'midnight'
+          ? 'midnight'
+          : themePage && getComputedStyle(themePage).colorScheme.includes('dark')
+            ? 'dark'
+            : 'light';
 
       if (request.sourceImage) {
         nameElement(request, request.sourceImage, mascotName);

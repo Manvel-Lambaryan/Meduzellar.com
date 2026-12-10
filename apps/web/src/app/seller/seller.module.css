@@ -7,7 +7,7 @@
   --waves: var(--waves-light);
   background:
     var(--waves) center / cover fixed no-repeat,
-    light-dark(#e9f2fe, #030a1d);
+    light-dark(#e9f2fe, var(--midnight-bg-2, #030a1d));
 }
 
 .page.page[data-theme='dark'] {
@@ -33,6 +33,20 @@
     --waves-light: url('/brand/identity/waves-mobile-light.webp');
     --waves-dark: url('/brand/identity/waves-mobile-dark.webp');
   }
+}
+
+/* Midnight (MA-DEC-029): Marketplace, shops and seller pages; tokens from globals.css. */
+:global(html[data-theme='midnight']) .page.page {
+  --waves: var(--midnight-waves);
+  background:
+    var(--waves) center / cover fixed no-repeat,
+    var(--midnight-bg);
+}
+
+:global(html[data-theme='midnight']) .page .primary,
+:global(html[data-theme='midnight']) .page .filters button[aria-pressed='true'] {
+  border-color: var(--midnight-accent-2);
+  background: var(--midnight-accent);
 }
 
 .layout {
@@ -118,13 +132,13 @@
   overflow: hidden;
   border: 1px solid var(--field-edge);
   border-radius: 1.25rem;
-  background: light-dark(#f4faffe6, #06142fe6);
+  background: light-dark(#f4faffe6, var(--midnight-glass-strong, #06142fe6));
   overflow-wrap: anywhere;
 }
 
 .grid a:hover {
   border-color: var(--accent);
-  box-shadow: 0 0 1.5rem light-dark(#0a6fe033, #1aa0ff40);
+  box-shadow: 0 0 1.5rem light-dark(#0a6fe033, var(--midnight-glow, #1aa0ff40));
 }
 
 .art {
@@ -213,7 +227,7 @@
   flex: none;
   place-items: center;
   border-radius: 0.75rem;
-  background: light-dark(#dce8fd, #0a2a6b);
+  background: light-dark(#dce8fd, var(--midnight-hover, #0a2a6b));
   color: var(--accent);
 }
 
@@ -251,9 +265,9 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0.875rem;
   padding: 1.125rem 1.25rem;
-  border: 1px solid light-dark(#dde6f8, #36639d);
+  border: 1px solid light-dark(#dde6f8, var(--midnight-line, #36639d));
   border-radius: 1rem;
-  background: light-dark(#ffffffd9, #06142fe6);
+  background: light-dark(#ffffffd9, var(--midnight-glass-strong, #06142fe6));
   box-shadow: 0 0.5rem 1.5rem light-dark(#1c4fa314, #00000040);
 }
 
@@ -274,7 +288,7 @@
 .panel > header small {
   padding: 0.25rem 0.75rem;
   border-radius: 99rem;
-  background: light-dark(#e8effd, #0a1c3c);
+  background: light-dark(#e8effd, var(--midnight-raised, #0a1c3c));
   color: var(--muted);
 }
 
@@ -311,7 +325,7 @@
   padding: 0.5rem 0.875rem;
   border: 1px solid var(--field-edge);
   border-radius: 0.625rem;
-  background: light-dark(#ffffff, #0a1c3c);
+  background: light-dark(#ffffff, var(--midnight-raised, #0a1c3c));
   color: var(--ink);
   font: inherit;
   font-weight: 400;
@@ -395,7 +409,7 @@
   margin: 0;
   padding: 0.75rem 1rem;
   border-radius: 0.75rem;
-  background: light-dark(#e3ecfd, #0a1c3c);
+  background: light-dark(#e3ecfd, var(--midnight-raised, #0a1c3c));
   color: var(--ink);
   font-size: 0.875rem;
 }
@@ -430,7 +444,7 @@
 
 .chips label:has(input:checked) {
   border-color: var(--accent);
-  box-shadow: 0 0 0.75rem light-dark(#0a6fe066, #1aa0ff80);
+  box-shadow: 0 0 0.75rem light-dark(#0a6fe066, var(--midnight-glow, #1aa0ff80));
   font-weight: 700;
 }
 
@@ -449,9 +463,9 @@
 .filters button {
   min-block-size: 44px;
   padding-inline: 1.125rem;
-  border: 1px solid light-dark(#cddcf0, #1d3a6e99);
+  border: 1px solid light-dark(#cddcf0, var(--midnight-line, #1d3a6e99));
   border-radius: 0.875rem;
-  background: light-dark(#ffffffd1, #081633c7);
+  background: light-dark(#ffffffd1, var(--midnight-glass-strong, #081633c7));
   backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: 0 0.25rem 0.75rem light-dark(#1c4fa31f, #00000040);
   color: var(--ink);

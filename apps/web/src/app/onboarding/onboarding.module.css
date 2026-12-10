@@ -20,7 +20,7 @@
   padding: clamp(1rem, 3vw, 2rem);
   border: 1px solid var(--edge);
   border-radius: 1.5rem;
-  background: light-dark(#f4faffe6, #06142fe6);
+  background: light-dark(#f4faffe6, var(--midnight-glass-strong, #06142fe6));
   box-shadow: 0 1.25rem 3rem light-dark(#1a4e8026, #00000080);
   backdrop-filter: blur(1rem);
 }
@@ -114,7 +114,7 @@
   min-block-size: 44px;
   border: 1px solid var(--field-edge);
   border-radius: 99rem;
-  background: light-dark(#ffffff, #0a1c3c);
+  background: light-dark(#ffffff, var(--midnight-raised, #0a1c3c));
   color: var(--ink);
   font: inherit;
   padding-inline: 1rem;
@@ -199,7 +199,7 @@
 .choice:has(input:checked) {
   border-color: #7fdeff;
   background: linear-gradient(180deg, #0b6fd6, #0645c4);
-  box-shadow: 0 0 0.875rem light-dark(#0a6fe066, #1aa0ff80);
+  box-shadow: 0 0 0.875rem light-dark(#0a6fe066, var(--midnight-glow, #1aa0ff80));
   color: white;
 }
 
@@ -243,7 +243,7 @@
 }
 
 .selected li[data-primary] {
-  box-shadow: 0 0 0.75rem light-dark(#0a6fe066, #1aa0ff80);
+  box-shadow: 0 0 0.75rem light-dark(#0a6fe066, var(--midnight-glow, #1aa0ff80));
   font-weight: 700;
 }
 
@@ -366,4 +366,11 @@
   .choice {
     transition: none;
   }
+}
+
+/* Midnight (MA-DEC-029): sapphire choices and actions without the cyan glow. */
+:global(html[data-theme='midnight']) :is(.next, .choice:has(input:checked)) {
+  border-color: var(--midnight-accent-2);
+  background: var(--midnight-accent);
+  box-shadow: none;
 }

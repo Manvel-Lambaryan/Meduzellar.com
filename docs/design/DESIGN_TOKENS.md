@@ -8,17 +8,43 @@ The [15 visually inspected composites](IMPORT_MANIFEST.md) consistently show an 
 
 ## Color modes and semantic color
 
-| Role | Light proposal | Dark proposal | Status |
-| --- | --- | --- | --- |
-| Canvas | `#FFFFFF` | `#102039` | PROPOSED |
-| Surface | `#F5F9FF` | `#102B50` | PROPOSED |
-| Primary text | `#102039` | `#FFFFFF` | PROPOSED |
-| Secondary text | `#354B68` | `#DCE9FC` | PROPOSED; contrast check required |
-| Primary action | `#2456A6` | `#3975C3` | PROPOSED; contrast check required |
-| Accent / illumination | `#66D8F2` | `#66D8F2` | PROPOSED; decorative use until contrast verified |
-| Border | `#CBDCF3` | `#3975C3` | PROPOSED |
+| Role                  | Light proposal | Dark proposal | Status                                           |
+| --------------------- | -------------- | ------------- | ------------------------------------------------ |
+| Canvas                | `#FFFFFF`      | `#102039`     | PROPOSED                                         |
+| Surface               | `#F5F9FF`      | `#102B50`     | PROPOSED                                         |
+| Primary text          | `#102039`      | `#FFFFFF`     | PROPOSED                                         |
+| Secondary text        | `#354B68`      | `#DCE9FC`     | PROPOSED; contrast check required                |
+| Primary action        | `#2456A6`      | `#3975C3`     | PROPOSED; contrast check required                |
+| Accent / illumination | `#66D8F2`      | `#66D8F2`     | PROPOSED; decorative use until contrast verified |
+| Border                | `#CBDCF3`      | `#3975C3`     | PROPOSED                                         |
 
 Semantic roles must include `background`, `surface`, `text`, `text-muted`, `interactive`, `interactive-hover`, `interactive-active`, `focus`, `border`, `success`, `warning`, `error`, and `disabled` for both modes. The roles are **REQUIRED**; their exact values, especially feedback colors, are **UNSPECIFIED / VISUAL_VALIDATION_REQUIRED**. Do not use the accent color as a sole status signal. Never convey status through color alone.
+
+## Midnight mode (MA-DEC-029, implemented)
+
+A third appearance beside Light and Dark: pure black first, deep navy surfaces, sapphire accents, restrained light. Owner-supplied values, implemented as `--midnight-*` custom properties in `apps/web/src/app/globals.css`; they exist only under `html[data-theme='midnight']`, so Light and Dark never read them.
+
+| Token                                         | Value                     | Role                                                                                          |
+| --------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
+| `--midnight-bg`                               | `#000000`                 | Primary background                                                                            |
+| `--midnight-bg-2`                             | `#030711`                 | Secondary background, Chat canvas                                                             |
+| `--midnight-navy`                             | `#00152E`                 | Deep navy light in backgrounds                                                                |
+| `--midnight-surface`                          | `#071020`                 | Component surface                                                                             |
+| `--midnight-raised`                           | `#0A1628`                 | Elevated surface, menus, dialogs                                                              |
+| `--midnight-hover`                            | `#102039`                 | Hover surface                                                                                 |
+| `--midnight-line`                             | `#172B46`                 | Border                                                                                        |
+| `--midnight-line-strong`                      | `#24406A`                 | Emphasised border (derived)                                                                   |
+| `--midnight-accent`                           | `#2563EB`                 | Primary action fill (white text 5.2:1)                                                        |
+| `--midnight-accent-2`                         | `#3979C9`                 | Secondary accent, action borders                                                              |
+| `--midnight-accent-text`                      | `#7FB2FF`                 | Accent text, icons and focus rings (derived for contrast: 9.7:1 on black, 8.4:1 on `#0A1628`) |
+| `--midnight-ink`                              | `#F5F7FA`                 | Primary text                                                                                  |
+| `--midnight-soft`                             | `#A5B5CC`                 | Secondary text                                                                                |
+| `--midnight-muted`                            | `#788BA5`                 | Muted text (6.0:1 on black)                                                                   |
+| `--midnight-glass`, `--midnight-glass-strong` | `#071020CC`, `#0A1628EB`  | Glass panels                                                                                  |
+| `--midnight-tint`, `--midnight-glow`          | `#2563EB1F`, `#2563EB33`  | Selection tint, restrained glow                                                               |
+| `--midnight-waves`                            | owner-supplied wave image | Page background (desktop and portrait crops)                                                  |
+
+A new component inherits Midnight by writing its dark value as `light-dark(<light>, var(--midnight-<role>, <dark>))`. Status colours (error, warning, success) keep their Dark values.
 
 ## Typography
 

@@ -7,7 +7,7 @@ const pages = [
 ];
 
 for (const { path, title } of pages) {
-  for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
     test(`${path} is readable and accessible (${scheme})`, async ({ page }, info) => {
       await setColorScheme(page, scheme);
       await page.goto(path);

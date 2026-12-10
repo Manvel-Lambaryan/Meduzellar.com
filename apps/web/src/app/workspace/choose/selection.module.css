@@ -1,11 +1,11 @@
 .page {
   color-scheme: light;
-  --background: light-dark(#e3f2ff, #030c21);
-  --ink: light-dark(#102039, #f4f8ff);
-  --muted: light-dark(#203c69, #d8e8ff);
-  --edge: light-dark(#fdfeff, #89d6ff);
-  --focus: light-dark(#124c9f, #91e8ff);
-  --surface: light-dark(#ecf7ff, #0a2148);
+  --background: light-dark(#e3f2ff, var(--midnight-surface, #030c21));
+  --ink: light-dark(#102039, var(--midnight-ink, #f4f8ff));
+  --muted: light-dark(#203c69, var(--midnight-soft, #d8e8ff));
+  --edge: light-dark(#fdfeff, var(--midnight-line-strong, #89d6ff));
+  --focus: light-dark(#124c9f, var(--midnight-accent-text, #91e8ff));
+  --surface: light-dark(#ecf7ff, var(--midnight-raised, #0a2148));
   --city-light: url('/brand/identity/waves-desktop-light.webp');
   --city-dark: url('/brand/identity/waves-desktop-dark.webp');
   --city: var(--city-light);
@@ -49,6 +49,38 @@
   }
 }
 
+/* Midnight (MA-DEC-029): black page, navy cards, sapphire actions; tokens from globals.css. */
+:global(html[data-theme='midnight']) .page {
+  color-scheme: dark;
+  --background: var(--midnight-bg);
+  --city: var(--midnight-waves);
+}
+
+:global(html[data-theme='midnight']) .page .card::after {
+  border-color: var(--midnight-accent-2);
+  background: radial-gradient(ellipse, #00152e 20%, #1d4fd1 49%, #7fb2ff 61%, #2563eb 72%);
+  box-shadow:
+    0 0.2rem 0 #00152e,
+    0 0.35rem 0 #1d4fd1,
+    0 0.6rem 0.85rem #2563eb59;
+}
+
+:global(html[data-theme='midnight']) .page .action {
+  border-color: var(--midnight-accent-2);
+  background: linear-gradient(180deg, var(--midnight-accent), #1d4fd1);
+  box-shadow:
+    inset 0 1px 0 #ffffff26,
+    0 0.5rem 1.5rem -0.75rem var(--midnight-accent);
+}
+
+:global(html[data-theme='midnight']) .page .action:hover {
+  background: linear-gradient(180deg, #2f6df0, var(--midnight-accent));
+}
+
+:global(html[data-theme='midnight']) .page .action:active {
+  background: #1d4fd1;
+}
+
 .frame {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -59,16 +91,16 @@
   background:
     radial-gradient(
       ellipse at 50% 37%,
-      light-dark(#ecf7ffd9, #04132dcc) 8%,
-      light-dark(#ecf7ff77, #04132d73) 36%,
+      light-dark(#ecf7ffd9, var(--midnight-glass, #04132dcc)) 8%,
+      light-dark(#ecf7ff77, var(--midnight-glass, #04132d73)) 36%,
       transparent 68%
     ),
     var(--city) var(--city-position) / cover no-repeat,
     var(--background);
   box-shadow:
-    inset 0 0 0 3px light-dark(#f7fbffbd, #bce7ff29),
-    inset 0 0 1.5rem light-dark(#85cfff91, #278aff55),
-    0 0 1rem light-dark(#3790dc60, #148bffc4);
+    inset 0 0 0 3px light-dark(#f7fbffbd, var(--midnight-glow, #bce7ff29)),
+    inset 0 0 1.5rem light-dark(#85cfff91, var(--midnight-glow, #278aff55)),
+    0 0 1rem light-dark(#3790dc60, var(--midnight-glow, #148bffc4));
 }
 
 .header {
@@ -97,8 +129,8 @@
   flex: none;
   border: 1px solid var(--edge);
   border-radius: 99rem;
-  background: light-dark(#d9edff, #091f43);
-  box-shadow: inset 0 0 0.625rem light-dark(#70b9ef7a, #328cf688);
+  background: light-dark(#d9edff, var(--midnight-raised, #091f43));
+  box-shadow: inset 0 0 0.625rem light-dark(#70b9ef7a, var(--midnight-glow, #328cf688));
 }
 
 .theme button {
@@ -111,9 +143,9 @@
 }
 
 .theme button[aria-pressed='true'] {
-  color: light-dark(#102f81, white);
-  background: light-dark(#f4faff, #064ac8);
-  box-shadow: inset 0 0 0.75rem light-dark(#94d9ff, #39d5ff);
+  color: light-dark(#102f81, var(--midnight-ink, white));
+  background: light-dark(#f4faff, var(--midnight-accent, #064ac8));
+  box-shadow: inset 0 0 0.75rem light-dark(#94d9ff, var(--midnight-glow, #39d5ff));
 }
 
 .theme svg,
@@ -189,8 +221,12 @@
 }
 
 .hero h1 span {
-  color: light-dark(#0047c7, #66d8f2);
-  background: linear-gradient(110deg, light-dark(#142db7, #90caff), light-dark(#00649c, #39e5fa));
+  color: light-dark(#0047c7, var(--midnight-accent-text, #66d8f2));
+  background: linear-gradient(
+    110deg,
+    light-dark(#142db7, var(--midnight-accent-2, #90caff)),
+    light-dark(#00649c, var(--midnight-accent-2, #39e5fa))
+  );
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -206,7 +242,12 @@
   inline-size: min(8rem, 50%);
   block-size: 0.125rem;
   margin: 0.875rem auto 0;
-  background: linear-gradient(90deg, transparent, light-dark(#0965bf, #79edff), transparent);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    light-dark(#0965bf, var(--midnight-accent-2, #79edff)),
+    transparent
+  );
   content: '';
 }
 
@@ -230,12 +271,24 @@
   border: 1px solid var(--edge);
   border-radius: clamp(1.25rem, 3vw, 2rem);
   background:
-    radial-gradient(ellipse at 12% 0%, light-dark(#ffffff, #6aaafa8f), transparent 42%),
-    radial-gradient(ellipse at 78% 115%, light-dark(#62c7ff80, #0878dd95), transparent 60%),
-    linear-gradient(150deg, light-dark(#e4f4ffe8, #12366ae8), light-dark(#b7ddf9e8, #041830f2));
+    radial-gradient(
+      ellipse at 12% 0%,
+      light-dark(#ffffff, var(--midnight-glow, #6aaafa8f)),
+      transparent 42%
+    ),
+    radial-gradient(
+      ellipse at 78% 115%,
+      light-dark(#62c7ff80, var(--midnight-glow, #0878dd95)),
+      transparent 60%
+    ),
+    linear-gradient(
+      150deg,
+      light-dark(#e4f4ffe8, var(--midnight-glass-strong, #12366ae8)),
+      light-dark(#b7ddf9e8, var(--midnight-glass-strong, #041830f2))
+    );
   box-shadow:
-    inset 0 0 0.75rem light-dark(#ffffffc9, #84d3ff88),
-    inset 0 -0.25rem 0.75rem light-dark(#69bded85, #0070cb7a),
+    inset 0 0 0.75rem light-dark(#ffffffc9, var(--midnight-glow, #84d3ff88)),
+    inset 0 -0.25rem 0.75rem light-dark(#69bded85, var(--midnight-glow, #0070cb7a)),
     0 0.875rem 1.75rem light-dark(#125d9e3b, #001535d9);
   text-align: center;
 }

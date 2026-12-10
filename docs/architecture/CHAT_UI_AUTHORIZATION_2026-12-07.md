@@ -47,6 +47,8 @@
 
 ## Account menu: future Identity contract (proposal, not implemented)
 
+> **2026-12-10, [MA-DEC-028](DECISION_REGISTER_HY.md):** implemented as option 1, without `emailMasked` (the menu does not need the email). The response is `{ givenName, familyName, displayName, accountType }`; signed out 401, pending, restricted, decoy and suspended 403. The text below is the original proposal.
+
 Today the menu shows only "Signed in", the theme switcher, Settings and Sign out. `GET /api/v1/auth/account` returns state and requirements only ([P0_API_FIELD_CONTRACTS_HY.md](P0_API_FIELD_CONTRACTS_HY.md)); `identity.account` holds `givenName`, `familyName` and `emailDisplay`, but no endpoint returns them. Showing a name needs an owner-approved Identity contract change, one of:
 
 1. **Preferred:** a new `GET /api/v1/auth/account/profile` returning `{ displayName, givenName, familyName, emailMasked }` (for example `m•••r@gmail.com`), for the caller's own account only, with a full ACTIVE session, `Cache-Control: no-store`, never another account's data.

@@ -10,7 +10,7 @@ import {
 } from './fixtures';
 
 for (const route of routes) {
-  for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
     test(`${route.path} has no WCAG A/AA violations (${scheme})`, async ({ page }) => {
       await setColorScheme(page, scheme);
       await page.goto(route.path);
@@ -27,7 +27,7 @@ for (const route of routes) {
 }
 
 for (const route of accountRoutes) {
-  for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark', 'midnight'] as const) {
     test(`${route.path} has no WCAG A/AA violations (${scheme})`, async ({ page }) => {
       await setColorScheme(page, scheme);
       await mockApi(page, { 'GET account': { json: pendingAccount } });
