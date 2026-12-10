@@ -42,3 +42,6 @@ apps/api/src/generated/prisma/
 
 # Playwright reports and failure artifacts
 apps/web/.playwright/
+
+# Local Redis snapshot (redis-server started from the repo root)
+dump.rdb
