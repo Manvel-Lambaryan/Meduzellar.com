@@ -23,9 +23,11 @@
 - Code changes for hosting are described in [B-01 record §11](B01_IMPLEMENTATION_RECORD_2026-12-05.md).
 - Later the same day the owner asked for one Vercel project instead of two, and turned SMS on (Twilio). The hosting moved to Vercel Services (same record, §11).
 
-## Extension 2026-12-06: Google and GitHub sign-in (MA-DEC-021)
+## Extension 2026-12-06: Google and GitHub sign-in (MA-DEC-033)
 
-The owner set the Google and GitHub production variables on Vercel and asked for GitHub to work there as well ("google-ը արել եմ դու արա github-ը"). This opens Google and GitHub sign-in and sign-up on the Vercel address, recorded as [MA-DEC-021](DECISION_REGISTER_HY.md). Apple stays closed.
+This decision was cited as MA-DEC-021 until 2026-12-10. That ID belongs to the Chat UI preview, so the register now lists this decision as MA-DEC-033. The text and approval are unchanged.
+
+The owner set the Google and GitHub production variables on Vercel and asked for GitHub to work there as well ("google-ը արել եմ դու արա github-ը"). This opens Google and GitHub sign-in and sign-up on the Vercel address, recorded as [MA-DEC-033](DECISION_REGISTER_HY.md) (cited as MA-DEC-021 until 2026-12-10). Apple stays closed.
 
 Conditions:
 
