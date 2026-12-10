@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, mockApi, setColorScheme, test } from './fixtures';
+import { activeServerSession, expect, mockApi, setColorScheme, test } from './fixtures';
 
 const term = (code: string, en: string) => ({ code, labels: { en }, active: true });
 
@@ -36,6 +36,8 @@ const empty = {
 
 /** A stateful stand-in for the profile API; returns what the page sent. */
 async function profileApi(page: Page, audience = 'INDIVIDUAL') {
+  // /onboarding and /home check the session on the server (MA-DEC-032).
+  await activeServerSession(page);
   const sent: Array<Record<string, unknown>> = [];
   const actions: string[] = [];
   let profile: Record<string, unknown> = { ...empty };
@@ -105,7 +107,7 @@ test('a User defines several specializations and completes the profile', async (
   await title(page, 'Your professional identity is ready.');
   await expect(page.getByText('Backend Developer — Senior (primary)')).toBeVisible();
   await page.getByRole('button', { name: 'Complete Profile' }).click();
-  await page.waitForURL('/');
+  await page.waitForURL('/home');
   expect(server.actions).toEqual(['complete']);
   expect(server.sent.at(-1)).toMatchObject({ status: 'student', skills: ['typescript'] });
 });
@@ -114,14 +116,14 @@ test('onboarding can be skipped without choosing anything', async ({ page }) => 
   const server = await profileApi(page);
   await page.goto('/onboarding');
   await page.getByRole('button', { name: 'Skip for now' }).click();
-  await page.waitForURL('/');
+  await page.waitForURL('/home');
   expect(server.actions).toEqual(['skip']);
 });
 
 test('an Office account never sees professional onboarding', async ({ page }) => {
   const server = await profileApi(page, 'OFFICE');
   await page.goto('/onboarding');
-  await page.waitForURL('/');
+  await page.waitForURL('/home');
   expect(server.sent).toEqual([]);
 });
 
@@ -180,6 +182,44 @@ test('a new registration goes from activation to onboarding', async ({ page }) =
   await page.getByLabel('Email code').fill('123456');
   await page.getByRole('button', { name: 'Verify email' }).click();
   await page.waitForURL('/onboarding');
+});
+
+test('a new Office registration goes from activation to the Home Page', async ({ page }) => {
+  await profileApi(page, 'OFFICE');
+  let active = false;
+  await mockApi(page, {
+    'GET account': () => ({
+      json: {
+        accountId: '0193a000-0000-7000-8000-000000000002',
+        state: active ? 'ACTIVE' : 'PENDING',
+        requirements: active ? [] : ['email_verification'],
+        emailVerified: active,
+        phoneVerified: false,
+        providers: [],
+        hasPassword: true,
+      },
+    }),
+    'POST email-verifications': () => {
+      active = true;
+      return { status: 204 };
+    },
+  });
+  await page.goto('/account/complete');
+  await page.getByLabel('Email code').fill('123456');
+  await page.getByRole('button', { name: 'Verify email' }).click();
+  await page.waitForURL('/home');
+});
+
+test('onboarding needs a session: signed out goes to sign-in, steps left to completion', async ({
+  page,
+}) => {
+  await page.goto('/onboarding');
+  await expect(page).toHaveURL(/\/login$/);
+  await page
+    .context()
+    .addCookies([{ name: 'mdz_e2e', value: 'pending', domain: '127.0.0.1', path: '/' }]);
+  await page.goto('/onboarding');
+  await expect(page).toHaveURL(/\/account\/complete$/);
 });
 
 test('the choice made on sign-up is saved when the account becomes active', async ({ page }) => {

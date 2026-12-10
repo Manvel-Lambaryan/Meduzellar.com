@@ -89,22 +89,20 @@ export async function applyRegistrationChoice(): Promise<void> {
 }
 
 /**
- * Where a finished sign-in lands. A production build keeps `/` until the marketplace is
- * switched on there.
+ * Where an authenticated, ACTIVE account lands: the Home Page, after sign-in (password,
+ * Google or GitHub), after onboarding is completed or skipped, and for an Office account
+ * (MA-DEC-023, MA-DEC-032). Never the Coming Soon page.
  */
-export const home =
-  process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_MARKETPLACE_HOME === '1'
-    ? '/marketplace'
-    : '/';
+export const home = '/home';
 
 /**
- * Where a signed-in, active account goes. Never back to sign-in. The Home Page (`/home`,
- * MA-DEC-023/024) unless the User/Office question is still open, or the professional
- * onboarding was started and not finished (B-03a), which resume first.
+ * Where the visit that activated an account goes next (MA-DEC-032). A new Individual starts
+ * the professional onboarding with the choice made on sign-up (B-03a); every other account,
+ * Office included, goes to the Home Page.
  */
-export async function activeDestination(): Promise<string> {
+export async function destinationAfterActivation(): Promise<string> {
   const status = await onboardingStatus();
-  if (status?.audience === 'UNDECIDED' && !choicePostponed()) return '/account/complete';
-  if (status?.audience === 'INDIVIDUAL' && status.state === 'IN_PROGRESS') return '/onboarding';
-  return '/home';
+  if (status?.audience !== 'INDIVIDUAL' || status.state !== 'NOT_STARTED') return home;
+  await applyRegistrationChoice();
+  return '/onboarding';
 }

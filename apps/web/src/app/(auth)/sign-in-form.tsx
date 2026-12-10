@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { activeDestination } from '../../components/professional-profile';
+import { home } from '../../components/professional-profile';
 import { CodeField } from './account-parts';
 import { api, codeMessage, fieldMessages, generalMessage, type AccountStatus } from './api';
 import { AuthSwitchLink } from './auth-shell';
@@ -27,7 +27,7 @@ type LinkState = { provider: string; codeSent: boolean };
  */
 async function destinationAfterSignIn() {
   const result = await api<AccountStatus>('account');
-  return result.ok && result.data.state === 'ACTIVE' ? activeDestination() : '/account/complete';
+  return result.ok && result.data.state === 'ACTIVE' ? home : '/account/complete';
 }
 
 const providerNames: Record<string, string> = { google: 'Google', github: 'GitHub' };
