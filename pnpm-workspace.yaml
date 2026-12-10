@@ -17,3 +17,8 @@ overrides:
   '@prisma/config@7.10.1>effect': 3.22.1
   # GHSA-37g9-w4hg-h9qr: engine.io-client 6.6.8 (latest) pins ws ~8.21.0; the fix is 8.23.0.
   'engine.io-client@6.6.8>ws': 8.23.1
+  # GHSA (zod, high): @vercel/blob > @vercel/oidc > @vercel/cli-config pins zod 4.1.11; fixed in 4.6.6.
+  # The API already uses zod 4.6.7 directly, so this is the same version, same major.
+  '@vercel/cli-config>zod': 4.6.7
+  # minimatch (low, ESLint and typescript-eslint only): the fix is the next patch release.
+  'minimatch@11.0.9': 11.0.10
