@@ -213,6 +213,8 @@ test.describe('final frame and once per session', () => {
     await page.reload();
     await expectFinalFrame(page);
     await page.getByRole('link', { name: 'Messages', exact: true }).click();
+    // The Account menu of the page being left closes with it: open it on /chat.
+    await expect(page).toHaveURL(/\/chat$/);
     await page.getByRole('button', { name: 'Account' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/login$/);
@@ -298,6 +300,10 @@ test.describe('theme versions', () => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/home');
     test.skip(!(await playsMp4(page)), 'this browser has no H.264 decoder');
+    // Seek only once the length is known: before its metadata loads, duration is NaN.
+    await expect
+      .poll(() => video(page).evaluate((v: HTMLVideoElement) => Number.isFinite(v.duration)))
+      .toBe(true);
     await video(page).evaluate((v: HTMLVideoElement) => (v.currentTime = v.duration - 0.2));
     await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.ended)).toBe(true);
     await page.getByRole('button', { name: 'Midnight mode' }).click();
