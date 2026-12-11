@@ -20,6 +20,8 @@
 **2026-12-06:** [MA-DEC-033](docs/architecture/DECISION_REGISTER_HY.md) (cited as MA-DEC-021 until 2026-12-10): Google and GitHub sign-in and sign-up are authorized in production on Vercel ([G-11 extension](docs/architecture/G11_PRODUCTION_AUTHORIZATION_2026-12-05.md)); Apple stays closed.
 **2026-12-10:** [MA-DEC-032](docs/architecture/DECISION_REGISTER_HY.md): every successful sign-in (password, Google, GitHub), a finished or skipped onboarding and a new Office account go to `/home`; a new Individual goes through onboarding first. `/onboarding` is signed-in only. This replaces B-03a's redirects to `/` and `/marketplace`.
 
+**2026-12-11:** [MA-DEC-034](docs/architecture/DECISION_REGISTER_HY.md): Messenger shows another person's profile (name, username, account type, presence for contacts) and their professional summary only if they opt in (`share_in_messenger`, off by default); development only.
+
 **2026-12-08 professional profile:** the owner authorized [B-03a, a person's own private professional profile, for development only](docs/architecture/B03A_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of B-03 and production stay closed.
 
 **2026-12-08 Marketplace M1:** the owner authorized [M1, a seller's private product drafts, for development only](docs/architecture/M1_MARKETPLACE_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of Marketplace and production stay closed. M2 (manual review and public catalog, development only) was authorized the same day in the same record, as was M3 (uploads, basic checks, Passport, development only). **2026-12-09:** M4 Shop Basic (a seller's public shop at `/shop/slug`) is authorized for development only in the same record; checkout, subscriptions and production stay closed.

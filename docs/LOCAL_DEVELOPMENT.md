@@ -62,6 +62,11 @@ On the macOS 13 (Intel) development machine:
 
    The integration tests use `meduzellar_test`; only that database may be reset.
 
+4. **After every pull,** run the `migrate` command again. Migrations are additive and keep
+   your data, and a database that falls behind breaks the features whose tables are missing.
+   On 2026-12-11, for example, `meduzellar_dev` had no Professional Profile or Marketplace
+   tables.
+
 ## Browser tests and visual baselines
 
 ```sh

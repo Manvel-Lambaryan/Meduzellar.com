@@ -21,6 +21,8 @@
 
 **2026-12-10 sign-in destinations:** the owner recorded [MA-DEC-032](docs/architecture/DECISION_REGISTER_HY.md). Every successful sign-in (password, Google, GitHub), a finished or skipped professional onboarding and a new Office account go to `/home`; a new Individual goes through onboarding first. `/onboarding` requires a session. It replaces the earlier B-03a redirects to `/` and `/marketplace`.
 
+**2026-12-11 Messenger profiles:** the owner recorded [MA-DEC-034](docs/architecture/DECISION_REGISTER_HY.md). Messenger may show another person's name, username, account type and (to contacts) presence. Professional details appear only when their owner switches `share_in_messenger` on; it is off by default, existing profiles included. Work preferences, availability, email, phone and account state are never shown. Development only.
+
 **2026-12-08 professional profile:** the owner authorized [B-03a, a person's own private professional profile, for development only](docs/architecture/B03A_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of B-03 and production stay closed.
 
 **2026-12-08 Marketplace M1:** the owner authorized [M1, a seller's private product drafts, for development only](docs/architecture/M1_MARKETPLACE_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of Marketplace and production stay closed. M2 (manual review and public catalog, development only) was authorized the same day in the same record, as was M3 (uploads, basic checks, Passport, development only).
