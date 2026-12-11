@@ -12,6 +12,7 @@
 ## Not granted
 
 - Groups, channels, AI, calls, WebRTC, attachments, translation, notifications (email/push).
+  Voice messages were added later by [MA-DEC-035](DECISION_REGISTER_HY.md) (development only); other attachments stay closed.
 - Evidence vault, legal holds, extended retention of deleted content, moderation review of reports.
 - Production: Messenger refuses to start when `NODE_ENV=production` or on Vercel. Production database migration, KMS selection and hosting of the socket server are separate decisions.
 
@@ -68,6 +69,9 @@ Errors use the envelope `{error: {code, message, correlationId, reason?, retryAf
 | `POST conversations/:id/receipts`                              | `{delivered?, read?}`                                                                                                 | `{delivered, read}`: monotonic, clamped to the last sequence; read implies delivered                                                                                             |
 | `PATCH messages/:id`                                           | `{text, expectedRevision}`                                                                                            | `{message}`; sender only; 409 `REVISION_MISMATCH` / `DELETED`                                                                                                                    |
 | `DELETE messages/:id?scope=me\|everyone`                       | —                                                                                                                     | 204; `everyone`: sender only, erases ciphertext and key                                                                                                                          |
+| `POST conversations/:id/voice-messages` | raw `audio/webm`, `audio/ogg` or `audio/mp4` body (≤ 4 MB); query `clientMessageId`, `durationMs` (≤ 300000), `waveform` (base64url, ≤ 64 levels) | 201 `{message}` with `kind: "voice"` and `voice: {durationMs, waveform, mimeType, size}`; 200 on a repeated `clientMessageId`; 400 `UNSUPPORTED_AUDIO` for another format; 503 `VOICE_UNAVAILABLE` where storage is not configured ([MA-DEC-035](DECISION_REGISTER_HY.md)) |
+| `GET messages/:id/voice` | `Range` optional | The decrypted audio for conversation members only (`206` for a range), `Cache-Control: private, no-store`; 404 otherwise |
+| `GET messenger/calls/config` | — | `{iceServers, ringSeconds}` for voice calls (STUN, short-lived TURN credentials); 503 `CALLS_UNAVAILABLE` where calls are off, always in production ([MA-DEC-036](MESSENGER_VOICE_CALLS_2026-12-11.md)). Call signaling uses the call socket (`auth.purpose = 'calls'`), not HTTP |
 
 `ConversationView`: `id, kind, peer {accountId, username, displayName, online, lastSeenAt}, lastSequence, lastMessageAt, delivered, read, peerDelivered, peerRead, unread, lastMessage, blockedByMe, canSend`. `MessageView`: `id, conversationId, sequence, senderAccountId, mine, clientMessageId (own only), state, text (null when deleted), revision, createdAt, editedAt, deletedAt`.
 
