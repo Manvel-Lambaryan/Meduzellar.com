@@ -68,7 +68,7 @@ export function PersonProfileDialog({
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    element.showModal();
+    if (!element.open) element.showModal();
     return () => {
       if (element.open) element.close();
     };
@@ -83,7 +83,11 @@ export function PersonProfileDialog({
       aria-labelledby={titleId}
       aria-busy={state.kind === 'loading' || undefined}
       data-testid="person-profile"
-      onClose={onClose}
+      // React's development double mount closes and reopens the dialog; the close event it
+      // queued arrives after the reopen. Only a dialog that is really closed closes the panel.
+      onClose={(event) => {
+        if (!event.currentTarget.open) onClose();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

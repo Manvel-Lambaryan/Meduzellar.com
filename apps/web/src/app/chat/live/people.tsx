@@ -125,7 +125,7 @@ function ModalDialog({ onClose }: { onClose: () => void }) {
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    element.showModal();
+    if (!element.open) element.showModal();
     element.querySelector<HTMLInputElement>('input')?.focus();
     return () => {
       if (element.open) element.close();
@@ -137,7 +137,11 @@ function ModalDialog({ onClose }: { onClose: () => void }) {
       ref={dialog}
       className={styles.dialog}
       aria-labelledby={titleId}
-      onClose={onClose}
+      // React's development double mount closes and reopens the dialog; the close event it
+      // queued arrives after the reopen. Only a dialog that is really closed closes the panel.
+      onClose={(event) => {
+        if (!event.currentTarget.open) onClose();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

@@ -145,6 +145,7 @@ function LiveHeader({
         style={{ flex: 'none' }}
         tabIndex={-1}
         aria-hidden="true"
+        data-testid="peer-avatar-button"
         onClick={() => setProfileOpen(true)}
       >
         <Avatar
