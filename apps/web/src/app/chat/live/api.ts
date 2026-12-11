@@ -29,6 +29,24 @@ export type PersonCard = PersonView & {
   blockedByMe: boolean;
 };
 
+/** A voice message's public description; the audio is at `voiceUrl(id)` for members only. */
+export type VoiceInfo = {
+  durationMs: number;
+  /** Up to 64 levels, 0–255. */
+  waveform: number[];
+  mimeType: string;
+  size: number;
+};
+
+/** A finished voice call in the timeline (MA-DEC-036); the message's `mine`: the viewer called. */
+export type CallRecord = {
+  callId: string;
+  status: 'ENDED' | 'MISSED' | 'DECLINED' | 'CANCELLED' | 'BUSY' | 'FAILED';
+  durationMs: number;
+};
+
+export const voiceUrl = (messageId: string) => `/api/v1/messages/${messageId}/voice`;
+
 export type MessageView = {
   id: string;
   conversationId: string;
@@ -37,7 +55,12 @@ export type MessageView = {
   mine: boolean;
   clientMessageId: string | null;
   state: 'VISIBLE' | 'DELETED';
+  /** `voice` (MA-DEC-035): `text` is null and `voice` describes the recording. */
+  kind: 'text' | 'voice' | 'call';
   text: string | null;
+  voice: VoiceInfo | null;
+  /** `call` (MA-DEC-036): how a voice call ended. */
+  call: CallRecord | null;
   revision: number;
   createdAt: string;
   editedAt: string | null;
@@ -94,6 +117,27 @@ export async function call<T = null>(
     if (init.signal?.aborted) return { ok: false, status: 0, error: { code: 'ABORTED' } };
     return { ok: false, status: 0, error: { code: 'NETWORK' } };
   }
+  return answer<T>(response);
+}
+
+/** Sends raw bytes (a voice recording) with its own content type; answers like `call`. */
+export async function upload<T>(path: string, body: Blob, type: string): Promise<Result<T>> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1/${path}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { Accept: 'application/json', 'Content-Type': type },
+      body,
+    });
+  } catch {
+    return { ok: false, status: 0, error: { code: 'NETWORK' } };
+  }
+  return answer<T>(response);
+}
+
+async function answer<T>(response: Response): Promise<Result<T>> {
   const text = await response.text().catch(() => '');
   let json: unknown;
   try {

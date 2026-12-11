@@ -257,6 +257,7 @@ model Conversation {
   members       ConversationMember[]
   messages      Message[]
   reports       MessengerReport[]
+  calls         Call[]
 
   @@map("conversation")
   @@schema("messenger")
@@ -285,6 +286,7 @@ model Message {
   requestHash     Bytes?            @map("request_hash")
   revision        Int               @default(1)
   state           String            @default("VISIBLE") @db.VarChar(8)
+  kind            String            @default("TEXT") @db.VarChar(8)
   ciphertext      Bytes?
   wrappedKey      Bytes?            @map("wrapped_key")
   keyId           String?           @map("key_id") @db.VarChar(32)
@@ -298,6 +300,24 @@ model Message {
   @@unique([conversationId, sequence], map: "message_conversation_id_sequence_key")
   @@unique([conversationId, senderAccountId, clientMessageId], map: "message_conversation_id_sender_account_id_client_message_id_key")
   @@map("message")
+  @@schema("messenger")
+}
+
+/// One-to-one voice call metadata (MA-DEC-036). No audio, SDP or ICE is ever stored.
+model Call {
+  id              String       @id @db.Uuid
+  conversationId  String       @map("conversation_id") @db.Uuid
+  callerAccountId String       @map("caller_account_id") @db.Uuid
+  calleeAccountId String       @map("callee_account_id") @db.Uuid
+  state           String       @default("RINGING") @db.VarChar(12)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  answeredAt      DateTime?    @map("answered_at") @db.Timestamptz(3)
+  connectedAt     DateTime?    @map("connected_at") @db.Timestamptz(3)
+  endedAt         DateTime?    @map("ended_at") @db.Timestamptz(3)
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([conversationId, createdAt], map: "call_conversation_id_created_at_idx")
+  @@map("call")
   @@schema("messenger")
 }
 

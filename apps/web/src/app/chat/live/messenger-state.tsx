@@ -16,6 +16,7 @@ import { useChat } from '../chat-state';
 import {
   call,
   isTransient,
+  upload,
   type ConversationView,
   type MessageView,
   type PersonView,
@@ -60,6 +61,27 @@ export type Thread = {
 
 type ProfileInput = { username: string; displayName: string };
 
+/** A finished recording on its way to the server (MA-DEC-035). */
+export type VoiceClip = {
+  /** Kept across retries, so a repeated upload is stored once. */
+  clientMessageId: string;
+  blob: Blob;
+  /** The container without codec parameters: audio/webm, audio/ogg or audio/mp4. */
+  type: string;
+  durationMs: number;
+  waveform: number[];
+};
+
+/** `retry`: worth sending again as is; `failed`: this recording cannot be sent. */
+export type VoiceOutcome = 'sent' | 'retry' | 'failed';
+
+function base64url(levels: number[]): string {
+  return btoa(String.fromCharCode(...levels))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
 type MessengerState = {
   phase: Phase;
   profile: ProfileView | null;
@@ -80,6 +102,7 @@ type MessengerState = {
   loadOlder: (conversationId: string) => void;
   setActive: (conversationId: string | null) => void;
   send: (conversationId: string, text: string) => void;
+  sendVoice: (conversationId: string, clip: VoiceClip) => Promise<VoiceOutcome>;
   retry: (conversationId: string, entryId: string) => void;
   discard: (conversationId: string, entryId: string) => void;
   edit: (entry: Entry, text: string) => Promise<boolean>;
@@ -619,6 +642,56 @@ export function MessengerProvider({
     [post, profile, updateThread],
   );
 
+  const sendVoice = useCallback(
+    async (conversationId: string, clip: VoiceClip): Promise<VoiceOutcome> => {
+      const query = new URLSearchParams({
+        clientMessageId: clip.clientMessageId,
+        durationMs: String(Math.round(clip.durationMs)),
+        waveform: base64url(clip.waveform),
+      });
+      const result = await upload<{ message: MessageView }>(
+        `conversations/${conversationId}/voice-messages?${query}`,
+        clip.blob,
+        clip.type,
+      );
+      if (result.ok) {
+        const message = result.data.message;
+        updateThread(conversationId, (thread) => ({
+          ...thread,
+          entries: mergeMessages(thread.entries, [message]),
+        }));
+        updateConversation(conversationId, (conversation) =>
+          withMessage(conversation, message, message.sequence > conversation.lastSequence),
+        );
+        return 'sent';
+      }
+      if (result.status === 401) {
+        signedOut();
+        return 'failed';
+      }
+      if (result.error.reason === 'CANNOT_MESSAGE') {
+        announce('You can’t message this person.');
+        void refreshConversation(conversationId);
+        return 'failed';
+      }
+      if (result.error.reason === 'VOICE_UNAVAILABLE') {
+        announce('Voice messages aren’t available here yet.');
+        return 'failed';
+      }
+      if (result.error.reason === 'UNSUPPORTED_AUDIO' || result.status === 400) {
+        announce('This recording can’t be sent. Its format isn’t supported or it’s too long.');
+        return 'failed';
+      }
+      announce(
+        result.status === 429
+          ? 'You’re sending voice messages too quickly. Wait a moment, then send again.'
+          : 'Your voice message wasn’t sent. Check your connection and send it again.',
+      );
+      return isTransient(result) ? 'retry' : 'failed';
+    },
+    [announce, refreshConversation, signedOut, updateConversation, updateThread],
+  );
+
   const retry = useCallback(
     (conversationId: string, entryId: string) => {
       const entry = threadsRef.current[conversationId]?.entries.find((item) => item.id === entryId);
@@ -783,6 +856,7 @@ export function MessengerProvider({
       loadOlder,
       setActive,
       send,
+      sendVoice,
       retry,
       discard,
       edit,
@@ -807,6 +881,7 @@ export function MessengerProvider({
       loadOlder,
       setActive,
       send,
+      sendVoice,
       retry,
       discard,
       edit,

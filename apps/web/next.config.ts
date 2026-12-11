@@ -54,7 +54,13 @@ const nextConfig: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          // Microphone for Messenger voice messages (MA-DEC-035), this origin only, never in a
+          // frame. Site-wide because /chat is usually reached by client-side navigation, which
+          // keeps the first page's policy.
+          {
+            key: 'Permissions-Policy',
+            value: 'camera=(), microphone=(self), geolocation=()',
+          },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000' },
         ],
       },

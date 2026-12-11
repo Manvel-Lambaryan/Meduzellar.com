@@ -15,6 +15,11 @@ const policies = {
   searchHour: { points: 600, duration: 3600 },
   createConversation: { points: 20, duration: 60 },
   send: { points: 30, duration: 10 },
+  // Voice uploads are larger: a tighter cap on top of `send` (MA-DEC-035).
+  voice: { points: 40, duration: 600 },
+  // Voice calls (MA-DEC-036): a call rings another person, so ringing is capped hard.
+  call: { points: 6, duration: 60 },
+  callHour: { points: 40, duration: 3600 },
   change: { points: 60, duration: 60 },
   receipts: { points: 240, duration: 60 },
   report: { points: 10, duration: 3600 },

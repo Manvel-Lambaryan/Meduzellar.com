@@ -27,6 +27,9 @@ export function proxy(request: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
+    // Voice messages (MA-DEC-035): stored ones play from same-origin /api, a fresh recording
+    // is previewed from a blob: URL before it is sent.
+    "media-src 'self' blob:",
     // Marketplace archives go straight from the browser to Vercel Blob with a one-time token.
     `connect-src 'self' https://vercel.com/api/blob https://vercel.com/api/blob/${realtimeSource ? ` ${realtimeSource}` : ''}`,
     `frame-src ${turnstile}`,

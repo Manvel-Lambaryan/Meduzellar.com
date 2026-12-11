@@ -11,6 +11,7 @@ import type { IdentityAccess } from '../identity/access.js';
 import { IDENTITY_ACCESS } from '../identity/identity.controller.js';
 import { connectRedis } from '../identity/protection.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
+import { CallService } from './calls.js';
 import { MessageContent } from './content.js';
 import { MESSENGER_LIMITS, MessengerController, OUTBOX_RELAY } from './messenger.controller.js';
 import type { MessengerConfig } from './messenger.config.js';
@@ -18,6 +19,7 @@ import { MessengerLimits } from './limits.js';
 import { ProfileService } from '../professional-network/public.js';
 import { MessengerService } from './messenger.service.js';
 import {
+  CALLS,
   MESSENGER_ACCESS,
   MESSENGER_REDIS,
   MESSENGER_SERVICE,
@@ -120,7 +122,25 @@ export class MessengerModule {
               presence,
               // Shared professional summaries (MA-DEC-034), only where B-03a is enabled.
               professionalProfiles ? new ProfileService(database) : null,
+              config.voice,
             ),
+        },
+        {
+          // One-to-one voice calls (MA-DEC-036); null where they are off (production).
+          provide: CALLS,
+          inject: [MessengerStore, MESSENGER_SERVICE, MESSENGER_LIMITS],
+          useFactory: (
+            store: MessengerStore,
+            service: MessengerService,
+            limits: MessengerLimits,
+          ) =>
+            config.calls
+              ? new CallService(redis, store, service, limits, config.calls, (error) =>
+                  log.warn(
+                    `Call bookkeeping failed (${error instanceof Error ? error.name : 'error'})`,
+                  ),
+                )
+              : null,
         },
         MessengerGateway,
         {

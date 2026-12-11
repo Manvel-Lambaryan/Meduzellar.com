@@ -1,5 +1,5 @@
 import type { INestApplicationContext } from '@nestjs/common';
-import { Inject, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Logger, type OnModuleDestroy, Optional } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import {
   ConnectedSocket,
@@ -17,16 +17,20 @@ import type { Server, ServerOptions, Socket } from 'socket.io';
 import type { IdentityAccess, Principal } from '../identity/access.js';
 import { b64, newToken, sha256 } from '../identity/crypto.js';
 import { MessengerRoute } from '../security.js';
+import type { CallService, CallSink } from './calls.js';
+import { MessengerError } from './errors.js';
 import type { MessengerConfig } from './messenger.config.js';
 import type { MessengerService, PresenceReader } from './messenger.service.js';
 import type { RealtimeSink } from './relay.js';
 import { schemas } from './rules.js';
+import type { z } from 'zod';
 
 export const MESSENGER_REDIS = Symbol('MESSENGER_REDIS');
 export const MESSENGER_SERVICE = Symbol('MESSENGER_SERVICE');
 export const MESSENGER_ACCESS = Symbol('MESSENGER_ACCESS');
 export const SOCKET_TICKETS = Symbol('SOCKET_TICKETS');
 export const PRESENCE = Symbol('PRESENCE');
+export const CALLS = Symbol('CALLS');
 
 /** Socket.IO endpoint path on the API's own HTTP server. */
 export const socketPath = '/api/v1/messenger/socket';
@@ -135,6 +139,14 @@ export class Presence implements PresenceReader {
 type SocketData = {
   accountId: string;
   sessionId: string;
+  /**
+   * `calls` (MA-DEC-036): the separate socket every signed-in tab keeps for voice calls. It
+   * joins only `calls:<account>` and `session:<id>`, never counts as presence, and gets no
+   * message events; the Messenger socket gets no call events.
+   */
+  purpose: 'messages' | 'calls';
+  /** Call signaling messages in the current window (flood control). */
+  signals: { windowStart: number; count: number };
   /** Typing events in the current window (simple per-socket flood control). */
   typing: { windowStart: number; count: number };
   /** conversationId → typing target, cached for 30 s to keep typing off the database. */
@@ -149,10 +161,18 @@ type SocketData = {
 @WebSocketGateway({ path: socketPath })
 @MessengerRoute()
 export class MessengerGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy, RealtimeSink
+  implements
+    OnGatewayInit,
+    OnGatewayConnection,
+    OnGatewayDisconnect,
+    OnModuleDestroy,
+    RealtimeSink,
+    CallSink
 {
   @WebSocketServer() server!: Server;
   private sweep: NodeJS.Timeout | undefined;
+  private callSweep: NodeJS.Timeout | undefined;
+  private orphanSweep: NodeJS.Timeout | undefined;
   private unsubscribe: (() => void) | undefined;
 
   constructor(
@@ -160,6 +180,7 @@ export class MessengerGateway
     @Inject(PRESENCE) private readonly presence: Presence,
     @Inject(MESSENGER_ACCESS) private readonly access: IdentityAccess,
     @Inject(MESSENGER_SERVICE) private readonly messenger: MessengerService,
+    @Optional() @Inject(CALLS) private readonly calls: CallService | null = null,
   ) {}
 
   afterInit(): void {
@@ -173,10 +194,23 @@ export class MessengerGateway
     // active (covers sign-out elsewhere, recovery, suspension); refresh presence.
     this.sweep = setInterval(() => void this.check().catch(() => {}), 15_000);
     this.sweep.unref();
+    if (this.calls) {
+      this.calls.attach(this);
+      // Ringing, connecting and reconnect timeouts (MA-DEC-036).
+      this.callSweep = setInterval(() => void this.calls?.sweep().catch(() => {}), 3_000);
+      this.callSweep.unref();
+      this.orphanSweep = setInterval(
+        () => void this.calls?.sweepOrphans().catch(() => {}),
+        5 * 60_000,
+      );
+      this.orphanSweep.unref();
+    }
   }
 
   onModuleDestroy(): void {
     clearInterval(this.sweep);
+    clearInterval(this.callSweep);
+    clearInterval(this.orphanSweep);
     this.unsubscribe?.();
   }
 
@@ -199,7 +233,8 @@ export class MessengerGateway
     }
     await this.presence.refresh(
       data
-        .filter((d) => valid.has(d.sessionId))
+        // Call sockets never count as presence.
+        .filter((d) => valid.has(d.sessionId) && d.purpose !== 'calls')
         .map((d) => ({ accountId: d.accountId, socketId: d.id })),
     );
   }
@@ -213,12 +248,25 @@ export class MessengerGateway
         socket.disconnect(true);
         return;
       }
+      const purpose = socket.handshake.auth?.purpose === 'calls' ? 'calls' : 'messages';
+      if (purpose === 'calls' && !this.calls) {
+        socket.disconnect(true);
+        return;
+      }
       socket.data = {
         accountId: principal.accountId,
         sessionId: principal.sessionId,
+        purpose,
+        signals: { windowStart: Date.now(), count: 0 },
         typing: { windowStart: Date.now(), count: 0 },
         targets: new Map(),
       } satisfies SocketData;
+      if (purpose === 'calls') {
+        await socket.join([`calls:${principal.accountId}`, `session:${principal.sessionId}`]);
+        socket.emit('ready', { accountId: principal.accountId });
+        await this.calls?.replayRinging(principal.accountId, socket.id);
+        return;
+      }
       await socket.join([`account:${principal.accountId}`, `session:${principal.sessionId}`]);
       socket.emit('ready', { accountId: principal.accountId });
       if (await this.presence.connect(principal.accountId, socket.id))
@@ -232,6 +280,10 @@ export class MessengerGateway
   async handleDisconnect(socket: Socket): Promise<void> {
     const data = socket.data as Partial<SocketData>;
     if (!data.accountId) return;
+    if (data.purpose === 'calls') {
+      await this.calls?.socketGone(data.accountId, socket.id).catch(() => {});
+      return;
+    }
     try {
       if (await this.presence.disconnect(data.accountId, socket.id)) {
         const lastSeenAt = await this.messenger.recordLastSeen(data.accountId, new Date());
@@ -262,6 +314,8 @@ export class MessengerGateway
    */
   blockChanged(accountIds: readonly string[]): void {
     void this.forgetTyping(accountIds);
+    // A block ends a call between the two people at once (MA-DEC-036).
+    void this.calls?.endBetween(accountIds).catch(() => {});
     try {
       this.server.serverSideEmit(forgetTypingEvent, [...accountIds]);
     } catch {
@@ -290,7 +344,7 @@ export class MessengerGateway
   private async typing(socket: Socket, body: unknown, typing: boolean): Promise<void> {
     const data = socket.data as SocketData;
     const parsed = schemas.typing.safeParse(body);
-    if (!data?.accountId || !parsed.success) return;
+    if (!data?.accountId || data.purpose === 'calls' || !parsed.success) return;
     const now = Date.now();
     if (now - data.typing.windowStart > 10_000) data.typing = { windowStart: now, count: 0 };
     if (++data.typing.count > 20) return;
@@ -309,6 +363,104 @@ export class MessengerGateway
       accountId: data.accountId,
       typing,
     });
+  }
+
+  // ─── voice calls (MA-DEC-036) ───────────────────────────────────────────────────────────
+
+  toSocket(socketId: string, event: string, payload: unknown): void {
+    this.server.to(socketId).emit(event, payload);
+  }
+
+  toCallSockets(accountId: string, event: string, payload: unknown): void {
+    this.server.to(`calls:${accountId}`).emit(event, payload);
+  }
+
+  async hasCallSockets(accountId: string): Promise<boolean> {
+    return (await this.server.in(`calls:${accountId}`).fetchSockets()).length > 0;
+  }
+
+  /**
+   * Runs one call operation for an authenticated call socket and answers through the
+   * acknowledgement: `{ok: true, ...}` or `{ok: false, code, reason?}`. Never throws.
+   */
+  private async callOp<T extends z.ZodType>(
+    socket: Socket,
+    schema: T,
+    body: unknown,
+    work: (principal: Principal, input: z.infer<T>) => Promise<object | void>,
+  ): Promise<object> {
+    const data = socket.data as Partial<SocketData>;
+    if (!this.calls || data.purpose !== 'calls' || !data.accountId || !data.sessionId)
+      return { ok: false, code: 'NOT_FOUND' };
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return { ok: false, code: 'VALIDATION_FAILED' };
+    try {
+      const result = await work(
+        { accountId: data.accountId, sessionId: data.sessionId } as Principal,
+        parsed.data,
+      );
+      return { ok: true, ...(result ?? {}) };
+    } catch (error) {
+      if (error instanceof MessengerError)
+        return {
+          ok: false,
+          code: error.code,
+          ...(error.reason ? { reason: error.reason } : {}),
+          ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}),
+        };
+      log.warn(`Call operation failed (${error instanceof Error ? error.name : 'error'})`);
+      return { ok: false, code: 'DEPENDENCY_UNAVAILABLE' };
+    }
+  }
+
+  @SubscribeMessage('call.invite')
+  callInvite(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    return this.callOp(socket, schemas.callInvite, body, (principal, input) =>
+      this.calls!.invite(principal, socket.id, input.conversationId),
+    );
+  }
+
+  @SubscribeMessage('call.accept')
+  callAccept(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    return this.callOp(socket, schemas.callId, body, (principal, input) =>
+      this.calls!.accept(principal, socket.id, input.callId),
+    );
+  }
+
+  /** Cancel (caller, ringing), decline (callee, ringing) or hang up (answered). */
+  @SubscribeMessage('call.leave')
+  callLeave(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    return this.callOp(socket, schemas.callId, body, (principal, input) =>
+      this.calls!.leave(principal, socket.id, input.callId),
+    );
+  }
+
+  @SubscribeMessage('call.media')
+  callMedia(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    return this.callOp(socket, schemas.callMedia, body, (principal, input) =>
+      this.calls!.media(principal, socket.id, input.callId, input.state),
+    );
+  }
+
+  @SubscribeMessage('call.resume')
+  callResume(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    return this.callOp(socket, schemas.callResume, body, (principal, input) =>
+      this.calls!.resume(principal, socket.id, input.callId, input.token),
+    );
+  }
+
+  @SubscribeMessage('call.signal')
+  callSignal(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    const data = socket.data as Partial<SocketData>;
+    const now = Date.now();
+    if (data.signals) {
+      if (now - data.signals.windowStart > 60_000) data.signals = { windowStart: now, count: 0 };
+      // ICE gathering sends a few dozen candidates; restarts a few more. Floods stop here.
+      if (++data.signals.count > 300) return Promise.resolve({ ok: false, code: 'RATE_LIMITED' });
+    }
+    return this.callOp(socket, schemas.callSignal, body, (principal, input) =>
+      this.calls!.signal(principal, socket.id, input.callId, input.signal),
+    );
   }
 }
 

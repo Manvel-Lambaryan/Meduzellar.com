@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { connection } from 'next/server';
+import { CallProvider } from '../components/calls/call-provider';
+import { realtimeOrigin } from '../server/realtime-origin';
 import { TransitionCoordinator } from './transition-coordinator';
 import './globals.css';
 
@@ -27,7 +29,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
-        <TransitionCoordinator>{children}</TransitionCoordinator>
+        {/* Voice calls (MA-DEC-036) ring and continue on every signed-in page. */}
+        <CallProvider realtimeOrigin={realtimeOrigin()}>
+          <TransitionCoordinator>{children}</TransitionCoordinator>
+        </CallProvider>
       </body>
     </html>
   );

@@ -56,8 +56,18 @@ const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
  * `/api/v1/`, from the exact public origin, and as JSON (or without a body). Cross-site forms
  * cannot send `application/json` without a CORS preflight, which this API never grants.
  */
-export function guardUnsafeMethods(trustedOrigins: string | readonly string[]) {
+export function guardUnsafeMethods(
+  trustedOrigins: string | readonly string[],
+  /**
+   * Routes that take a binary body instead of JSON (MA-DEC-035 voice upload). Their types are
+   * not CORS-safelisted either, so a cross-site page still cannot send them without a preflight.
+   */
+  binary: ReadonlyArray<{ path: RegExp; types: readonly string[] }> = [],
+) {
   const trusted = new Set(typeof trustedOrigins === 'string' ? [trustedOrigins] : trustedOrigins);
+  const bodyAllowed = (path: string, type: string) =>
+    type === 'application/json' ||
+    binary.some((route) => route.path.test(path) && route.types.includes(type));
   return (req: Request, res: Response, next: NextFunction): void => {
     if (safeMethods.has(req.method)) return next();
     const type = String(req.headers['content-type'] ?? '')
@@ -72,7 +82,7 @@ export function guardUnsafeMethods(trustedOrigins: string | readonly string[]) {
       typeof req.headers.origin === 'string' &&
       trusted.has(req.headers.origin) &&
       (hasBody
-        ? type === 'application/json'
+        ? bodyAllowed(req.path, type)
         : req.method === 'DELETE' || type === 'application/json')
     ) {
       return next();

@@ -44,6 +44,13 @@ const { MessageContent } = require('../dist/messenger/content.js');
 const { MessengerLimits } = require('../dist/messenger/limits.js');
 const { OutboxRelay } = require('../dist/messenger/relay.js');
 const { MessengerGateway, Presence, SocketTickets } = require('../dist/messenger/realtime.js');
+const { LocalVoiceStorage } = require('../dist/messenger/voice.js');
+const { CallService, readCallsConfig } = require('../dist/messenger/calls.js');
+const { mkdtempSync, readdirSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+
+const voiceDir = mkdtempSync(path.join(tmpdir(), 'mz-voice-it-'));
 
 const email = new MemoryMailbox();
 let database;
@@ -189,6 +196,7 @@ before(async () => {
     new MessengerLimits(redis),
     presence,
     new ProfileService(database),
+    new LocalVoiceStorage(voiceDir),
   );
   admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
   await admin.connect();
@@ -828,6 +836,472 @@ describe('messages', () => {
     assert.equal(senderView.peerDelivered, 3);
     assert.equal(senderView.peerRead, 2);
     assert.equal(senderView.unread, 0, 'own messages are never unread');
+  });
+});
+
+describe('voice messages (MA-DEC-035)', () => {
+  const marker = Buffer.from(`spoken-${randomUUID()}`);
+  const webm = (extra = Buffer.alloc(0)) =>
+    Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(200, 7), marker, extra]);
+  const voice = (audio, overrides = {}) => ({
+    clientMessageId: randomUUID(),
+    durationMs: 2400,
+    waveform: Buffer.from([10, 200, 255, 0]).toString('base64url'),
+    contentType: 'audio/webm;codecs=opus',
+    audio,
+    ...overrides,
+  });
+
+  test('encrypted at rest; both members hear it; only metadata in the row view and outbox', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const audio = webm();
+    const { message, created } = await messenger.sendVoice(
+      a.principal,
+      conversation.id,
+      voice(audio),
+    );
+    assert.equal(created, true);
+    assert.equal(message.kind, 'voice');
+    assert.equal(message.text, null);
+    assert.deepEqual(message.voice, {
+      durationMs: 2400,
+      waveform: [10, 200, 255, 0],
+      mimeType: 'audio/webm',
+      size: audio.length,
+    });
+    const object = readdirSync(voiceDir).find((name) => name.startsWith(message.id));
+    assert.ok(object, 'the object is stored under the message id');
+    const { readFileSync } = require('node:fs');
+    assert.ok(!readFileSync(path.join(voiceDir, object)).includes(marker), 'audio is encrypted');
+    const { rows } = await admin.query('SELECT * FROM messenger.message WHERE id = $1', [
+      message.id,
+    ]);
+    assert.equal(rows[0].kind, 'VOICE');
+    assert.ok(!Buffer.from(rows[0].ciphertext).includes(marker));
+    const outbox = await admin.query(
+      'SELECT payload::text AS p FROM messenger.outbox_event WHERE aggregate_id = $1',
+      [message.id],
+    );
+    assert.ok(!outbox.rows[0].p.includes('waveform') && outbox.rows[0].p.length < 300);
+    for (const who of [a, b]) {
+      const heard = await messenger.voiceAudio(who.principal, message.id);
+      assert.equal(heard.mimeType, 'audio/webm');
+      assert.ok(heard.data.equals(audio));
+    }
+    const list = await messenger.listConversations(b.principal);
+    assert.equal(list.items.find((c) => c.id === conversation.id).lastMessage.kind, 'voice');
+  });
+
+  test('wrong or disguised formats, outsiders and text messages are refused', async () => {
+    const a = await user();
+    const b = await user();
+    const outsider = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    await assert.rejects(
+      messenger.sendVoice(a.principal, conversation.id, voice(Buffer.from('<html>'.repeat(30)))),
+      is('VALIDATION_FAILED', 'UNSUPPORTED_AUDIO'),
+    );
+    await assert.rejects(
+      messenger.sendVoice(
+        a.principal,
+        conversation.id,
+        voice(webm(), { contentType: 'audio/ogg' }),
+      ),
+      is('VALIDATION_FAILED', 'UNSUPPORTED_AUDIO'),
+    );
+    await assert.rejects(
+      messenger.sendVoice(a.principal, conversation.id, voice(webm(Buffer.alloc(4 * 1024 * 1024)))),
+      is('VALIDATION_FAILED', 'UNSUPPORTED_AUDIO'),
+    );
+    await assert.rejects(
+      messenger.sendVoice(outsider.principal, conversation.id, voice(webm())),
+      is('NOT_FOUND'),
+    );
+    const { message } = await messenger.sendVoice(a.principal, conversation.id, voice(webm()));
+    await assert.rejects(messenger.voiceAudio(outsider.principal, message.id), is('NOT_FOUND'));
+    const text = await messenger.send(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'plain',
+    });
+    await assert.rejects(messenger.voiceAudio(a.principal, text.message.id), is('NOT_FOUND'));
+    await assert.rejects(
+      messenger.edit(a.principal, message.id, { text: 'nope', expectedRevision: 1 }),
+      is('STATE_CONFLICT', 'NOT_EDITABLE'),
+    );
+  });
+
+  test('a retry stores it once; other audio under the same id is refused', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const input = voice(webm());
+    const first = await messenger.sendVoice(a.principal, conversation.id, input);
+    const again = await messenger.sendVoice(a.principal, conversation.id, input);
+    assert.equal(again.created, false);
+    assert.equal(again.message.id, first.message.id);
+    await assert.rejects(
+      messenger.sendVoice(a.principal, conversation.id, {
+        ...input,
+        audio: webm(Buffer.from('x')),
+      }),
+      is('STATE_CONFLICT', 'IDEMPOTENCY_MISMATCH'),
+    );
+    assert.equal(readdirSync(voiceDir).filter((n) => n.startsWith(first.message.id)).length, 1);
+  });
+
+  test('delete for me hides it for one member; delete for everyone erases the audio', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    const { message } = await messenger.sendVoice(a.principal, conversation.id, voice(webm()));
+    await messenger.remove(b.principal, message.id, 'me');
+    await assert.rejects(messenger.voiceAudio(b.principal, message.id), is('NOT_FOUND'));
+    assert.ok(await messenger.voiceAudio(a.principal, message.id));
+    await messenger.remove(a.principal, message.id, 'everyone');
+    await assert.rejects(messenger.voiceAudio(a.principal, message.id), is('NOT_FOUND'));
+    assert.ok(!readdirSync(voiceDir).some((name) => name.startsWith(message.id)), 'object removed');
+    const seen = (await messenger.history(a.principal, conversation.id, { limit: 10 })).items;
+    assert.deepEqual(
+      seen.map((m) => [m.state, m.kind, m.voice]),
+      [['DELETED', 'voice', null]],
+    );
+  });
+
+  test('a block refuses voice like text; without storage voice is unavailable', async () => {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    const before = readdirSync(voiceDir).length;
+    await assert.rejects(
+      messenger.sendVoice(a.principal, conversation.id, voice(webm())),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    assert.equal(readdirSync(voiceDir).length, before, 'no object left behind');
+    const without = new MessengerService(
+      store,
+      new MessageContent(Buffer.from('c3'.repeat(32), 'hex'), 'it-1'),
+      access,
+      new MessengerLimits(redis),
+      presence,
+    );
+    await assert.rejects(
+      without.sendVoice(a.principal, conversation.id, voice(webm())),
+      is('DEPENDENCY_UNAVAILABLE', 'VOICE_UNAVAILABLE'),
+    );
+  });
+});
+
+describe('voice calls (MA-DEC-036)', () => {
+  /** A recording stand-in for the gateway: which socket or account got which event. */
+  const callEvents = [];
+  const online = new Set();
+  let calls;
+  const sent = (filter) =>
+    callEvents.filter(
+      (e) =>
+        (filter.event === undefined || e.event === filter.event) &&
+        (filter.to === undefined || e.to === filter.to) &&
+        (filter.account === undefined || e.account === filter.account),
+    );
+  const row = async (id) =>
+    (
+      await admin.query(
+        'SELECT state, answered_at, connected_at, ended_at FROM messenger.call WHERE id = $1',
+        [id],
+      )
+    ).rows[0];
+  const callEntries = async (principal, conversationId) =>
+    (await messenger.history(principal, conversationId, { limit: 50 })).items.filter(
+      (m) => m.kind === 'call',
+    );
+  async function pair() {
+    const a = await user({ name: 'Caller Person' });
+    const b = await user({ name: 'Callee Person' });
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    online.add(a.principal.accountId);
+    online.add(b.principal.accountId);
+    return { a, b, conversation, aSocket: `sa-${unique()}`, bSocket: `sb-${unique()}` };
+  }
+
+  before(() => {
+    calls = new CallService(
+      redis,
+      store,
+      messenger,
+      new MessengerLimits(redis),
+      readCallsConfig({}, false),
+    );
+    calls.attach({
+      toSocket: (to, event, payload) => callEvents.push({ to, event, payload }),
+      toCallSockets: (account, event, payload) => callEvents.push({ account, event, payload }),
+      hasCallSockets: async (accountId) => online.has(accountId),
+    });
+  });
+
+  test('ring, accept, connect, relay signaling, hang up: one history entry for both', async () => {
+    const { a, b, conversation, aSocket, bSocket } = await pair();
+    const invited = await calls.invite(a.principal, aSocket, conversation.id);
+    assert.equal(invited.state, 'RINGING');
+    assert.equal(invited.resumeToken.length, 43);
+    const ring = sent({ event: 'call.incoming', account: b.principal.accountId }).at(-1);
+    assert.equal(ring.payload.callId, invited.callId);
+    assert.equal(ring.payload.caller.accountId, a.principal.accountId);
+    assert.ok(!JSON.stringify(ring.payload).includes(a.email), 'no private details ring');
+    assert.equal((await row(invited.callId)).state, 'RINGING');
+
+    // Before answering, nobody can push signaling through the call.
+    await assert.rejects(
+      calls.signal(a.principal, aSocket, invited.callId, { kind: 'candidate', candidate: null }),
+      is('STATE_CONFLICT', 'NOT_ANSWERED'),
+    );
+
+    const accepted = await calls.accept(b.principal, bSocket, invited.callId);
+    assert.equal(accepted.caller.accountId, a.principal.accountId);
+    assert.ok(sent({ event: 'call.accepted', to: aSocket }).length === 1);
+    assert.equal(
+      sent({ event: 'call.taken', account: b.principal.accountId }).at(-1).payload.socketId,
+      bSocket,
+    );
+    assert.ok((await row(invited.callId)).answered_at);
+
+    const offer = { kind: 'description', description: { type: 'offer', sdp: 'v=0' } };
+    await calls.signal(a.principal, aSocket, invited.callId, offer);
+    assert.deepEqual(sent({ event: 'call.signal', to: bSocket }).at(-1).payload, {
+      callId: invited.callId,
+      signal: offer,
+    });
+    // Another tab of the callee is not bound to the call and cannot signal or hang up.
+    await assert.rejects(
+      calls.signal(b.principal, 'other-tab', invited.callId, offer),
+      is('NOT_FOUND'),
+    );
+    await assert.rejects(calls.leave(b.principal, 'other-tab', invited.callId), is('NOT_FOUND'));
+
+    await calls.media(a.principal, aSocket, invited.callId, 'connected');
+    await calls.media(b.principal, bSocket, invited.callId, 'connected');
+    const connectedRow = await row(invited.callId);
+    assert.equal(connectedRow.state, 'CONNECTED');
+    assert.ok(connectedRow.connected_at);
+    await sleep(1100);
+    await calls.leave(b.principal, bSocket, invited.callId);
+    const ended = sent({ event: 'call.ended', account: a.principal.accountId }).at(-1).payload;
+    assert.equal(ended.state, 'ENDED');
+    assert.ok(ended.durationMs >= 1000);
+    assert.equal((await row(invited.callId)).state, 'ENDED');
+    assert.equal(await calls.get(invited.callId), null, 'Redis state is released');
+
+    const [mine] = await callEntries(a.principal, conversation.id);
+    const [theirs] = await callEntries(b.principal, conversation.id);
+    assert.equal(mine.mine, true);
+    assert.equal(theirs.mine, false);
+    assert.equal(mine.call.status, 'ENDED');
+    assert.ok(mine.call.durationMs >= 1000);
+    assert.equal(mine.text, null);
+    // Ending twice changes nothing; the timeline keeps one entry.
+    await assert.rejects(calls.leave(a.principal, aSocket, invited.callId), is('NOT_FOUND'));
+    assert.equal((await callEntries(a.principal, conversation.id)).length, 1);
+    // A call entry is a record: it cannot be edited.
+    await assert.rejects(
+      messenger.edit(a.principal, mine.id, { text: 'x', expectedRevision: mine.revision }),
+      is('STATE_CONFLICT', 'NOT_EDITABLE'),
+    );
+  });
+
+  test('decline, cancel, missed, offline and busy are each recorded once', async () => {
+    const first = await pair();
+    const declined = await calls.invite(first.a.principal, first.aSocket, first.conversation.id);
+    await calls.leave(first.b.principal, 'any-callee-tab', declined.callId);
+    assert.equal((await row(declined.callId)).state, 'DECLINED');
+
+    const cancelled = await calls.invite(first.a.principal, first.aSocket, first.conversation.id);
+    // Only the caller's own tab cancels.
+    await assert.rejects(
+      calls.leave(first.a.principal, 'other', cancelled.callId),
+      is('NOT_FOUND'),
+    );
+    await calls.leave(first.a.principal, first.aSocket, cancelled.callId);
+    assert.equal((await row(cancelled.callId)).state, 'CANCELLED');
+
+    const missed = await calls.invite(first.a.principal, first.aSocket, first.conversation.id);
+    await calls.sweep(Date.now() + 46_000);
+    assert.equal((await row(missed.callId)).state, 'MISSED');
+    // Accepting after expiry fails cleanly.
+    await assert.rejects(
+      calls.accept(first.b.principal, first.bSocket, missed.callId),
+      is('NOT_FOUND'),
+    );
+
+    online.delete(first.b.principal.accountId);
+    const offline = await calls.invite(first.a.principal, first.aSocket, first.conversation.id);
+    assert.equal(offline.state, 'MISSED');
+    assert.equal(offline.reason, 'OFFLINE');
+    online.add(first.b.principal.accountId);
+
+    const statuses = (await callEntries(first.b.principal, first.conversation.id)).map(
+      (m) => m.call.status,
+    );
+    assert.deepEqual(statuses, ['DECLINED', 'CANCELLED', 'MISSED', 'MISSED']);
+
+    // Busy: B is in a call with C; A's call to B is recorded as busy and never rings B.
+    const c = await user();
+    online.add(c.principal.accountId);
+    const withC = await messenger.openPrivate(c.principal, first.b.principal.accountId);
+    const ongoing = await calls.invite(c.principal, 'sc', withC.id);
+    const ringsBefore = sent({
+      event: 'call.incoming',
+      account: first.b.principal.accountId,
+    }).length;
+    const busy = await calls.invite(first.a.principal, first.aSocket, first.conversation.id);
+    assert.equal(busy.state, 'BUSY');
+    assert.equal(
+      sent({ event: 'call.incoming', account: first.b.principal.accountId }).length,
+      ringsBefore,
+    );
+    // And the caller cannot start a second call while one is ringing.
+    await assert.rejects(
+      calls.invite(c.principal, 'sc2', withC.id),
+      is('STATE_CONFLICT', 'ALREADY_IN_CALL'),
+    );
+    await calls.leave(c.principal, 'sc', ongoing.callId);
+  });
+
+  test('two people calling each other at once: one call, no deadlock', async () => {
+    const { a, b, conversation, aSocket, bSocket } = await pair();
+    const fromA = await calls.invite(a.principal, aSocket, conversation.id);
+    const fromB = await calls.invite(b.principal, bSocket, conversation.id);
+    assert.equal(fromB.state, 'GLARE');
+    assert.equal(fromB.callId, fromA.callId);
+    await calls.accept(b.principal, bSocket, fromA.callId);
+    await calls.leave(a.principal, aSocket, fromA.callId);
+  });
+
+  test('outsiders, blocks and non-members cannot call, answer or listen in', async () => {
+    const { a, b, conversation, aSocket, bSocket } = await pair();
+    const outsider = await user();
+    online.add(outsider.principal.accountId);
+    await assert.rejects(calls.invite(outsider.principal, 'so', conversation.id), is('NOT_FOUND'));
+
+    const invited = await calls.invite(a.principal, aSocket, conversation.id);
+    await assert.rejects(calls.accept(outsider.principal, 'so', invited.callId), is('NOT_FOUND'));
+    await assert.rejects(calls.accept(a.principal, aSocket, invited.callId), is('NOT_FOUND'));
+    await assert.rejects(calls.leave(outsider.principal, 'so', invited.callId), is('NOT_FOUND'));
+    await assert.rejects(
+      calls.resume(outsider.principal, 'so', invited.callId, 'x'.repeat(43)),
+      is('NOT_FOUND'),
+    );
+    // The resume token is bound to its holder; a wrong one is refused.
+    await assert.rejects(
+      calls.resume(a.principal, 'new', invited.callId, 'y'.repeat(43)),
+      is('NOT_FOUND'),
+    );
+    const resumed = await calls.resume(a.principal, 'new-a', invited.callId, invited.resumeToken);
+    assert.equal(resumed.state, 'RINGING');
+    assert.ok(
+      !callEvents.some((e) => e.account === outsider.principal.accountId || e.to === 'so'),
+      'nothing about the call reaches an unrelated person',
+    );
+
+    // A block during the call ends it at once, and blocks new calls both ways.
+    await calls.accept(b.principal, bSocket, invited.callId);
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    await calls.endBetween([b.principal.accountId, a.principal.accountId]);
+    assert.equal((await row(invited.callId)).state, 'ENDED');
+    await assert.rejects(
+      calls.invite(a.principal, aSocket, conversation.id),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    await assert.rejects(
+      calls.invite(b.principal, bSocket, conversation.id),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+  });
+
+  test('a block while ringing makes answering fail; a lost tab ends the call after a grace period', async () => {
+    const { a, b, conversation, aSocket, bSocket } = await pair();
+    const invited = await calls.invite(a.principal, aSocket, conversation.id);
+    await messenger.setBlock(a.principal, b.principal.accountId, true);
+    await assert.rejects(calls.accept(b.principal, bSocket, invited.callId), is('FORBIDDEN'));
+    assert.equal((await row(invited.callId)).state, 'DECLINED');
+    await messenger.setBlock(a.principal, b.principal.accountId, false);
+
+    const second = await calls.invite(a.principal, aSocket, conversation.id);
+    await calls.accept(b.principal, bSocket, second.callId);
+    await calls.media(a.principal, aSocket, second.callId, 'connected');
+    await calls.socketGone(b.principal.accountId, bSocket);
+    assert.ok(
+      sent({ event: 'call.state', to: aSocket }).some((e) => e.payload.state === 'PEER_AWAY'),
+    );
+    await calls.sweep(Date.now() + 10_000);
+    assert.ok(await calls.get(second.callId), 'a short drop does not end the call');
+    await calls.sweep(Date.now() + 31_000);
+    assert.equal((await row(second.callId)).state, 'ENDED');
+
+    // A ringing caller whose tab closes cancels the call.
+    const third = await calls.invite(a.principal, aSocket, conversation.id);
+    await calls.socketGone(a.principal.accountId, aSocket);
+    assert.equal((await row(third.callId)).state, 'CANCELLED');
+  });
+
+  test('accepted but never connected fails; failure reported by media ends it', async () => {
+    const { a, b, conversation, aSocket, bSocket } = await pair();
+    const invited = await calls.invite(a.principal, aSocket, conversation.id);
+    await calls.accept(b.principal, bSocket, invited.callId);
+    await calls.sweep(Date.now() + 31_000);
+    assert.equal((await row(invited.callId)).state, 'FAILED');
+    const [entry] = await callEntries(a.principal, conversation.id);
+    assert.equal(entry.call.status, 'FAILED');
+    assert.equal(entry.call.durationMs, 0);
+
+    const second = await calls.invite(a.principal, aSocket, conversation.id);
+    await calls.accept(b.principal, bSocket, second.callId);
+    await calls.media(b.principal, bSocket, second.callId, 'failed');
+    assert.equal((await row(second.callId)).state, 'FAILED');
+  });
+
+  test('calling is rate limited per person', async () => {
+    const { a, conversation, aSocket } = await pair();
+    let limited = null;
+    for (let i = 0; i < 8 && !limited; i += 1) {
+      try {
+        const invited = await calls.invite(a.principal, aSocket, conversation.id);
+        if (invited.state === 'RINGING') await calls.leave(a.principal, aSocket, invited.callId);
+      } catch (error) {
+        limited = error;
+      }
+    }
+    assert.equal(limited?.code, 'RATE_LIMITED');
+  });
+
+  test('the gateway refuses call events from a messaging socket', async () => {
+    const a = await user();
+    const gateway = new MessengerGateway(
+      new SocketTickets(redis),
+      presence,
+      access,
+      messenger,
+      calls,
+    );
+    const socket = fakeSocket(a.principal);
+    socket.data.purpose = 'messages';
+    assert.deepEqual(await gateway.callInvite(socket, { conversationId: randomUUID() }), {
+      ok: false,
+      code: 'NOT_FOUND',
+    });
+    socket.data.purpose = 'calls';
+    socket.data.signals = { windowStart: Date.now(), count: 0 };
+    assert.deepEqual(await gateway.callSignal(socket, { callId: 'x', signal: {} }), {
+      ok: false,
+      code: 'VALIDATION_FAILED',
+    });
+    socket.data.signals.count = 300;
+    const flooded = await gateway.callSignal(socket, {
+      callId: randomUUID(),
+      signal: { kind: 'candidate', candidate: null },
+    });
+    assert.deepEqual(flooded, { ok: false, code: 'RATE_LIMITED' });
   });
 });
 

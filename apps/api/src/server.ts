@@ -8,7 +8,9 @@ import { readApiConfig, type ApiConfig } from './config.js';
 import { readIdentityConfig } from './identity/identity.config.js';
 import { connectRedisPubSub } from './identity/protection.js';
 import { loadMessengerConfig } from './messenger/messenger.config.js';
+import { voiceUploadPath } from './messenger/messenger.controller.js';
 import { MessengerIoAdapter } from './messenger/realtime.js';
+import { voiceLimits, voiceMimeTypes } from './messenger/voice.js';
 import { SafeLogger } from './logger.js';
 import { marketplaceEnabled } from './marketplace/enabled.js';
 import { professionalProfileEnabled } from './professional-network/enabled.js';
@@ -57,7 +59,15 @@ export async function createApi(
   if (ingress.kind === 'vercel') app.use(trustVercelEdge());
   if (ingress.kind === 'proxy') app.use(requireWebProxy(ingress.secret));
   if (identity) {
-    app.use(guardUnsafeMethods(identity.trustedOrigins));
+    // Voice messages (MA-DEC-035) post raw audio; only that route accepts audio bodies.
+    const voice = messenger ? [{ path: voiceUploadPath, types: voiceMimeTypes }] : [];
+    app.use(guardUnsafeMethods(identity.trustedOrigins, voice));
+    if (messenger) {
+      app.use(
+        voiceUploadPath,
+        express.raw({ limit: voiceLimits.maxBytes, type: [...voiceMimeTypes] }),
+      );
+    }
     if (marketplace) {
       // Only the upload routes take a larger body; the origin and JSON-only guard above still
       // applies to them. With Blob storage the archive never passes through here.
