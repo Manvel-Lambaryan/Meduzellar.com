@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { activeServerSession, expect, mockApi, setColorScheme, test } from './fixtures';
+import {
+  activeServerSession,
+  expect,
+  mockApi,
+  pendingAccount,
+  setColorScheme,
+  test,
+} from './fixtures';
 
 const term = (code: string, en: string) => ({ code, labels: { en }, active: true });
 
@@ -215,6 +222,8 @@ test('onboarding needs a session: signed out goes to sign-in, steps left to comp
 }) => {
   await page.goto('/onboarding');
   await expect(page).toHaveURL(/\/login$/);
+  // The completion page reads the account in the browser too.
+  await mockApi(page, { 'GET account': { json: pendingAccount } });
   await page
     .context()
     .addCookies([{ name: 'mdz_e2e', value: 'pending', domain: '127.0.0.1', path: '/' }]);
