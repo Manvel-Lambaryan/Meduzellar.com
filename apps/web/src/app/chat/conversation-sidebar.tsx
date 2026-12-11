@@ -276,8 +276,7 @@ export function ConversationItem({
   conversation: Conversation;
   selected: boolean;
 }) {
-  const online =
-    (conversation.kind === 'private' && conversation.peer.online) || conversation.kind === 'ai';
+  const online = conversation.kind === 'private' && conversation.peer.online;
   return (
     <li>
       <Link

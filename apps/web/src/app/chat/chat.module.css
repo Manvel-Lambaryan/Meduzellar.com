@@ -1812,6 +1812,8 @@
 }
 
 .dialog {
+  /* The global reset removes the user agent's auto margins that center a modal dialog. */
+  margin: auto;
   inline-size: min(30rem, calc(100vw - 2rem));
   max-block-size: min(36rem, calc(100dvh - 2rem));
   padding: 0;
@@ -1882,6 +1884,121 @@
 
 .personText .username {
   font-size: 0.875rem;
+}
+
+/* Another person's profile (MA-DEC-034): same dialog, the person in the middle. */
+.personDialog .dialogBody {
+  gap: 0.75rem;
+}
+
+.personHero {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  text-align: center;
+}
+
+.personHero h2 {
+  margin: 0.5rem 0 0;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.personHero p {
+  margin: 0;
+}
+
+.personFacts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.personSection {
+  display: grid;
+  gap: 0.5rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.personSection h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.personDetails {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+}
+
+.personDetails dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.personDetails dd {
+  margin: 0.125rem 0 0;
+}
+
+.personChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.personChips li {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 99rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+}
+
+.personChips li[data-primary] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.personActions {
+  display: flex;
+  justify-content: center;
+}
+
+.personError {
+  display: grid;
+  justify-items: center;
+}
+
+/* Opens the profile from a conversation header or a search result. */
+.personTrigger {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.875rem;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.personTrigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* Chats search (MA-DEC-027): "Chats" and "People" parts of the results, same rows as the list. */

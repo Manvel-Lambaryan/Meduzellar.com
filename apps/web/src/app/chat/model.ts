@@ -71,7 +71,6 @@ export type GroupConversation = Base & {
   membersCanInvite: boolean;
   members: Person[];
   memberCount: number;
-  onlineCount: number;
   icon: 'team' | 'community' | 'palette' | 'layers' | 'support';
   messages: Message[];
 };
@@ -172,15 +171,13 @@ export function subtitle(conversation: Conversation): { text: string; online?: b
       return conversation.peer.online
         ? { text: 'Online', online: true }
         : { text: 'Offline', online: false };
+    // Samples never claim anyone is online: presence is shown only for real people.
     case 'group':
-      return {
-        text: `${conversation.memberCount} members · ${conversation.onlineCount} online`,
-        online: conversation.onlineCount > 0,
-      };
+      return { text: `${conversation.memberCount} members · sample` };
     case 'channel':
       return { text: `${formatCount(conversation.subscribers)} subscribers` };
     case 'ai':
-      return { text: 'Available', online: true };
+      return { text: 'Sample assistant' };
   }
 }
 

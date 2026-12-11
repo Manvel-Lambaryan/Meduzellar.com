@@ -108,7 +108,7 @@ describe('list and header helpers', () => {
 
   it('describes each kind in the header', () => {
     expect(subtitle(privateChat)).toEqual({ text: 'Online', online: true });
-    expect(subtitle(get('meduzellar-team', 'group')).text).toBe('12 members · 4 online');
+    expect(subtitle(get('meduzellar-team', 'group')).text).toBe('12 members · sample');
     expect(subtitle(get('meduzellar-news', 'channel')).text).toBe('1,248 subscribers');
   });
 
