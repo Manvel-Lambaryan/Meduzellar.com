@@ -296,8 +296,9 @@ export class MessengerService {
       this.blockedBetween(null, principal.accountId, accountId),
       this.identity.activeAccounts([accountId]),
     ]);
-    const blockedByThem = blocks.any && !blocks.byFirst;
-    if (!profile || !active.has(accountId) || blockedByThem) throw new MessengerError('NOT_FOUND');
+    // Blocked by them (alone or mutually): they are invisible, as in search.
+    if (!profile || !active.has(accountId) || blocks.bySecond)
+      throw new MessengerError('NOT_FOUND');
     if (!profile.discoverable && !conversation) throw new MessengerError('NOT_FOUND');
     if (blocks.byFirst && !conversation) throw new MessengerError('NOT_FOUND');
 
@@ -352,6 +353,7 @@ export class MessengerService {
     return {
       any: rows.length > 0,
       byFirst: rows.some((row) => row.blockerAccountId === a),
+      bySecond: rows.some((row) => row.blockerAccountId === b),
     };
   }
 

@@ -289,6 +289,9 @@ describe('profiles and people search', () => {
     assert.equal(card.blockedByMe, true);
     assert.equal(card.presence, null);
     assert.equal(card.professional, null);
+    // A mutual block hides them too: they blocked me as well.
+    await messenger.setBlock(blocked.principal, me.principal.accountId, true);
+    await assert.rejects(messenger.person(me.principal, blocked.principal.accountId), notFound);
     // Without a conversation, a person I blocked is not found (as in search).
     const stranger = await user();
     await messenger.setBlock(me.principal, stranger.principal.accountId, true);
