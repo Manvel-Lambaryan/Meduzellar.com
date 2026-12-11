@@ -41,7 +41,8 @@ export interface GoogleConfig {
 }
 
 /**
- * GitHub OAuth App (MA-DEC-020; production since MA-DEC-021). GitHub is OAuth 2.0 without OpenID Connect:
+ * GitHub OAuth App (MA-DEC-020; production since MA-DEC-033, formerly cited as MA-DEC-021).
+ * GitHub is OAuth 2.0 without OpenID Connect:
  * the identity comes from its REST API, the email from the verified-email list.
  */
 export interface GitHubConfig {

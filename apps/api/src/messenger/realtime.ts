@@ -321,7 +321,7 @@ export class MessengerIoAdapter extends IoAdapter {
   constructor(
     app: INestApplicationContext,
     private readonly config: MessengerConfig,
-    private readonly pub: Redis,
+    private readonly clients: { pub: Redis; sub: Redis },
   ) {
     super(app);
   }
@@ -339,7 +339,7 @@ export class MessengerIoAdapter extends IoAdapter {
       cors: { origin: [...allowed], credentials: false },
       allowRequest: (req, callback) => callback(null, allowed.has(req.headers.origin ?? '')),
     } as ServerOptions) as Server;
-    server.adapter(createAdapter(this.pub, this.pub.duplicate()));
+    server.adapter(createAdapter(this.clients.pub, this.clients.sub));
     return server;
   }
 }

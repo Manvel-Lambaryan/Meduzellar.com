@@ -89,10 +89,36 @@ export function classify(error: unknown): OwnerDatabaseError {
   // Interactive transaction could not start in time (maxWait) or ran past its timeout: the
   // database is busy, not broken. Callers answer 503 so clients may retry.
   if (code === 'P2028') return new OwnerDatabaseError('UNAVAILABLE');
+  if (unreachable(error, code, sqlState)) return new OwnerDatabaseError('UNAVAILABLE');
   if (code === 'P2034' || sqlState === '40001' || sqlState === '40P01') {
     return new OwnerDatabaseError('RETRYABLE');
   }
   return new OwnerDatabaseError('FAILED');
+}
+
+// Prisma codes for a server that cannot be reached, timed out, closed the connection or has no
+// free connection slot (P1001, P1002, P1008, P1017, P2037).
+const unreachableCodes = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2037']);
+// PostgreSQL: connection exceptions (class 08), shutdown and start-up (57P01-57P03), and
+// too many connections (53300).
+const unreachableStates = /^(08...|57P0[123]|53300)$/;
+// node-postgres raises these as plain errors, without a code, when the pool cannot connect in
+// time or the server drops the socket. Prisma's adapter passes them through unchanged.
+const unreachableMessages = [
+  'Connection terminated due to connection timeout',
+  'Connection terminated unexpectedly',
+  'timeout exceeded when trying to connect',
+];
+
+// A database that is waking up (for example a Neon cold start) or briefly unreachable is
+// a temporary condition: callers answer 503 so clients may retry, not 500.
+function unreachable(error: unknown, code: unknown, sqlState: string | undefined): boolean {
+  if (typeof code === 'string' && unreachableCodes.has(code)) return true;
+  if (sqlState && unreachableStates.test(sqlState)) return true;
+  const message = (error as { message?: unknown })?.message;
+  return (
+    typeof message === 'string' && unreachableMessages.some((known) => message.includes(known))
+  );
 }
 
 function connectionFor(owner: DatabaseOwner): string {

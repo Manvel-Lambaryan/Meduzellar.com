@@ -235,7 +235,7 @@ describe('identity configuration', () => {
       SMS_ADAPTER: 'none',
       GITHUB_REDIRECT_URI: 'https://meduzellar.com/api/v1/auth/oauth/github/callback',
     };
-    // MA-DEC-021: production may enable GitHub, never with a test host.
+    // MA-DEC-033 (cited as MA-DEC-021 until 2026-12-10): production may enable GitHub, never with a test host.
     expect(readIdentityConfig(production).github).toMatchObject({
       apiBase: 'https://api.github.com',
     });

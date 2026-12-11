@@ -137,7 +137,7 @@ function Flow() {
   const leave = useCallback(
     (status: number) => {
       if (status === 401) router.replace('/login?outcome=expired');
-      else if (status === 403) router.replace('/');
+      else if (status === 403) router.replace(home);
       else return false;
       return true;
     },
@@ -147,7 +147,7 @@ function Flow() {
   const load = useCallback(async () => {
     setFailed(null);
     const audience = await onboardingStatus();
-    if (audience?.audience === 'OFFICE') return router.replace('/');
+    if (audience?.audience === 'OFFICE') return router.replace(home);
     if (audience?.audience === 'UNDECIDED') return router.replace('/account/complete');
     const [catalog, profile] = await Promise.all([
       api<Taxonomy>(network('taxonomy')),
@@ -245,7 +245,7 @@ function Flow() {
           <>
             <p role="alert">{generalMessage(failed)}</p>
             <div className={styles.footer}>
-              <button type="button" className={auth.textButton} onClick={() => router.push('/')}>
+              <button type="button" className={auth.textButton} onClick={() => router.push(home)}>
                 Not now
               </button>
               <button type="button" className={styles.next} onClick={() => void load()}>

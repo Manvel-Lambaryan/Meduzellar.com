@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { isActive } from '../../components/account-access';
-import { applyRegistrationChoice, onboardingStatus } from '../../components/professional-profile';
+import { destinationAfterActivation, home } from '../../components/professional-profile';
 import { readWorkspaceIntent } from '../../components/workspace-intent';
 import { CodeField, maskPhone, Steps, useCountdown, type Step } from './account-parts';
 import {
@@ -120,15 +120,12 @@ export function CompleteAccount({ chatAvailable = false }: { chatAvailable?: boo
 
   useEffect(() => {
     if (!openingChat) return;
-    if (!wasInactive) return router.replace('/home');
-    // The visit that activated a new Individual starts the professional onboarding first,
-    // with the choice made on sign-up (B-03a); every other account goes to /home.
+    if (!wasInactive) return router.replace(home);
+    // The visit that activated the account: a new Individual starts onboarding, everyone
+    // else goes to the Home Page (MA-DEC-032).
     let current = true;
-    void onboardingStatus().then((answer) => {
-      if (!current) return;
-      if (answer?.audience !== 'INDIVIDUAL' || answer.state !== 'NOT_STARTED')
-        return router.replace('/home');
-      void applyRegistrationChoice().finally(() => router.replace('/onboarding'));
+    void destinationAfterActivation().then((destination) => {
+      if (current) router.replace(destination);
     });
     return () => {
       current = false;

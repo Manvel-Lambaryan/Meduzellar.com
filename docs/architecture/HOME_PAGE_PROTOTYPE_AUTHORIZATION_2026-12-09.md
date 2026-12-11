@@ -6,9 +6,9 @@
 
 **Fix (2026-12-10):** the sign-in destination did not follow this decision. After a password sign-in or a provider link, an ACTIVE account went to `/` (Coming Soon) in a production build, and `/marketplace` in development (`activeDestination` in `apps/web/src/components/professional-profile.ts`). After activation, the redirects to `/home` and `/onboarding` raced. Now:
 
-- Sign-in goes to `/home`. Two cases resume first: an open User/Office question goes to `/account/complete`, and professional onboarding that was started and not finished goes to `/onboarding` (B-03a).
+- Sign-in goes to `/home`.
 - The visit that activates a new Individual account goes to `/onboarding`, with the choice made on sign-up (B-03a). Every other account goes to `/home`.
-- Finishing or skipping onboarding is unchanged (B-03a).
+- Finishing or skipping onboarding was unchanged at first. Since [MA-DEC-032](DECISION_REGISTER_HY.md) (later the same day) it also goes to `/home`, and so does every sign-in, without resuming onboarding first.
 
 ## Decision
 

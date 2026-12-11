@@ -109,7 +109,7 @@ export class IdentityModule {
       controllers: [IdentityController],
       providers: [
         { provide: IDENTITY_CONFIG, useValue: config },
-        { provide: REDIS, useFactory: () => connectRedis(config.redisUrl) },
+        { provide: REDIS, useFactory: () => connectRedis(config.redisUrl, 'identity') },
         RedisLifecycle,
         {
           provide: IdentityStore,

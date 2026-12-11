@@ -6,7 +6,7 @@ import express from 'express';
 import { AppModule } from './app.module.js';
 import { readApiConfig, type ApiConfig } from './config.js';
 import { readIdentityConfig } from './identity/identity.config.js';
-import { connectRedis } from './identity/protection.js';
+import { connectRedisPubSub } from './identity/protection.js';
 import { loadMessengerConfig } from './messenger/messenger.config.js';
 import { MessengerIoAdapter } from './messenger/realtime.js';
 import { SafeLogger } from './logger.js';
@@ -45,7 +45,7 @@ export async function createApi(
 
   if (messenger) {
     app.useWebSocketAdapter(
-      new MessengerIoAdapter(app, messenger, connectRedis(messenger.redisUrl)),
+      new MessengerIoAdapter(app, messenger, connectRedisPubSub(messenger.redisUrl)),
     );
   }
   app.useGlobalFilters(new SafeExceptionFilter());

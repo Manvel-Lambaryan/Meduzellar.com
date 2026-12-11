@@ -78,7 +78,7 @@ class MessengerLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
 export class MessengerModule {
   static register(
     config: MessengerConfig,
-    redis: Redis = connectRedis(config.redisUrl),
+    redis: Redis = connectRedis(config.redisUrl, 'messenger'),
   ): DynamicModule {
     return {
       module: MessengerModule,
