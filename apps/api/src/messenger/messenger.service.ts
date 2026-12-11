@@ -2,6 +2,7 @@ import { uuidv7 } from '../identity/crypto.js';
 import type { Principal, PublicName } from '../identity/access.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import type { Message, MessengerProfile } from '../generated/prisma/client.js';
+import type { SharedProfessional } from '../professional-network/public.js';
 import type { MessageContent } from './content.js';
 import { MessengerError } from './errors.js';
 import type { MessengerLimits } from './limits.js';
@@ -15,6 +16,16 @@ export type AccountEligibility = {
   /** Names of ACTIVE accounts, only to create their public profile (MA-DEC-027). */
   publicNames(ids: readonly string[]): Promise<Map<string, PublicName>>;
   activeAccountPage(after: string | null, limit: number): Promise<string[]>;
+  /** Person or organization, for the profile card (MA-DEC-034). */
+  accountTypes(ids: readonly string[]): Promise<Map<string, 'INDIVIDUAL' | 'OFFICE'>>;
+};
+
+/**
+ * Professional Network's read of shared summaries: only people who switched sharing on are
+ * in the answer. Absent when professional profiles are not enabled.
+ */
+export type ProfessionalSummaries = {
+  sharedSummaries(ids: readonly string[]): Promise<Map<string, SharedProfessional>>;
 };
 
 /** At most this many people per search answer (autocomplete). */
@@ -32,6 +43,22 @@ export type ProfileView = {
 };
 
 export type PersonView = { accountId: string; username: string; displayName: string };
+
+/**
+ * A person's Messenger profile as someone else sees it (MA-DEC-034). Presence only for people
+ * who share a conversation and did not block either way; last seen only when the person
+ * allows it. No email, phone or account state, ever.
+ */
+export type PersonCardView = PersonView & {
+  accountType: 'INDIVIDUAL' | 'OFFICE' | null;
+  /** Null when the viewer may not see presence (no conversation, or a block either way). */
+  presence: { online: boolean; lastSeenAt: string | null } | null;
+  /** Null when the person shares nothing or professional profiles are off. */
+  professional: SharedProfessional | null;
+  /** The private conversation between the two, if there is one. */
+  conversationId: string | null;
+  blockedByMe: boolean;
+};
 
 export type MessageView = {
   id: string;
@@ -93,6 +120,7 @@ export class MessengerService {
     private readonly identity: AccountEligibility,
     private readonly limits: MessengerLimits,
     private readonly presence: PresenceReader,
+    private readonly professional: ProfessionalSummaries | null = null,
   ) {}
 
   // ─── profiles and people ───────────────────────────────────────────────────
@@ -245,6 +273,57 @@ export class MessengerService {
         })),
       nextCursor:
         pageable && rows.length > searchPageSize && last ? `${last.rank}:${last.username}` : null,
+    };
+  }
+
+  /**
+   * Another person's profile card (MA-DEC-034). Visible when the person is discoverable or
+   * already shares a private conversation with the viewer, the account is ACTIVE, and the
+   * person did not block the viewer; otherwise 404, exactly like someone who does not exist.
+   * Someone the viewer blocked stays visible from their shared conversation, without presence
+   * or professional details. Rate-limited like search.
+   */
+  async person(principal: Principal, accountId: string): Promise<PersonCardView> {
+    await this.limits.consume('search', principal.accountId);
+    await this.limits.consume('searchHour', principal.accountId);
+    if (accountId === principal.accountId) throw new MessengerError('NOT_FOUND');
+    const pairKey = [principal.accountId, accountId].sort().join(':');
+    const [profile, conversation, blocks, active] = await Promise.all([
+      this.store.read((client) => client.messengerProfile.findUnique({ where: { accountId } })),
+      this.store.read((client) =>
+        client.conversation.findUnique({ where: { pairKey }, select: { id: true } }),
+      ),
+      this.blockedBetween(null, principal.accountId, accountId),
+      this.identity.activeAccounts([accountId]),
+    ]);
+    const blockedByThem = blocks.any && !blocks.byFirst;
+    if (!profile || !active.has(accountId) || blockedByThem) throw new MessengerError('NOT_FOUND');
+    if (!profile.discoverable && !conversation) throw new MessengerError('NOT_FOUND');
+    if (blocks.byFirst && !conversation) throw new MessengerError('NOT_FOUND');
+
+    const open = !blocks.any;
+    const [types, online, shared] = await Promise.all([
+      this.identity.accountTypes([accountId]),
+      open && conversation ? this.presence.online([accountId]) : Promise.resolve(null),
+      open && this.professional
+        ? this.professional.sharedSummaries([accountId])
+        : Promise.resolve(null),
+    ]);
+    const isOnline = online?.has(accountId) ?? false;
+    return {
+      accountId,
+      username: profile.username,
+      displayName: profile.displayName,
+      accountType: types.get(accountId) ?? null,
+      presence: online
+        ? {
+            online: isOnline,
+            lastSeenAt: !isOnline && profile.showLastSeen ? iso(profile.lastSeenAt) : null,
+          }
+        : null,
+      professional: shared?.get(accountId) ?? null,
+      conversationId: conversation?.id ?? null,
+      blockedByMe: blocks.byFirst,
     };
   }
 

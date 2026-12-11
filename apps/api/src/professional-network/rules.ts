@@ -46,6 +46,8 @@ export const profilePatch = z
     openToWork: z.boolean(),
     openToFreelance: z.boolean(),
     openToCollaboration: z.boolean(),
+    /** MA-DEC-034: show status, specializations and skills in Messenger. */
+    shareInMessenger: z.boolean(),
     step: z.number().int().min(1).max(5),
   })
   .partial()

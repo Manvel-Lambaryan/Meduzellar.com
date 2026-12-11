@@ -14,6 +14,21 @@ export type ProfileView = {
 
 export type PersonView = { accountId: string; username: string; displayName: string };
 
+export type SharedTerm = { code: string; label: string };
+
+/** Another person's profile card (MA-DEC-034): only public details, presence for contacts. */
+export type PersonCard = PersonView & {
+  accountType: 'INDIVIDUAL' | 'OFFICE' | null;
+  presence: { online: boolean; lastSeenAt: string | null } | null;
+  professional: {
+    status: SharedTerm | null;
+    specializations: Array<SharedTerm & { level: SharedTerm | null; primary: boolean }>;
+    skills: SharedTerm[];
+  } | null;
+  conversationId: string | null;
+  blockedByMe: boolean;
+};
+
 export type MessageView = {
   id: string;
   conversationId: string;

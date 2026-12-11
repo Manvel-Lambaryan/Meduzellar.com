@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { IdentityError } from '../identity/errors.js';
 import type { OwnerDatabaseService } from '../owner-database.service.js';
 import { orphanedSpecializations, type ProfilePatch } from './rules.js';
+import { levels, skills, specializations, statuses, type Term } from './taxonomy.js';
 
 export type OnboardingState = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'SKIPPED';
 
@@ -17,6 +18,8 @@ export type Profile = {
   openToWork: boolean;
   openToFreelance: boolean;
   openToCollaboration: boolean;
+  /** MA-DEC-034: whether Messenger shows the shared summary to other people. */
+  shareInMessenger: boolean;
   /** 0 until the first save. */
   version: number;
 };
@@ -33,8 +36,37 @@ const emptyProfile: Profile = {
   openToWork: false,
   openToFreelance: false,
   openToCollaboration: false,
+  shareInMessenger: false,
   version: 0,
 };
+
+/** A taxonomy term as other people see it: its code and English label. */
+export type SharedTerm = { code: string; label: string };
+
+/**
+ * The part of a professional profile its owner chose to show in Messenger (MA-DEC-034):
+ * status, specializations with level, and skills. Never work preferences or availability.
+ */
+export type SharedProfessional = {
+  status: SharedTerm | null;
+  specializations: Array<SharedTerm & { level: SharedTerm | null; primary: boolean }>;
+  skills: SharedTerm[];
+};
+
+const labelled = (terms: readonly Term[]) => {
+  const byCode = new Map(terms.map((term) => [term.code, term.labels.en]));
+  return (code: string | null): SharedTerm | null => {
+    const label = code ? byCode.get(code) : undefined;
+    return code && label ? { code, label } : null;
+  };
+};
+const statusTerm = labelled(statuses);
+const levelTerm = labelled(levels);
+const specializationTerm = labelled(specializations);
+const skillTerm = labelled(skills);
+
+/** At most this many skills leave the profile in a shared summary. */
+const sharedSkills = 12;
 
 const include = {
   specializations: { orderBy: { position: 'asc' } },
@@ -61,6 +93,7 @@ function present(row: Row | null): Profile {
     openToWork: row.openToWork,
     openToFreelance: row.openToFreelance,
     openToCollaboration: row.openToCollaboration,
+    shareInMessenger: row.shareInMessenger,
     version: row.version,
   };
 }
@@ -81,6 +114,34 @@ export class ProfileService {
   async read(accountId: string): Promise<Profile> {
     return this.database.withOwner('professional_network', async (client) =>
       present(await client.professionalProfile.findUnique({ where: { accountId }, include })),
+    );
+  }
+
+  /**
+   * The shared summaries of the given accounts: only profiles whose owner switched sharing on
+   * (MA-DEC-034); everyone else is simply absent. The caller decides who may ask (Messenger
+   * asks only for people the viewer may see).
+   */
+  async sharedSummaries(accountIds: readonly string[]): Promise<Map<string, SharedProfessional>> {
+    if (!accountIds.length) return new Map();
+    const rows = await this.database.withOwner('professional_network', (client) =>
+      client.professionalProfile.findMany({
+        where: { accountId: { in: [...accountIds] }, shareInMessenger: true },
+        include,
+      }),
+    );
+    return new Map(
+      rows.map((row) => [
+        row.accountId,
+        {
+          status: statusTerm(row.status),
+          specializations: row.specializations.flatMap((item) => {
+            const term = specializationTerm(item.code);
+            return term ? [{ ...term, level: levelTerm(item.level), primary: item.isPrimary }] : [];
+          }),
+          skills: row.skills.flatMap((item) => skillTerm(item.code) ?? []).slice(0, sharedSkills),
+        },
+      ]),
     );
   }
 
@@ -110,6 +171,7 @@ export class ProfileService {
         openToWork: patch.openToWork ?? current.openToWork,
         openToFreelance: patch.openToFreelance ?? current.openToFreelance,
         openToCollaboration: patch.openToCollaboration ?? current.openToCollaboration,
+        shareInMessenger: patch.shareInMessenger ?? current.shareInMessenger,
       };
       if (!row) {
         // A concurrent first save fails on the primary key and answers 409.

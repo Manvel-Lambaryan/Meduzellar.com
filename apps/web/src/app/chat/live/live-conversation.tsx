@@ -17,6 +17,7 @@ import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import type { ConversationView } from './api';
 import { useMessenger, type Connection } from './messenger-state';
+import { PersonProfileDialog } from './person-profile';
 import { ProfileSetup } from './people';
 import { presenceText, receiptLabel, receiptOf, timeOf, type Entry } from './thread';
 
@@ -125,6 +126,7 @@ function LiveHeader({
 }) {
   const { announce } = useChat();
   const peer = conversation.peer;
+  const [profileOpen, setProfileOpen] = useState(false);
   const [, tick] = useState(0);
   // "Last seen 3 min ago" stays true while the conversation is open.
   useEffect(() => {
@@ -136,15 +138,34 @@ function LiveHeader({
       <Link href="/chat" className={styles.back} aria-label="Back to chats" scroll={false}>
         <Icon name="back" />
       </Link>
-      <Avatar
-        name={peer.displayName}
-        online={peer.online}
-        size="large"
-        tone={toneOf(peer.displayName)}
-      />
+      {/* The avatar repeats the name button below, for pointer users only. */}
+      <button
+        type="button"
+        className={styles.personTrigger}
+        style={{ flex: 'none' }}
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={() => setProfileOpen(true)}
+      >
+        <Avatar
+          name={peer.displayName}
+          online={peer.online}
+          size="large"
+          tone={toneOf(peer.displayName)}
+        />
+      </button>
       <div className={styles.conversationTitle}>
         <h2 id={`${conversation.id}-title`} tabIndex={-1} ref={headingRef}>
-          {peer.displayName}
+          <button
+            type="button"
+            className={styles.personTrigger}
+            aria-haspopup="dialog"
+            aria-label={`${peer.displayName}, view profile`}
+            data-testid="peer-profile-button"
+            onClick={() => setProfileOpen(true)}
+          >
+            {peer.displayName}
+          </button>
         </h2>
         <p data-testid="peer-status">
           <span
@@ -183,6 +204,9 @@ function LiveHeader({
         </button>
         <MoreMenu conversation={conversation} />
       </div>
+      {profileOpen ? (
+        <PersonProfileDialog person={peer} onClose={() => setProfileOpen(false)} />
+      ) : null}
     </header>
   );
 }

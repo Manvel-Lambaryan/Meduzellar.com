@@ -38,6 +38,8 @@ type Draft = {
   openToWork: boolean;
   openToFreelance: boolean;
   openToCollaboration: boolean;
+  /** MA-DEC-034: status, specializations and skills on the Messenger profile; off by default. */
+  shareInMessenger: boolean;
 };
 type Profile = Draft & { onboardingState: OnboardingState; step: number; version: number };
 
@@ -72,6 +74,7 @@ const toDraft = (profile: Profile): Draft => ({
   openToWork: profile.openToWork,
   openToFreelance: profile.openToFreelance,
   openToCollaboration: profile.openToCollaboration,
+  shareInMessenger: profile.shareInMessenger,
 });
 
 function Choice({
@@ -623,6 +626,21 @@ function Flow() {
               </div>
             ))}
           </dl>
+        ) : null}
+        {step === 5 ? (
+          <fieldset className={styles.chips} aria-describedby="share-in-messenger-hint">
+            <legend>Messenger</legend>
+            <Choice
+              checked={draft.shareInMessenger}
+              onChange={() => update({ shareInMessenger: !draft.shareInMessenger })}
+            >
+              Show my status, specializations and skills on my Messenger profile
+            </Choice>
+            <p id="share-in-messenger-hint">
+              Off unless you switch it on. People who can find you in Messenger will see these
+              details. Your work preferences and availability always stay private.
+            </p>
+          </fieldset>
         ) : null}
       </div>
 

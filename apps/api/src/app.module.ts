@@ -25,7 +25,9 @@ export class AppModule {
       imports: [
         DatabaseModule,
         ...(identity ? [IdentityModule.register(identity)] : []),
-        ...(identity && messenger ? [MessengerModule.register(messenger)] : []),
+        ...(identity && messenger
+          ? [MessengerModule.register(messenger, undefined, professionalProfile)]
+          : []),
         ...(identity && professionalProfile ? [ProfileModule] : []),
         ...(identity && marketplace ? [MarketplaceModule] : []),
       ],

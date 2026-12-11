@@ -277,6 +277,39 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
     };
   }
 
+  // A person card (MA-DEC-034): Arman shares professional details; Tiko shares nothing.
+  const card = /^\/api\/v1\/messenger\/people\/([0-9a-f-]{36})$/.exec(pathname);
+  if (method === 'GET' && card) {
+    const person = directory.find((item) => item.accountId === card[1]);
+    if (!person) return { status: 404, json: { error: { code: 'NOT_FOUND' } } };
+    const contact = person.accountId === peerId;
+    return {
+      json: {
+        person: {
+          ...person,
+          accountType: 'INDIVIDUAL',
+          presence: contact ? { online: true, lastSeenAt: null } : null,
+          professional: contact
+            ? {
+                status: { code: 'professional', label: 'Professional' },
+                specializations: [
+                  {
+                    code: 'backend-developer',
+                    label: 'Backend Developer',
+                    level: { code: 'senior', label: 'Senior' },
+                    primary: true,
+                  },
+                ],
+                skills: [{ code: 'typescript', label: 'TypeScript' }],
+              }
+            : null,
+          conversationId: contact ? liveChat.id : null,
+          blockedByMe: false,
+        },
+      },
+    };
+  }
+
   if (method === 'GET' && pathname === '/api/v1/messenger/profile')
     return {
       json: {

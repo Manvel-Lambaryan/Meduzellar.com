@@ -135,6 +135,17 @@ export class MessengerController {
     return this.messenger.searchPeople(principal, parse(schemas.search, query));
   }
 
+  /** Another person's profile card (MA-DEC-034); 404 for anyone the caller may not see. */
+  @Get('messenger/people/:accountId')
+  async person(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('accountId') accountId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    return { person: await this.messenger.person(principal, id(accountId)) };
+  }
+
   @Post('messenger/socket-tickets')
   @HttpCode(201)
   async socketTicket(

@@ -14,6 +14,7 @@ import { Avatar, toneOf } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import { usernamePattern, type PersonView, type Result } from './api';
+import { PersonProfileDialog } from './person-profile';
 import { useMessenger } from './messenger-state';
 
 /**
@@ -353,6 +354,7 @@ function PeopleSearch({ onOpened }: { onOpened: () => void }) {
   const [query, setQuery] = useState('');
   const { state, more } = usePeopleSearch(query);
   const { opening, problem, open } = useOpenPerson(onOpened);
+  const [viewing, setViewing] = useState<PersonView | null>(null);
   const fieldId = useId();
   const hintId = useId();
 
@@ -392,11 +394,20 @@ function PeopleSearch({ onOpened }: { onOpened: () => void }) {
         <ul className={styles.people}>
           {state.items.map((person) => (
             <li key={person.accountId}>
-              <Avatar name={person.displayName} tone={toneOf(person.displayName)} />
-              <span className={styles.personText}>
-                <span className={styles.itemName}>{person.displayName}</span>
-                <span className={styles.username}>@{person.username}</span>
-              </span>
+              <button
+                type="button"
+                className={styles.personTrigger}
+                aria-haspopup="dialog"
+                aria-label={`${person.displayName}, @${person.username}, view profile`}
+                data-testid="person-profile-open"
+                onClick={() => setViewing(person)}
+              >
+                <Avatar name={person.displayName} tone={toneOf(person.displayName)} />
+                <span className={styles.personText}>
+                  <span className={styles.itemName}>{person.displayName}</span>
+                  <span className={styles.username}>@{person.username}</span>
+                </span>
+              </button>
               <button
                 type="button"
                 className={styles.primaryButton}
@@ -414,6 +425,16 @@ function PeopleSearch({ onOpened }: { onOpened: () => void }) {
         <button type="button" className={styles.loadOlder} onClick={() => void more()}>
           Show more
         </button>
+      ) : null}
+      {viewing ? (
+        <PersonProfileDialog
+          person={viewing}
+          onClose={() => setViewing(null)}
+          onMessage={(person) => {
+            setViewing(null);
+            void open(person);
+          }}
+        />
       ) : null}
     </div>
   );

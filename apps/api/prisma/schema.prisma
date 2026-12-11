@@ -365,6 +365,8 @@ model ProfessionalProfile {
   openToWork          Boolean  @default(false) @map("open_to_work")
   openToFreelance     Boolean  @default(false) @map("open_to_freelance")
   openToCollaboration Boolean  @default(false) @map("open_to_collaboration")
+  /// MA-DEC-034: status, specializations and skills shown in Messenger; off by default.
+  shareInMessenger    Boolean  @default(false) @map("share_in_messenger")
   version             Int      @default(1)
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)

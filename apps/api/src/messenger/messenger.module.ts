@@ -15,6 +15,7 @@ import { MessageContent } from './content.js';
 import { MESSENGER_LIMITS, MessengerController, OUTBOX_RELAY } from './messenger.controller.js';
 import type { MessengerConfig } from './messenger.config.js';
 import { MessengerLimits } from './limits.js';
+import { ProfileService } from '../professional-network/public.js';
 import { MessengerService } from './messenger.service.js';
 import {
   MESSENGER_ACCESS,
@@ -79,6 +80,7 @@ export class MessengerModule {
   static register(
     config: MessengerConfig,
     redis: Redis = connectRedis(config.redisUrl, 'messenger'),
+    professionalProfiles = false,
   ): DynamicModule {
     return {
       module: MessengerModule,
@@ -96,12 +98,19 @@ export class MessengerModule {
         { provide: SOCKET_TICKETS, useFactory: () => new SocketTickets(redis) },
         {
           provide: MESSENGER_SERVICE,
-          inject: [MessengerStore, MESSENGER_ACCESS, MESSENGER_LIMITS, PRESENCE],
+          inject: [
+            MessengerStore,
+            MESSENGER_ACCESS,
+            MESSENGER_LIMITS,
+            PRESENCE,
+            OwnerDatabaseService,
+          ],
           useFactory: (
             store: MessengerStore,
             access: IdentityAccess,
             limits: MessengerLimits,
             presence: Presence,
+            database: OwnerDatabaseService,
           ) =>
             new MessengerService(
               store,
@@ -109,6 +118,8 @@ export class MessengerModule {
               access,
               limits,
               presence,
+              // Shared professional summaries (MA-DEC-034), only where B-03a is enabled.
+              professionalProfiles ? new ProfileService(database) : null,
             ),
         },
         MessengerGateway,

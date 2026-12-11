@@ -16,7 +16,10 @@ Object.assign(process.env, {
   MDZ_DATABASE_LOCAL: '1',
   MDZ_DATABASE_IDENTITY_URL: 'postgresql://mdz_api_identity@127.0.0.1:5432/meduzellar_test',
   MDZ_DATABASE_MESSENGER_URL: 'postgresql://mdz_api_messenger@127.0.0.1:5432/meduzellar_test',
-  MDZ_DATABASE_API_OWNER_POOLS: '2',
+  // Shared professional summaries on person cards (MA-DEC-034).
+  MDZ_DATABASE_PROFESSIONAL_NETWORK_URL:
+    'postgresql://mdz_api_professional_network@127.0.0.1:5432/meduzellar_test',
+  MDZ_DATABASE_API_OWNER_POOLS: '3',
   MDZ_DATABASE_OWNER_POOL_MAX: '4',
   MDZ_DATABASE_CONNECTION_LIMIT: '20',
   MDZ_DATABASE_API_REPLICAS: '1',
@@ -36,6 +39,7 @@ const { MemoryMailbox } = require('../dist/notifications/messaging.js');
 const { readIdentityConfig } = require('../dist/identity/identity.config.js');
 const { MessengerStore } = require('../dist/messenger/store.js');
 const { MessengerService } = require('../dist/messenger/messenger.service.js');
+const { ProfileService } = require('../dist/professional-network/profile.service.js');
 const { MessageContent } = require('../dist/messenger/content.js');
 const { MessengerLimits } = require('../dist/messenger/limits.js');
 const { OutboxRelay } = require('../dist/messenger/relay.js');
@@ -64,7 +68,7 @@ const is = (code, reason) => (error) =>
   error?.code === code && (reason === undefined || error.reason === reason);
 
 /** A real ACTIVE account with a FULL session, and (optionally) a Messenger profile. */
-async function user({ profile = true, name, givenName, familyName } = {}) {
+async function user({ profile = true, name, givenName, familyName, intent } = {}) {
   counter += 1;
   const address = `msg-${unique()}@example.com`;
   const phone = `+37491${String(counter).padStart(6, '0').slice(-6)}`;
@@ -76,6 +80,7 @@ async function user({ profile = true, name, givenName, familyName } = {}) {
       consentVersion: 1,
       ...(givenName ? { givenName } : {}),
       ...(familyName ? { familyName } : {}),
+      ...(intent ? { intent } : {}),
     },
     ctx(),
   );
@@ -183,6 +188,7 @@ before(async () => {
     access,
     new MessengerLimits(redis),
     presence,
+    new ProfileService(database),
   );
   admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
   await admin.connect();
@@ -222,6 +228,105 @@ describe('profiles and people search', () => {
     // LIKE wildcards are literal: "%" does not match everyone.
     const wildcard = await messenger.searchPeople(me.principal, { q: '%%%' });
     assert.equal(wildcard.items.length, 0);
+  });
+
+  test('a person card shows only public details, presence only to contacts (MA-DEC-034)', async () => {
+    const me = await user();
+    const office = await user({ name: 'Acme Office', intent: 'OFFICE' });
+    const card = await messenger.person(me.principal, office.principal.accountId);
+    assert.deepEqual(card, {
+      accountId: office.principal.accountId,
+      username: office.username,
+      displayName: 'Acme Office',
+      accountType: 'OFFICE',
+      presence: null,
+      professional: null,
+      conversationId: null,
+      blockedByMe: false,
+    });
+    const serialized = JSON.stringify(card);
+    assert.ok(!serialized.includes(office.email) && !serialized.includes(office.phone));
+
+    // A conversation makes them contacts: presence appears, offline with no last seen yet.
+    const conversation = await messenger.openPrivate(me.principal, office.principal.accountId);
+    const contact = await messenger.person(me.principal, office.principal.accountId);
+    assert.equal(contact.conversationId, conversation.id);
+    assert.deepEqual(contact.presence, { online: false, lastSeenAt: null });
+    await presence.connect(office.principal.accountId, `s-${unique()}`);
+    assert.deepEqual((await messenger.person(me.principal, office.principal.accountId)).presence, {
+      online: true,
+      lastSeenAt: null,
+    });
+  });
+
+  test('a person card is 404 for self, hidden, blocking or missing people', async () => {
+    const me = await user();
+    const hidden = await user();
+    await messenger.saveProfile(hidden.principal, {
+      username: hidden.username,
+      displayName: 'Hidden Person',
+      discoverable: false,
+      showLastSeen: false,
+    });
+    const notFound = is('NOT_FOUND');
+    await assert.rejects(messenger.person(me.principal, me.principal.accountId), notFound);
+    await assert.rejects(messenger.person(me.principal, hidden.principal.accountId), notFound);
+    await assert.rejects(messenger.person(me.principal, randomUUID()), notFound);
+    const noProfile = await user({ profile: false });
+    await assert.rejects(messenger.person(me.principal, noProfile.principal.accountId), notFound);
+
+    // Someone who blocked me is invisible, even with a shared conversation.
+    const blocker = await user();
+    await messenger.openPrivate(me.principal, blocker.principal.accountId);
+    await messenger.setBlock(blocker.principal, me.principal.accountId, true);
+    await assert.rejects(messenger.person(me.principal, blocker.principal.accountId), notFound);
+
+    // Someone I blocked stays visible from our conversation, without presence or details.
+    const blocked = await user();
+    await messenger.openPrivate(me.principal, blocked.principal.accountId);
+    await messenger.setBlock(me.principal, blocked.principal.accountId, true);
+    const card = await messenger.person(me.principal, blocked.principal.accountId);
+    assert.equal(card.blockedByMe, true);
+    assert.equal(card.presence, null);
+    assert.equal(card.professional, null);
+    // Without a conversation, a person I blocked is not found (as in search).
+    const stranger = await user();
+    await messenger.setBlock(me.principal, stranger.principal.accountId, true);
+    await assert.rejects(messenger.person(me.principal, stranger.principal.accountId), notFound);
+  });
+
+  test('professional details appear only after their owner switches sharing on', async () => {
+    const me = await user();
+    const pro = await user({ name: 'Pro Person', intent: 'USER' });
+    const profiles = new ProfileService(database);
+    const saved = await profiles.save(pro.principal.accountId, 0, {
+      status: 'professional',
+      categories: ['software'],
+      specializations: [{ code: 'backend-developer', level: 'senior', primary: true }],
+      skills: ['typescript'],
+      openToWork: true,
+    });
+    assert.equal(saved.shareInMessenger, false, 'sharing is off by default');
+    const before = await messenger.person(me.principal, pro.principal.accountId);
+    assert.equal(before.professional, null);
+    assert.equal(before.accountType, 'INDIVIDUAL');
+
+    await profiles.save(pro.principal.accountId, saved.version, { shareInMessenger: true });
+    const after = await messenger.person(me.principal, pro.principal.accountId);
+    assert.deepEqual(after.professional, {
+      status: { code: 'professional', label: 'Professional' },
+      specializations: [
+        {
+          code: 'backend-developer',
+          label: 'Backend Developer',
+          level: { code: 'senior', label: 'Senior' },
+          primary: true,
+        },
+      ],
+      skills: [{ code: 'typescript', label: 'TypeScript' }],
+    });
+    // Work preferences and availability are never shared.
+    assert.ok(!JSON.stringify(after).includes('openToWork'));
   });
 
   test('usernames are unique', async () => {
