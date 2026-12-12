@@ -837,6 +837,8 @@
 }
 
 .messages {
+  /* Contains the hidden labels of its messages, or they would make the panel itself scroll. */
+  position: relative;
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;

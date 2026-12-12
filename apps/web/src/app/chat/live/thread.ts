@@ -120,6 +120,17 @@ export function mergeMessages(entries: Entry[], incoming: MessageView[]): Entry[
   return refreshQuotes(order([...byId.values()]), touched);
 }
 
+/** Pending copies of messages that are stored now but lie outside the loaded window. */
+export function withoutPending(entries: Entry[], stored: MessageView[]): Entry[] {
+  const ids = new Set(
+    stored.flatMap((message) =>
+      message.clientMessageId ? [pendingId(message.clientMessageId)] : [],
+    ),
+  );
+  const rest = entries.filter((entry) => !ids.has(entry.id));
+  return rest.length === entries.length ? entries : rest;
+}
+
 /**
  * Changes to messages this screen may not hold: known ones are updated, unknown ones only
  * refresh their quotes. Adding them would leave a hole in the loaded window.

@@ -41,6 +41,7 @@ import {
   upsertConversation,
   withMessage,
   withoutMessage,
+  withoutPending,
   withReactions,
   withReceipt,
   type Entry,
@@ -68,6 +69,8 @@ export type Thread = {
   hasNewer: boolean;
   loadingOlder: boolean;
   loadingNewer: boolean;
+  /** Changes whenever the window is replaced: a page asked for by an older one is dropped. */
+  window: number;
   /** Where asking for missed edits, deletions and reactions continues (MA-DEC-037). */
   changeCursor: string | null;
   /** What was read when the conversation was opened: "New messages" goes after it. */
@@ -185,6 +188,7 @@ const emptyThread: Thread = {
   loadingNewer: false,
   changeCursor: null,
   openedAt: null,
+  window: 0,
 };
 
 const pageSize = 50;
@@ -229,6 +233,7 @@ export function MessengerProvider({
   /** A jump that fills this conversation itself: opening it must not load the newest page. */
   const jumping = useRef<{ conversationId: string; until: number } | null>(null);
   const jumpNonce = useRef(0);
+  const windows = useRef(0);
   /** One send at a time per conversation, so messages are stored in the order written. */
   const queues = useRef(new Map<string, Promise<void>>());
   /** Drafts the server does not have yet. */
@@ -374,21 +379,24 @@ export function MessengerProvider({
         threadsRef.current = { ...threadsRef.current, [conversationId]: next };
         updateThread(conversationId, change);
       };
+      // Fixed at the start: a message arriving meanwhile must not hide the ones before it.
+      let after = newestStored(threadsRef.current[conversationId]?.entries ?? []);
       for (let page = 0; page < 20; page++) {
         const thread = threadsRef.current[conversationId];
         if (!thread || thread.hasNewer) break;
         const result = await call<HistoryPage>(
-          `conversations/${conversationId}/messages?after=${newestStored(thread.entries)}&limit=100`,
+          `conversations/${conversationId}/messages?after=${after}&limit=100`,
         );
         if (!result.ok) return;
         apply((current) => {
-          if (current.hasNewer) return current;
+          if (current.hasNewer || current.window !== thread.window) return current;
           const { entries, dropped } = trimmed(
             mergeMessages(current.entries, result.data.items),
             'oldest',
           );
           return { ...current, entries, hasMore: current.hasMore || dropped };
         });
+        after = result.data.items.at(-1)?.sequence ?? after;
         if (!result.data.hasMore) break;
       }
       for (let page = 0; page < 20; page++) {
@@ -415,6 +423,32 @@ export function MessengerProvider({
     [updateThread],
   );
 
+  /**
+   * New messages at the end of a conversation, the viewer's own or the other person's. They
+   * join the window only where it reaches the end; what lies between is asked for first, so
+   * the list never hides a hole.
+   */
+  const addNewest = useCallback(
+    (conversationId: string, messages: MessageView[]) => {
+      const open = threadsRef.current[conversationId];
+      const first = messages[0];
+      if (!open || !first) return;
+      if (open.status === 'ready' && !open.hasNewer) {
+        const cleared = conversationsRef.current.find((item) => item.id === conversationId);
+        const newest = newestStored(open.entries) || (cleared?.clearedSequence ?? 0);
+        if (first.sequence > newest + 1) void catchUp(conversationId);
+      }
+      updateThread(conversationId, (thread) => ({
+        ...thread,
+        entries:
+          thread.status === 'ready' && !thread.hasNewer
+            ? mergeMessages(thread.entries, messages)
+            : withoutPending(thread.entries, messages),
+      }));
+    },
+    [catchUp, updateThread],
+  );
+
   const deliver = useCallback(
     async (
       conversationId: string,
@@ -437,10 +471,7 @@ export function MessengerProvider({
         );
         if (result.ok) {
           const message = result.data.message;
-          updateThread(conversationId, (thread) => ({
-            ...thread,
-            entries: mergeMessages(thread.entries, [message]),
-          }));
+          addNewest(conversationId, [message]);
           updateConversation(conversationId, (conversation) =>
             withMessage(conversation, message, message.sequence > conversation.lastSequence),
           );
@@ -473,7 +504,7 @@ export function MessengerProvider({
         return;
       }
     },
-    [announce, refreshConversation, signedOut, updateConversation, updateThread],
+    [addNewest, announce, refreshConversation, signedOut, updateConversation, updateThread],
   );
 
   /** Queues a send behind the ones before it in the same conversation. */
@@ -628,17 +659,7 @@ export function MessengerProvider({
 
     socket.on('message.created', ({ message }: { message: MessageView }) => {
       const id = message.conversationId;
-      const open = threadsRef.current[id];
-      if (open?.status === 'ready' && !open.hasNewer) {
-        // Something between the last message and this one never arrived: ask for it.
-        const newest = newestStored(open.entries);
-        if (newest && message.sequence > newest + 1) void catchUp(id);
-        updateThread(id, (thread) =>
-          thread.hasNewer
-            ? thread
-            : { ...thread, entries: mergeMessages(thread.entries, [message]) },
-        );
-      }
+      addNewest(id, [message]);
       const known = conversationsRef.current.find((item) => item.id === id);
       if (!known) {
         void refreshConversation(id).then(() => acknowledge(id));
@@ -827,6 +848,7 @@ export function MessengerProvider({
     };
   }, [
     acknowledge,
+    addNewest,
     catchUp,
     flushDraft,
     loadList,
@@ -854,6 +876,7 @@ export function MessengerProvider({
   /** Replaces the window with one page from the server; unsent messages stay. */
   const showPage = useCallback(
     (conversationId: string, page: HistoryPage, openedAt: number | null) => {
+      const shown = (windows.current += 1);
       const change = (thread: Thread): Thread => ({
         ...thread,
         entries: mergeMessages(
@@ -865,6 +888,7 @@ export function MessengerProvider({
         hasNewer: page.hasNewer ?? false,
         loadingOlder: false,
         loadingNewer: false,
+        window: shown,
         changeCursor: page.changeCursor ?? null,
         openedAt,
       });
@@ -943,6 +967,7 @@ export function MessengerProvider({
         `conversations/${conversationId}/messages?before=${before}&limit=${pageSize}`,
       ).then((result) =>
         updateThread(conversationId, (current) => {
+          if (current.window !== thread.window) return current;
           if (!result.ok) return { ...current, loadingOlder: false };
           const { entries, dropped } = trimmed(
             mergeMessages(current.entries, result.data.items),
@@ -972,6 +997,7 @@ export function MessengerProvider({
         `conversations/${conversationId}/messages?after=${newestStored(thread.entries)}&limit=${pageSize}`,
       ).then((result) =>
         updateThread(conversationId, (current) => {
+          if (current.window !== thread.window) return current;
           if (!result.ok) return { ...current, loadingNewer: false };
           const { entries, dropped } = trimmed(
             mergeMessages(current.entries, result.data.items),
@@ -1107,10 +1133,7 @@ export function MessengerProvider({
       );
       if (result.ok) {
         const message = result.data.message;
-        updateThread(conversationId, (thread) => ({
-          ...thread,
-          entries: mergeMessages(thread.entries, [message]),
-        }));
+        addNewest(conversationId, [message]);
         updateConversation(conversationId, (conversation) =>
           withMessage(conversation, message, message.sequence > conversation.lastSequence),
         );
@@ -1140,7 +1163,7 @@ export function MessengerProvider({
       );
       return isTransient(result) ? 'retry' : 'failed';
     },
-    [announce, refreshConversation, signedOut, updateConversation, updateThread],
+    [addNewest, announce, refreshConversation, signedOut, updateConversation, updateThread],
   );
 
   const retry = useCallback(
@@ -1352,11 +1375,7 @@ export function MessengerProvider({
           refused += 1;
           continue;
         }
-        updateThread(item.conversationId, (thread) =>
-          thread.status === 'ready' && !thread.hasNewer
-            ? { ...thread, entries: mergeMessages(thread.entries, item.messages) }
-            : thread,
-        );
+        addNewest(item.conversationId, item.messages);
         void refreshConversation(item.conversationId);
       }
       const sent = result.data.results.length - refused;
@@ -1369,7 +1388,7 @@ export function MessengerProvider({
       );
       return sent > 0;
     },
-    [announce, refreshConversation, signedOut, updateThread],
+    [addNewest, announce, refreshConversation, signedOut],
   );
 
   const setPreferences = useCallback(

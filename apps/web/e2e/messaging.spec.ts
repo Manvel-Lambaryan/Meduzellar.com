@@ -323,6 +323,59 @@ test.describe('private messaging (MA-DEC-037)', () => {
     }
   });
 
+  test('a late page never leaves a hole after going to the newest messages', async ({ page }) => {
+    const at = (sequence: number) => ({
+      ...first,
+      id: `0193a000-0000-7000-8000-${String(sequence).padStart(12, '0')}`,
+      sequence,
+      text: `Line ${sequence}`,
+    });
+    const range = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => at(from + index));
+    await page.route('**/api/v1/conversations', (route) =>
+      route.fulfill({
+        json: {
+          items: [{ ...liveConversation, lastSequence: 600, read: 0, unread: 600 }],
+          nextCursor: null,
+        },
+      }),
+    );
+    let release = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api/v1/conversations/${liveChat.id}/messages?*`, async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const answer = (items: unknown[], more: boolean) =>
+        route.fulfill({
+          json: { items, hasMore: more, hasNewer: query.has('around'), changeCursor: '0.0' },
+        });
+      if (query.has('around')) return answer(range(1, 26), false);
+      if (query.has('after')) {
+        await late;
+        return answer(range(27, 76), true);
+      }
+      return answer(range(551, 600), true);
+    });
+    await page.goto(`/chat/${liveChat.id}`);
+    await expect(row(page, 'Line 1').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Show later messages' }).click();
+    await page.getByTestId('to-latest').click();
+    await expect(row(page, 'Line 600')).toBeVisible();
+    const answered = page.waitForResponse((response) => response.url().includes('after='));
+    release();
+    await answered;
+    await page.waitForTimeout(200);
+    const sequences = await page
+      .locator('[data-sequence]')
+      .evaluateAll((rows) => rows.map((item) => Number((item as HTMLElement).dataset.sequence)));
+    expect(sequences[0]).toBe(551);
+    expect(sequences.at(-1)).toBe(600);
+    // Only the list scrolls: the header can never be pushed out of the panel.
+    const panel = await page
+      .locator('section[data-kind="private"]')
+      .evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(panel).toBeLessThanOrEqual(0);
+  });
+
   for (const scheme of ['light', 'dark'] as const)
     test(`the open menu has no accessibility problems (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });

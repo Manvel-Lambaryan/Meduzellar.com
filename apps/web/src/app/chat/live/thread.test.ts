@@ -17,6 +17,7 @@ import {
   trimmed,
   updateKnown,
   withMessage,
+  withoutPending,
   withReactions,
   withReceipt,
 } from './thread';
@@ -71,6 +72,29 @@ const conversation = (patch: Partial<ConversationView> = {}): ConversationView =
   draft: null,
   pinsVersion: 0,
   ...patch,
+});
+
+describe('messages stored outside the loaded window', () => {
+  it('drops only their pending copies', () => {
+    const entries = [
+      ...mergeMessages([], [message(1)]),
+      {
+        ...mergeMessages([], [message(9)])[0]!,
+        id: pendingId('client-9'),
+        status: 'sending' as const,
+      },
+      {
+        ...mergeMessages([], [message(8)])[0]!,
+        id: pendingId('client-8'),
+        status: 'failed' as const,
+      },
+    ];
+    expect(withoutPending(entries, [message(9)]).map((entry) => entry.id)).toEqual([
+      'm-1',
+      pendingId('client-8'),
+    ]);
+    expect(withoutPending(entries, [message(5)])).toBe(entries);
+  });
 });
 
 describe('merging server messages', () => {
