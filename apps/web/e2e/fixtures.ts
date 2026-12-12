@@ -192,7 +192,15 @@ export const liveChat = {
 const viewer = '0193a000-0000-7000-8000-000000000001';
 const peerId = '0193a000-0000-7000-8000-0000000000a1';
 
-const liveMessages = [
+/** The fields of MA-DEC-037 on a message that uses none of them. */
+export const messageExtras = {
+  reply: null,
+  forwardHops: 0,
+  reactions: [],
+  reactionVersion: 0,
+};
+
+export const liveMessages = [
   [1, peerId, 'Hi! 👋\nHow is the homepage going?'],
   [2, viewer, 'Hi, Arman!\nIt’s almost ready. The new futuristic version looks amazing. 🚀'],
   [3, peerId, 'The new design looks great! 👌\nLet’s review it together in a call?'],
@@ -204,14 +212,18 @@ const liveMessages = [
   mine: sender === viewer,
   clientMessageId: null,
   state: 'VISIBLE',
+  kind: 'text',
   text,
+  voice: null,
+  call: null,
   revision: 1,
   createdAt: `2026-12-08T14:${20 + Number(sequence) * 8}:00.000Z`,
   editedAt: null,
   deletedAt: null,
+  ...messageExtras,
 }));
 
-const liveConversation = {
+export const liveConversation = {
   id: liveChat.id,
   kind: 'private',
 
@@ -233,6 +245,14 @@ const liveConversation = {
   lastMessage: liveMessages[2],
   blockedByMe: false,
   canSend: true,
+  muted: false,
+  mutedUntil: null,
+  archived: false,
+  pinnedAt: null,
+  markedUnread: false,
+  clearedSequence: 0,
+  draft: null,
+  pinsVersion: 0,
 };
 
 /**
@@ -319,6 +339,9 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
           displayName: 'You',
           discoverable: true,
           showLastSeen: true,
+          showOnline: true,
+          showTyping: true,
+          readReceipts: true,
         },
       },
     };
@@ -343,14 +366,28 @@ function messengerAnswer(request: PwRequest): MockAnswer | null {
       json: {
         items: new URL(request.url()).searchParams.has('after') ? [] : liveMessages,
         hasMore: false,
+        hasNewer: false,
+        changeCursor: '0.0',
       },
     };
+
+  if (method === 'GET' && pathname === `${conversation}/changes`)
+    return { json: { items: [], hiddenIds: [], cursor: '0.0', hasMore: false } };
+
+  if (method === 'GET' && pathname === `${conversation}/pins`)
+    return { json: { items: [], version: 0 } };
+
+  if (method === 'PUT' && pathname === `${conversation}/draft`) return { json: { draft: null } };
+
+  if (method === 'POST' && pathname === '/api/v1/messenger/search')
+    return { json: { items: [], nextCursor: null, scanned: 0 } };
 
   if (method === 'POST' && pathname === `${conversation}/receipts`)
     return {
       json: {
         delivered: 3,
         read: 3,
+        unread: 0,
       },
     };
 

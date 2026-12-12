@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, liveChat, test } from './fixtures';
+import { expect, liveChat, messageExtras, test } from './fixtures';
 
 /**
  * Voice messages (MA-DEC-035) in the live private chat, against the mocked Messenger API.
@@ -56,6 +56,7 @@ async function withVoiceMessage(page: Page) {
             createdAt: '2026-12-08T15:00:00.000Z',
             editedAt: null,
             deletedAt: null,
+            ...messageExtras,
           },
         ],
         hasMore: false,
