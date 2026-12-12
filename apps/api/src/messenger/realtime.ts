@@ -294,11 +294,16 @@ export class MessengerGateway
         setTimeout(() => {
           void this.presence
             .online([accountId])
-            .then((online) =>
-              online.has(accountId)
-                ? undefined
-                : this.announce(accountId, { online: false, lastSeenAt }),
-            )
+            .then(async (online) => {
+              if (online.has(accountId)) return;
+              // Someone who shows neither state leaves no trace: the event itself would say when.
+              if (
+                lastSeenAt === null &&
+                (await this.messenger.profileOf(accountId))?.showOnline === false
+              )
+                return;
+              await this.announce(accountId, { online: false, lastSeenAt });
+            })
             .catch(() => {});
         }, MessengerGateway.offlineGraceMs).unref();
       }

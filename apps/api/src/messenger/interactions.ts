@@ -189,6 +189,12 @@ export class MessageInteractions {
       conversationIds: string[];
     },
   ): Promise<{ results: ForwardResult[] }> {
+    // Before any lookup, so refused requests count too.
+    await this.messenger.limits.consume(
+      'forward',
+      principal.accountId,
+      input.messages.length * input.conversationIds.length,
+    );
     const sources = [];
     for (const item of input.messages) {
       const { message } = await this.messenger.visibleMessage(principal, item.messageId);
@@ -207,11 +213,6 @@ export class MessageInteractions {
         conversationId,
         ...(await this.messenger.requireMember(principal.accountId, conversationId)),
       });
-    await this.messenger.limits.consume(
-      'forward',
-      principal.accountId,
-      sources.length * targets.length,
-    );
 
     const results: ForwardResult[] = [];
     for (const { conversationId, peer } of targets) {

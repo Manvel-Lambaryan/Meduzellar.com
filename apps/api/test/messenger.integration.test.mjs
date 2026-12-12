@@ -2077,6 +2077,31 @@ describe('private messaging completion (MA-DEC-037)', () => {
     assert.equal(offline(), 1);
   });
 
+  test('a person who shows neither online nor last seen leaves no trace on leaving', async () => {
+    const a = await user();
+    const b = await user();
+    await messenger.openPrivate(a.principal, b.principal.accountId);
+    await messenger.saveSettings(a.principal, { showOnline: false, showLastSeen: false });
+    const socket = fakeSocket(a.principal);
+    const { gateway, emitted } = gatewayWith([]);
+    await presence.connect(a.principal.accountId, socket.id);
+    await gateway.handleDisconnect(socket);
+    await sleep(MessengerGateway.offlineGraceMs + 300);
+    assert.deepEqual(emitted, [], 'not even an event whose time would say it');
+  });
+
+  test('refused forwards count against the limit', async () => {
+    const a = await user();
+    const item = () => ({ messageId: randomUUID(), clientMessageId: randomUUID() });
+    const bad = () =>
+      interactions.forward(a.principal, {
+        messages: Array.from({ length: 20 }, item),
+        conversationIds: Array.from({ length: 5 }, () => randomUUID()),
+      });
+    await assert.rejects(bad(), is('NOT_FOUND'));
+    await assert.rejects(bad(), is('RATE_LIMITED'));
+  });
+
   test('a block refuses reactions and pins, allows taking them back, and closes only its own conversation', async () => {
     const { a, b, id } = await chat();
     const c = await user();
