@@ -13,6 +13,7 @@
 
 - Groups, channels, AI, calls, WebRTC, attachments, translation, notifications (email/push).
   Voice messages were added later by [MA-DEC-035](DECISION_REGISTER_HY.md) (development only); other attachments stay closed.
+  Replies, reactions, pins, message search, drafts and the other additions of 2026-12-12 are in [MA-DEC-037](MESSENGER_PRIVATE_COMPLETION_2026-12-12.md).
 - Evidence vault, legal holds, extended retention of deleted content, moderation review of reports.
 - Production: Messenger refuses to start when `NODE_ENV=production` or on Vercel. Production database migration, KMS selection and hosting of the socket server are separate decisions.
 
