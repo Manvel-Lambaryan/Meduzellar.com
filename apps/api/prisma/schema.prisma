@@ -239,6 +239,10 @@ model MessengerProfile {
   displayName  String    @map("display_name") @db.VarChar(64)
   discoverable Boolean   @default(true)
   showLastSeen Boolean   @default(true) @map("show_last_seen")
+  /// MA-DEC-037: whether contacts see this person online, typing and having read.
+  showOnline   Boolean   @default(true) @map("show_online")
+  showTyping   Boolean   @default(true) @map("show_typing")
+  readReceipts Boolean   @default(true) @map("read_receipts")
   lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz(3)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
@@ -254,6 +258,10 @@ model Conversation {
   lastSequence  BigInt               @default(0) @map("last_sequence")
   lastMessageAt DateTime?            @map("last_message_at") @db.Timestamptz(3)
   createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Counts edits, deletions and reactions: where a client's catch-up continues (MA-DEC-037).
+  changeSequence BigInt              @default(0) @map("change_sequence")
+  pinsVersion   Int                  @default(0) @map("pins_version")
+  pins          PinnedMessage[]
   members       ConversationMember[]
   messages      Message[]
   reports       MessengerReport[]
@@ -269,6 +277,19 @@ model ConversationMember {
   joinedAt          DateTime     @default(now()) @map("joined_at") @db.Timestamptz(3)
   deliveredSequence BigInt       @default(0) @map("delivered_sequence")
   readSequence      BigInt       @default(0) @map("read_sequence")
+  /// What the other member is told was read (MA-DEC-037).
+  sharedReadSequence BigInt      @default(0) @map("shared_read_sequence")
+  clearedSequence   BigInt       @default(0) @map("cleared_sequence")
+  mutedUntil        DateTime?    @map("muted_until") @db.Timestamptz(3)
+  archivedAt        DateTime?    @map("archived_at") @db.Timestamptz(3)
+  pinnedAt          DateTime?    @map("pinned_at") @db.Timestamptz(3)
+  markedUnread      Boolean      @default(false) @map("marked_unread")
+  draftCiphertext   Bytes?       @map("draft_ciphertext")
+  draftWrappedKey   Bytes?       @map("draft_wrapped_key")
+  draftKeyId        String?      @map("draft_key_id") @db.VarChar(32)
+  draftRevision     Int          @default(0) @map("draft_revision")
+  draftReplyToId    String?      @map("draft_reply_to_id") @db.Uuid
+  draftUpdatedAt    DateTime?    @map("draft_updated_at") @db.Timestamptz(3)
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "conversation_member_conversation_id_fkey")
 
   @@id([conversationId, accountId])
@@ -294,8 +315,16 @@ model Message {
   editedAt        DateTime?         @map("edited_at") @db.Timestamptz(3)
   deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(3)
   conversation    Conversation      @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replyToId       String?           @map("reply_to_id") @db.Uuid
+  forwardHops     Int               @default(0) @map("forward_hops") @db.SmallInt
+  changeSequence  BigInt            @default(0) @map("change_sequence")
+  reactionVersion Int               @default(0) @map("reaction_version")
+  replyTo         Message?          @relation("reply", fields: [replyToId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replies         Message[]         @relation("reply")
   hiddenFor       MessageHidden[]
   reports         MessengerReport[]
+  reactions       MessageReaction[]
+  pins            PinnedMessage[]
 
   @@unique([conversationId, sequence], map: "message_conversation_id_sequence_key")
   @@unique([conversationId, senderAccountId, clientMessageId], map: "message_conversation_id_sender_account_id_client_message_id_key")
@@ -329,6 +358,35 @@ model MessageHidden {
 
   @@id([messageId, accountId])
   @@map("message_hidden")
+  @@schema("messenger")
+}
+
+/// One sealed emoji per person per message (MA-DEC-037).
+model MessageReaction {
+  messageId  String   @map("message_id") @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  ciphertext Bytes
+  wrappedKey Bytes    @map("wrapped_key")
+  keyId      String   @map("key_id") @db.VarChar(32)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  message    Message  @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([messageId, accountId])
+  @@map("reaction")
+  @@schema("messenger")
+}
+
+/// Messages pinned for both members of a conversation (MA-DEC-037).
+model PinnedMessage {
+  conversationId    String       @map("conversation_id") @db.Uuid
+  messageId         String       @map("message_id") @db.Uuid
+  pinnedByAccountId String       @map("pinned_by_account_id") @db.Uuid
+  pinnedAt          DateTime     @default(now()) @map("pinned_at") @db.Timestamptz(3)
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message           Message      @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([conversationId, messageId])
+  @@map("pinned_message")
   @@schema("messenger")
 }
 
