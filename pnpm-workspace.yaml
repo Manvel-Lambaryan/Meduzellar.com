@@ -22,3 +22,9 @@ overrides:
   '@vercel/cli-config>zod': 4.6.7
   # minimatch (low, ESLint and typescript-eslint only): the fix is the next patch release.
   'minimatch@11.0.9': 11.0.10
+  # glob and minimatch (moderate, Jest only: coverage reporting and test discovery). Jest 30.5.2
+  # (latest) still asks for older majors. Remove these once Jest moves to the fixed versions.
+  'glob@10.5.0': 14.0.9
+  'glob@13.0.7': 14.0.9
+  'minimatch@9.0.9': 11.0.10
+  'minimatch@10.2.6': 11.0.10
