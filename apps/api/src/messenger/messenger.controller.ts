@@ -19,6 +19,8 @@ import {
   Res,
   UseFilters,
 } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { Request, Response } from 'express';
 import type { z } from 'zod';
 import type { IdentityAccess, Principal } from '../identity/access.js';
@@ -40,10 +42,13 @@ import {
 } from './realtime.js';
 import type { OutboxRelay } from './relay.js';
 import { schemas } from './rules.js';
+import type { MediaService } from './media.js';
+import { contentDisposition } from './media-types.js';
 import { voiceMimeTypes } from './voice.js';
 
 export const OUTBOX_RELAY = Symbol('OUTBOX_RELAY');
 export const MESSENGER_LIMITS = Symbol('MESSENGER_LIMITS');
+export const MESSENGER_MEDIA = Symbol('MESSENGER_MEDIA');
 export const MESSENGER_INTERACTIONS = Symbol('MESSENGER_INTERACTIONS');
 
 /** Contract envelope; `reason` is a stable refinement with no personal data. */
@@ -89,6 +94,10 @@ function id(value: string): string {
 /** Path of the voice upload route, for the raw body parser and the CSRF guard (server.ts). */
 export const voiceUploadPath = /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/voice-messages\/?$/i;
 export { voiceMimeTypes };
+/** Parts and posters of an upload (MA-DEC-038): raw bytes of one non-safelisted type. */
+export const mediaUploadPath =
+  /^\/api\/v1\/messenger\/uploads\/[0-9a-f-]{36}\/(parts\/\d{1,5}|poster)\/?$/i;
+export const mediaUploadType = 'application/octet-stream';
 
 /** One `bytes=start-end` range of a body `size` long, or null when there is none to honor. */
 export function byteRange(
@@ -131,6 +140,7 @@ export class MessengerController {
     @Inject(MESSENGER_LIMITS) private readonly limits: MessengerLimits,
     @Inject(MESSENGER_INTERACTIONS) private readonly interactions: MessageInteractions,
     @Optional() @Inject(CALLS) private readonly calls: CallService | null = null,
+    @Optional() @Inject(MESSENGER_MEDIA) private readonly mediaService: MediaService | null = null,
   ) {}
 
   private async principal(req: Request, res: Response): Promise<Principal> {
@@ -364,6 +374,189 @@ export class MessengerController {
     }
     res.status(200).setHeader('Content-Length', String(data.length));
     res.end(req.method === 'HEAD' ? undefined : data);
+  }
+
+  // ─── media and files (MA-DEC-038) ──────────────────────────────────────────
+
+  private get media(): MediaService {
+    if (!this.mediaService) throw new MessengerError('DEPENDENCY_UNAVAILABLE', 'MEDIA_UNAVAILABLE');
+    return this.mediaService;
+  }
+
+  /** Limits and accepted types, so a client can say no before sending anything. */
+  @Get('messenger/media/config')
+  async mediaConfig(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.principal(req, res);
+    return this.media.limits();
+  }
+
+  @Post('conversations/:id/uploads')
+  async startUpload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.media.start(
+      principal,
+      id(conversationId),
+      parse(schemas.upload, body),
+    );
+    res.status(result.created ? 201 : 200);
+    return { upload: result.upload };
+  }
+
+  @Get('messenger/uploads/:id')
+  async upload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    return { upload: await this.media.status(principal, id(uploadId)) };
+  }
+
+  /** One part: raw bytes of at most 4 MB (server.ts), with their SHA-256 in the query. */
+  @Put('messenger/uploads/:id/parts/:part')
+  async uploadPart(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+    @Param('part') part: string,
+    @Query() query: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const { sha256 } = parse(schemas.uploadPart, query);
+    const data: unknown = req.body;
+    if (!Buffer.isBuffer(data)) throw new MessengerError('VALIDATION_FAILED', 'WRONG_PART');
+    return {
+      upload: await this.media.part(
+        principal,
+        id(uploadId),
+        parse(schemas.partNumber, part),
+        sha256,
+        data,
+      ),
+    };
+  }
+
+  @Put('messenger/uploads/:id/poster')
+  async uploadPoster(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    const data: unknown = req.body;
+    if (!Buffer.isBuffer(data)) throw new MessengerError('VALIDATION_FAILED', 'WRONG_PART');
+    return { upload: await this.media.poster(principal, id(uploadId), data) };
+  }
+
+  /** The file is whole: 202, checking goes on in the background (`upload.updated`). */
+  @Post('messenger/uploads/:id/complete')
+  @HttpCode(202)
+  async completeUpload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+    @Body() body: unknown,
+  ) {
+    parse(schemas.empty, body);
+    const principal = await this.principal(req, res);
+    return { upload: await this.media.complete(principal, id(uploadId)) };
+  }
+
+  @Delete('messenger/uploads/:id')
+  @HttpCode(204)
+  async cancelUpload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    await this.media.cancel(principal, id(uploadId));
+  }
+
+  /** Sends ready uploads as one message. Same answers as a text send. */
+  @Post('conversations/:id/media-messages')
+  async sendMedia(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.media.send(principal, id(conversationId), parse(schemas.media, body));
+    res.status(result.created ? 201 : 200);
+    this.publish();
+    return { message: result.message };
+  }
+
+  /** A POST like message search: file names people look for must not end up in access logs. */
+  @Post('conversations/:id/media')
+  @HttpCode(200)
+  async gallery(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.media.gallery(principal, id(conversationId), parse(schemas.gallery, body));
+  }
+
+  /**
+   * An attachment, decrypted for a member who can see its message, whole or one byte range.
+   * Authorized on every request and never cached. Files are always downloads of an opaque
+   * type; only pictures written anew, video and audio may show inside a page.
+   */
+  @Get('messages/:id/attachments/:attachmentId/:variant')
+  async attachment(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('id') messageId: string,
+    @Param('attachmentId') attachmentId: string,
+    @Param('variant') variant: string,
+    @Query() query: unknown,
+  ): Promise<void> {
+    const principal = await this.principal(req, res);
+    const { download } = parse(schemas.mediaQuery, query);
+    const file = await this.media.file(
+      principal,
+      id(messageId),
+      id(attachmentId),
+      parse(schemas.mediaVariant, variant),
+    );
+    const { kind, name } = file.attachment;
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader(
+      'Content-Disposition',
+      contentDisposition(download || kind === 'file' ? 'attachment' : 'inline', name),
+    );
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (file.sha256) res.setHeader('Repr-Digest', `sha-256=:${file.sha256}:`);
+    const range = byteRange(req.headers.range, file.size);
+    if (range === 'invalid') {
+      res.status(416).setHeader('Content-Range', `bytes */${file.size}`).end();
+      return;
+    }
+    const start = range ? range.start : 0;
+    const end = range ? range.end + 1 : file.size;
+    res.status(range ? 206 : 200);
+    if (range) res.setHeader('Content-Range', `bytes ${start}-${end - 1}/${file.size}`);
+    res.setHeader('Content-Length', String(end - start));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    // Reads ahead only as fast as the client takes it; stops when the client goes away.
+    await pipeline(Readable.from(file.stream(start, end), { highWaterMark: 1 }), res).catch(() =>
+      res.destroy(),
+    );
   }
 
   @Post('conversations/:id/receipts')

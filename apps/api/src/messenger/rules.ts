@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type MediaKind, mediaLimits } from './media-types.js';
 
 export const messageMaxLength = 4000;
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -95,6 +96,50 @@ export const schemas = {
         .default(''),
     })
     .strict(),
+  // Media and files (MA-DEC-038).
+  upload: z
+    .object({
+      clientUploadId: uuid,
+      kind: z
+        .enum(['image', 'video', 'audio', 'file'])
+        .transform((value) => value.toUpperCase() as MediaKind),
+      name: z.string().min(1).max(255),
+      size: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+      // What the sender's browser measured; used only when the file does not say.
+      durationMs: z.number().int().min(1).max(mediaLimits.mediaDurationMs).optional(),
+      width: z.number().int().min(1).max(mediaLimits.videoSide).optional(),
+      height: z.number().int().min(1).max(mediaLimits.videoSide).optional(),
+    })
+    .strict(),
+  uploadPart: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
+  partNumber: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .transform(Number),
+  media: z
+    .object({
+      clientMessageId: uuid,
+      uploadIds: z.array(uuid).min(1).max(mediaLimits.attachmentsPerMessage).refine(unique),
+      caption: draftText.transform((value) => value.trim()).default(''),
+      replyToMessageId: uuid.optional(),
+    })
+    .strict(),
+  gallery: z
+    .object({
+      type: z.enum(['photos', 'videos', 'files', 'audio', 'voice']),
+      cursor: z
+        .string()
+        .regex(/^\d{1,15}\.\d$/)
+        .optional(),
+      q: z
+        .string()
+        .transform((value) => value.normalize('NFC').trim())
+        .pipe(z.string().min(1).max(100))
+        .optional(),
+    })
+    .strict(),
+  mediaVariant: z.enum(['content', 'thumbnail']),
+  mediaQuery: z.object({ download: z.literal('1').optional() }).strict(),
   edit: z
     .object({ text: messageText, expectedRevision: z.number().int().min(1).max(100000) })
     .strict(),

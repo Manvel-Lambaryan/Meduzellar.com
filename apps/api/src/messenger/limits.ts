@@ -17,6 +17,12 @@ const policies = {
   send: { points: 30, duration: 10 },
   // Voice uploads are larger: a tighter cap on top of `send` (MA-DEC-035).
   voice: { points: 40, duration: 600 },
+  // Media (MA-DEC-038): starting, finishing or giving up an upload; one request per 4 MB
+  // part; pictures in a long chat and the ranges a video player asks for.
+  upload: { points: 240, duration: 600 },
+  uploadPart: { points: 600, duration: 600 },
+  mediaRead: { points: 1500, duration: 60 },
+  gallery: { points: 120, duration: 60 },
   // Voice calls (MA-DEC-036): a call rings another person, so ringing is capped hard.
   call: { points: 6, duration: 60 },
   callHour: { points: 40, duration: 3600 },

@@ -23,6 +23,12 @@ import {
   voiceLimits,
   voiceView,
 } from './voice.js';
+import {
+  attachmentView,
+  type AttachmentView,
+  openManifest,
+  releaseAttachments,
+} from './media-objects.js';
 
 /** What Messenger needs from Identity (IdentityAccess implements it). */
 export type AccountEligibility = {
@@ -78,6 +84,8 @@ export type PersonCardView = PersonView & {
   blockedByMe: boolean;
 };
 
+export type MessageKindView = 'text' | 'voice' | 'call' | 'media';
+
 export type MessageView = {
   id: string;
   conversationId: string;
@@ -90,10 +98,12 @@ export type MessageView = {
   /**
    * `voice` (MA-DEC-035): `text` is null and `voice` describes the recording.
    * `call` (MA-DEC-036): a voice call in the timeline; `call` says how it ended.
+   * `media` (MA-DEC-038): `attachments` in order, and `text` is the caption or null.
    */
-  kind: 'text' | 'voice' | 'call';
+  kind: MessageKindView;
   text: string | null;
   voice: VoiceView | null;
+  attachments: AttachmentView[];
   call: CallRecordView | null;
   revision: number;
   createdAt: string;
@@ -117,9 +127,11 @@ export type ReplyView = {
   state: 'VISIBLE' | 'DELETED' | 'UNAVAILABLE';
   sequence: number | null;
   senderAccountId: string | null;
-  kind: 'text' | 'voice' | 'call' | null;
-  /** The beginning of the text; null for anything else. */
+  kind: MessageKindView | null;
+  /** The beginning of the text or caption; null for anything else. */
   excerpt: string | null;
+  /** The first attachment of a media message. */
+  attachment: AttachmentView | null;
 };
 
 export type ReactionView = { emoji: string; accountIds: string[]; mine: boolean };
@@ -208,7 +220,9 @@ export type OutboxType =
   | 'reaction.changed'
   | 'pins.changed'
   | 'conversation.updated'
-  | 'profile.updated';
+  | 'profile.updated'
+  // MA-DEC-038
+  | 'upload.updated';
 
 const num = (value: bigint | number) => Number(value);
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
@@ -230,6 +244,11 @@ export class MessengerService {
     /** Encrypted audio objects (MA-DEC-035); null where voice messages are unavailable. */
     private readonly voice: VoiceStorage | null = null,
   ) {}
+
+  /** Told which media objects no message uses any more (MA-DEC-038), after the commit. */
+  mediaReleased: ((objectIds: readonly string[]) => void) | null = null;
+  /** Voice recordings pass the same scanner as files, where there is one. */
+  scanRecording: ((audio: Buffer) => Promise<boolean>) | null = null;
 
   // ─── profiles and people ───────────────────────────────────────────────────
 
@@ -798,6 +817,7 @@ export class MessengerService {
         : [],
     ]);
     const originalById = new Map(originals.map((m) => [m.id, m]));
+    const attachments = await this.attachmentsOf([...messages, ...originals]);
     const cleared = new Map(members.map((m) => [m.conversationId, m.clearedSequence]));
     const reactionsOf = new Map<string, ReactionView[]>();
     for (const row of reactions) {
@@ -811,6 +831,7 @@ export class MessengerService {
     }
     return messages.map((message) => {
       const view = this.messageView(message, viewer);
+      view.attachments = attachments.get(message.id) ?? [];
       view.reactions = reactionsOf.get(message.id) ?? [];
       if (message.replyToId) {
         const original = originalById.get(message.replyToId);
@@ -827,6 +848,7 @@ export class MessengerService {
             senderAccountId: null,
             kind: null,
             excerpt: null,
+            attachment: null,
           };
         else {
           const quoted = this.messageView(original, viewer);
@@ -837,6 +859,7 @@ export class MessengerService {
             senderAccountId: quoted.senderAccountId,
             kind: quoted.kind,
             excerpt: quoted.text ? [...quoted.text].slice(0, excerptLength).join('') : null,
+            attachment: attachments.get(original.id)?.[0] ?? null,
           };
         }
       }
@@ -844,7 +867,31 @@ export class MessengerService {
     });
   }
 
-  /** One message without its quote and reactions; use `messageViews` for anything shown. */
+  /** The attachments of the media messages among these, in their order (MA-DEC-038). */
+  private async attachmentsOf(messages: readonly Message[]) {
+    const byMessage = new Map<string, AttachmentView[]>();
+    const ids = messages
+      .filter((m) => m.kind === 'MEDIA' && m.state === 'VISIBLE')
+      .map((m) => m.id);
+    if (!ids.length) return byMessage;
+    const rows = await this.store.read((client) =>
+      client.attachment.findMany({
+        where: { messageId: { in: [...new Set(ids)] } },
+        include: { object: true },
+        orderBy: { position: 'asc' },
+      }),
+    );
+    for (const row of rows) {
+      const manifest = openManifest(this.content, row.object);
+      if (!manifest) continue;
+      const list = byMessage.get(row.messageId) ?? [];
+      byMessage.set(row.messageId, list);
+      list.push(attachmentView(row, manifest));
+    }
+    return byMessage;
+  }
+
+  /** One message without its quote, attachments and reactions; use `messageViews` for anything shown. */
   private messageView(message: Message, viewer: string): MessageView {
     const mine = message.senderAccountId === viewer;
     const isVoice = message.kind === 'VOICE';
@@ -860,7 +907,8 @@ export class MessengerService {
       });
       if (isVoice) voice = voiceView(parseManifest(opened));
       else if (isCall) call = callRecordOf(opened);
-      else text = opened;
+      // A media message's text is its caption, which may be empty.
+      else text = message.kind === 'MEDIA' ? opened || null : opened;
     }
     return {
       id: message.id,
@@ -870,9 +918,10 @@ export class MessengerService {
       mine,
       clientMessageId: mine ? message.clientMessageId : null,
       state: message.state === 'DELETED' ? 'DELETED' : 'VISIBLE',
-      kind: isVoice ? 'voice' : isCall ? 'call' : 'text',
+      kind: message.kind.toLowerCase() as MessageKindView,
       text,
       voice,
+      attachments: [],
       call,
       revision: message.revision,
       createdAt: message.createdAt.toISOString(),
@@ -1048,10 +1097,12 @@ export class MessengerService {
       id: string;
       clientMessageId: string;
       hash: Uint8Array<ArrayBuffer>;
-      kind: 'TEXT' | 'VOICE' | 'CALL';
+      kind: 'TEXT' | 'VOICE' | 'CALL' | 'MEDIA';
       sealed: ReturnType<MessageContent['seal']>;
       replyToId?: string | undefined;
       forwardHops?: number;
+      /** More rows that belong to the message: written with it or not at all. */
+      inTransaction?: (tx: Tx, sequence: bigint) => Promise<void>;
     },
     /** False only for call records: a call that ended because of a block is still history. */
     checkBlocks = true,
@@ -1084,6 +1135,7 @@ export class MessengerService {
             forwardHops: input.forwardHops ?? 0,
           },
         });
+        await input.inTransaction?.(tx, next.last_sequence);
         // The sender has seen their own message, but only moves "read" when nothing before it
         // was unread: forwarding into a conversation never marks it as read.
         await tx.$executeRaw`
@@ -1170,6 +1222,8 @@ export class MessengerService {
     const active = await this.identity.activeAccounts([peer.accountId]);
     if (!active.has(peer.accountId)) throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
 
+    if (this.scanRecording && !(await this.scanRecording(input.audio)))
+      throw new MessengerError('VALIDATION_FAILED', 'UNSUPPORTED_AUDIO');
     const id = uuidv7();
     const { object, key } = sealAudio(id, input.audio);
     const manifest: VoiceManifest = {
@@ -1297,6 +1351,48 @@ export class MessengerService {
     }
   }
 
+  /**
+   * A voice message sent on into another conversation (MA-DEC-038): decrypted and sealed anew
+   * under the new message's own key, so the copy does not depend on the original.
+   */
+  async forwardVoice(
+    principal: Principal,
+    source: { messageId: string; clientMessageId: string; hash: Uint8Array<ArrayBuffer> },
+    target: { conversationId: string; peerAccountId: string; forwardHops: number },
+  ): Promise<{ message: MessageView; created: boolean }> {
+    const { data } = await this.voiceAudio(principal, source.messageId);
+    const { message } = await this.visibleMessage(principal, source.messageId);
+    if (!message.ciphertext || !message.wrappedKey || !message.keyId)
+      throw new MessengerError('STATE_CONFLICT', 'DELETED');
+    const manifest = parseManifest(
+      this.content.open(message.id, message.revision, {
+        ciphertext: message.ciphertext,
+        wrappedKey: message.wrappedKey,
+        keyId: message.keyId,
+      }),
+    );
+    const id = uuidv7();
+    const { object, key } = sealAudio(id, data);
+    const copy: VoiceManifest = { ...manifest, key: key.toString('base64') };
+    key.fill(0);
+    await this.voice!.put(id, object);
+    try {
+      const result = await this.insert(principal, target.conversationId, target.peerAccountId, {
+        id,
+        clientMessageId: source.clientMessageId,
+        hash: source.hash,
+        kind: 'VOICE',
+        sealed: this.content.seal(id, 1, JSON.stringify(copy)),
+        forwardHops: target.forwardHops,
+      });
+      if (result.message.id !== id) await this.voice!.remove(id).catch(() => undefined);
+      return result;
+    } catch (error) {
+      await this.voice!.remove(id).catch(() => undefined);
+      throw error;
+    }
+  }
+
   findByClientId(accountId: string, conversationId: string, input: { clientMessageId: string }) {
     return this.store.read((client) =>
       client.message.findUnique({
@@ -1343,8 +1439,9 @@ export class MessengerService {
     const { message, peer } = await this.ownMessage(principal, messageId);
     if (message.senderAccountId !== principal.accountId) throw new MessengerError('FORBIDDEN');
     if (message.state !== 'VISIBLE') throw new MessengerError('STATE_CONFLICT', 'DELETED');
-    // Only text can be edited: voice recordings (MA-DEC-035) and call records (MA-DEC-036) not.
-    if (message.kind !== 'TEXT') throw new MessengerError('STATE_CONFLICT', 'NOT_EDITABLE');
+    // Text and captions can be edited; recordings, call records and the attachments cannot.
+    if (message.kind !== 'TEXT' && message.kind !== 'MEDIA')
+      throw new MessengerError('STATE_CONFLICT', 'NOT_EDITABLE');
     const revision = input.expectedRevision + 1;
     const sealed = this.content.seal(messageId, revision, input.text);
     const updated = await this.store.tx(async (tx) => {
@@ -1421,7 +1518,8 @@ export class MessengerService {
       });
       return;
     }
-    await this.store.tx(async (tx) => {
+    const released = await this.store.tx(async (tx) => {
+      const gone: string[] = [];
       for (const conversationId of new Set(messages.map((m) => m.conversationId))) {
         const changeSequence = await nextChange(tx, conversationId);
         const deleted = await tx.message.updateManyAndReturn({
@@ -1447,6 +1545,7 @@ export class MessengerService {
         });
         const ids = deleted.map((row) => row.id);
         if (!ids.length) continue;
+        gone.push(...ids);
         await tx.messageReaction.deleteMany({ where: { messageId: { in: ids } } });
         const unpinned = await tx.pinnedMessage.deleteMany({ where: { messageId: { in: ids } } });
         await outboxMany(
@@ -1459,7 +1558,10 @@ export class MessengerService {
         );
         if (unpinned.count) await pinsChanged(tx, conversationId);
       }
+      // Last, after every conversation's lock. Files another message still uses stay.
+      return releaseAttachments(tx, gone);
     });
+    if (released.length) this.mediaReleased?.(released);
     // The audio's key went with the sealed content; the encrypted object goes too. If this
     // fails the object stays unreadable, and the next delete attempt removes it.
     for (const message of messages)

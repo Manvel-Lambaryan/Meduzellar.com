@@ -1,5 +1,6 @@
 import { uuidv7 } from '../identity/crypto.js';
 import type { Principal } from '../identity/access.js';
+import type { Tx } from './store.js';
 import { MessengerError } from './errors.js';
 import {
   type ConversationView,
@@ -11,6 +12,7 @@ import {
   pinsChanged,
   reactionId,
 } from './messenger.service.js';
+import { lockObjects } from './media-objects.js';
 
 /** Messages pinned in one conversation, and conversations pinned in one person's list. */
 export const pinLimits = { messages: 50, conversations: 20 };
@@ -21,6 +23,38 @@ export const searchLimits = { batch: 250, scan: 2000, results: 20 };
 const changesPage = 100;
 /** A transaction may commit this long after its `now()`; the next read looks back as far. */
 const commitSlackMs = 10_000;
+
+/**
+ * Gives a forwarded message the original's files without copying them. The files' row locks
+ * decide against a deletion of the original at the same moment: either the new attachment is
+ * there first and the file stays, or the file is over and nothing is forwarded.
+ */
+async function shareAttachments(
+  tx: Tx,
+  sourceId: string,
+  target: { messageId: string; conversationId: string; sequence: bigint },
+): Promise<void> {
+  const before = await tx.attachment.findMany({ where: { messageId: sourceId } });
+  const objects = await lockObjects(
+    tx,
+    before.map((row) => row.objectId),
+  );
+  const source = await tx.attachment.findMany({
+    where: { messageId: sourceId },
+    orderBy: { position: 'asc' },
+  });
+  if (!source.length || objects.some((row) => row.state !== 'READY'))
+    throw new MessengerError('STATE_CONFLICT', 'DELETED');
+  await tx.attachment.createMany({
+    data: source.map(({ objectId, kind, position }) => ({
+      id: uuidv7(),
+      ...target,
+      objectId,
+      kind,
+      position,
+    })),
+  });
+}
 
 export type ForwardResult =
   | { conversationId: string; ok: true; messages: MessageView[] }
@@ -177,7 +211,7 @@ export class MessageInteractions {
   // ─── forwarding ────────────────────────────────────────────────────────────
 
   /**
-   * Copies text messages into other conversations of the caller. Every message must be
+   * Copies text, voice and media messages into other conversations of the caller. Every message must be
    * visible to the caller, or nothing is sent. The copies say only that they were forwarded:
    * not by whom they were written, nor where. Each conversation succeeds or fails by itself,
    * and a retry with the same clientMessageIds sends nothing twice.
@@ -200,8 +234,8 @@ export class MessageInteractions {
       const { message } = await this.messenger.visibleMessage(principal, item.messageId);
       if (message.state !== 'VISIBLE') throw new MessengerError('STATE_CONFLICT', 'DELETED');
       const view = await this.messenger.oneView(message, principal.accountId);
-      // Voice and calls are not forwarded in this scope (MA-DEC-037).
-      if (view.kind !== 'text' || view.text === null)
+      // A call is something that happened here, not something to pass on.
+      if (view.kind === 'call' || (view.kind === 'text' && view.text === null))
         throw new MessengerError('STATE_CONFLICT', 'NOT_FORWARDABLE');
       sources.push({ ...item, sequence: message.sequence, at: message.createdAt, view });
     }
@@ -220,7 +254,6 @@ export class MessageInteractions {
         await this.messenger.requireActive(peer.accountId);
         const messages: MessageView[] = [];
         for (const source of sources) {
-          const text = source.view.text!;
           const hash = this.messenger.content.requestHash(
             source.clientMessageId,
             `forward:${source.messageId}`,
@@ -236,14 +269,35 @@ export class MessageInteractions {
             );
             continue;
           }
+          const forwardHops = Math.min(source.view.forwardHops + 1, 1000);
+          if (source.view.kind === 'voice') {
+            const sent = await this.messenger.forwardVoice(
+              principal,
+              { messageId: source.messageId, clientMessageId: source.clientMessageId, hash },
+              { conversationId, peerAccountId: peer.accountId, forwardHops },
+            );
+            messages.push(sent.message);
+            continue;
+          }
           const id = uuidv7();
+          const media = source.view.kind === 'media';
           const sent = await this.messenger.insert(principal, conversationId, peer.accountId, {
             id,
             clientMessageId: source.clientMessageId,
             hash,
-            kind: 'TEXT',
-            sealed: this.messenger.content.seal(id, 1, text),
-            forwardHops: Math.min(source.view.forwardHops + 1, 1000),
+            kind: media ? 'MEDIA' : 'TEXT',
+            sealed: this.messenger.content.seal(id, 1, source.view.text ?? ''),
+            forwardHops,
+            ...(media
+              ? {
+                  inTransaction: (tx: Tx, sequence: bigint) =>
+                    shareAttachments(tx, source.messageId, {
+                      messageId: id,
+                      conversationId,
+                      sequence,
+                    }),
+                }
+              : {}),
           });
           messages.push(sent.message);
         }
@@ -296,7 +350,7 @@ export class MessageInteractions {
              SELECT x.id, x.revision, x.ciphertext, x.wrapped_key, x.key_id
                FROM messenger.message x
               WHERE x.conversation_id = me.conversation_id
-                AND x.kind = 'TEXT' AND x.state = 'VISIBLE'
+                AND x.kind IN ('TEXT', 'MEDIA') AND x.state = 'VISIBLE'
                 AND x.id < ${cursor}::uuid
                 AND x.sequence > me.cleared_sequence
                 AND NOT EXISTS (SELECT 1 FROM messenger.message_hidden h

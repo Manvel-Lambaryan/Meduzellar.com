@@ -81,6 +81,11 @@ const exact = new Set([
   'MESSENGER_ENABLED',
   'MESSENGER_KEK',
   'MESSENGER_KEK_ID',
+  // Media and files (MA-DEC-038)
+  'MESSENGER_MEDIA',
+  'MESSENGER_MEDIA_DIR',
+  'MESSENGER_MEDIA_MAX_FILE_MB',
+  'MESSENGER_MEDIA_QUOTA_MB',
 ]);
 const env = Object.fromEntries(
   Object.entries(configuration).filter(([key]) => exact.has(key.toUpperCase())),

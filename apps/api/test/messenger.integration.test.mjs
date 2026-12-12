@@ -6,7 +6,8 @@
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
@@ -52,7 +53,15 @@ const { OutboxRelay } = require('../dist/messenger/relay.js');
 const { MessengerGateway, Presence, SocketTickets } = require('../dist/messenger/realtime.js');
 const { LocalVoiceStorage } = require('../dist/messenger/voice.js');
 const { CallService, readCallsConfig } = require('../dist/messenger/calls.js');
-const { mkdtempSync, readdirSync } = require('node:fs');
+const { MediaService, galleryLimits } = require('../dist/messenger/media.js');
+const { readMediaConfig } = require('../dist/messenger/media.config.js');
+const { LocalMediaStorage } = require('../dist/messenger/media-storage.js');
+const { DevelopmentTestScanner } = require('../dist/messenger/media-scan.js');
+const { mediaLimits } = require('../dist/messenger/media-types.js');
+const { MessengerController } = require('../dist/messenger/messenger.controller.js');
+const { eicar, mp4, pdf, wav, zip } = require('./media-fixtures.cjs');
+const sharp = require('sharp');
+const { existsSync, mkdtempSync, readdirSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
@@ -1620,6 +1629,7 @@ describe('private messaging completion (MA-DEC-037)', () => {
       senderAccountId: a.principal.accountId,
       kind: 'text',
       excerpt: 'first version',
+      attachment: null,
     });
     const quoted = async (who) => (await historyOf(who, id)).items.find((m) => m.id === reply.id);
     await messenger.edit(a.principal, original.id, { text: 'second', expectedRevision: 1 });
@@ -1633,6 +1643,7 @@ describe('private messaging completion (MA-DEC-037)', () => {
       senderAccountId: null,
       kind: null,
       excerpt: null,
+      attachment: null,
     });
     assert.equal((await quoted(a)).reply.excerpt, 'second', 'hidden for one member only');
     await messenger.remove(a.principal, [original.id], 'everyone');
@@ -2123,5 +2134,707 @@ describe('private messaging completion (MA-DEC-037)', () => {
     };
     assert.deepEqual(state(id), [true, false]);
     assert.deepEqual(state(open), [false, true], 'another conversation stays open');
+  });
+});
+
+describe('media and files (MA-DEC-038)', () => {
+  const sha = (data) => createHash('sha256').update(data).digest('hex');
+  const mediaDir = mkdtempSync(path.join(tmpdir(), 'mz-media-it-'));
+  const audit = [];
+  let media;
+  let storage;
+  let scanner;
+
+  const make = (overrides = {}) =>
+    new MediaService(
+      messenger,
+      {
+        ...readMediaConfig({ MESSENGER_MEDIA_DIR: mediaDir }, false),
+        storage,
+        scanner,
+        ...overrides,
+      },
+      (event, objectId, detail) => audit.push({ event, objectId, detail }),
+    );
+  before(() => {
+    storage = new LocalMediaStorage(mediaDir);
+    scanner = new DevelopmentTestScanner();
+    media = make();
+  });
+  after(() => media.stop());
+
+  const people = async () => {
+    const [a, b, outsider] = [await user(), await user(), await user()];
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    return { a, b, outsider, conversation };
+  };
+  const begin = (who, conversation, kind, name, data, extra = {}) =>
+    media.start(who.principal, conversation.id, {
+      clientUploadId: randomUUID(),
+      kind,
+      name,
+      size: data.length,
+      ...extra,
+    });
+  const send = async (who, upload, data) => {
+    for (let part = 0; part * mediaLimits.partBytes < data.length; part++) {
+      const bytes = data.subarray(part * mediaLimits.partBytes, (part + 1) * mediaLimits.partBytes);
+      await media.part(who.principal, upload.id, part, sha(bytes), bytes);
+    }
+    return media.complete(who.principal, upload.id);
+  };
+  const settled = async (who, uploadId) => {
+    for (let i = 0; i < 400; i++) {
+      const view = await media.status(who.principal, uploadId);
+      if (!['uploaded', 'validating', 'processing'].includes(view.state)) return view;
+      await sleep(25);
+    }
+    throw new Error('processing did not finish');
+  };
+  const ready = async (who, conversation, kind, name, data, extra) => {
+    const { upload } = await begin(who, conversation, kind, name, data, extra);
+    await send(who, upload, data);
+    return settled(who, upload.id);
+  };
+  const post = (who, conversation, uploadIds, extra = {}) =>
+    media.send(who.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      uploadIds,
+      caption: '',
+      ...extra,
+    });
+  const bytesOf = async (who, message, index = 0, variant = 'content') => {
+    const file = await media.file(
+      who.principal,
+      message.id,
+      message.attachments[index].id,
+      variant,
+    );
+    const pieces = [];
+    for await (const piece of file.stream(0, file.size)) pieces.push(piece);
+    return { file, data: Buffer.concat(pieces) };
+  };
+  const objectsOf = async (messageId) =>
+    (
+      await admin.query('SELECT object_id FROM messenger.attachment WHERE message_id = $1', [
+        messageId,
+      ])
+    ).rows.map((row) => row.object_id);
+  const stored = (id) => existsSync(path.join(mediaDir, id));
+  const jpeg = (width = 800, height = 400) =>
+    sharp({ create: { width, height, channels: 3, background: '#2266aa' } })
+      .withExif({ IFD0: { Model: 'SecretPhoneModel' } })
+      .jpeg()
+      .toBuffer();
+
+  test('files arrive byte for byte; names, keys and bytes are sealed at rest; events stay private', async () => {
+    const { a, b, conversation } = await people();
+    const file = Buffer.concat([pdf(5 * 1024 * 1024), Buffer.from('UNIQUE-CONTENT-MARKER %%EOF')]);
+    const upload = await ready(a, conversation, 'FILE', 'Պայմանագիր.pdf', file);
+    assert.equal(upload.state, 'ready');
+    assert.deepEqual(upload.file, {
+      kind: 'file',
+      name: 'Պայմանագիր.pdf',
+      mimeType: 'application/pdf',
+      size: file.length,
+      width: null,
+      height: null,
+      durationMs: null,
+      thumbnail: false,
+      animated: false,
+    });
+    const archive = zip({ 'a.txt': 'hello', '../evil.txt': 'x' });
+    const second = await ready(a, conversation, 'FILE', 'src.zip', archive);
+    const { message, created } = await post(a, conversation, [second.id, upload.id], {
+      caption: 'Երկու ֆայլ',
+    });
+    assert.ok(created);
+    assert.equal(message.kind, 'media');
+    assert.equal(message.text, 'Երկու ֆայլ');
+    const [seen] = (await messenger.history(b.principal, conversation.id, { limit: 10 })).items;
+    assert.deepEqual(
+      seen.attachments.map((item) => item.name),
+      ['src.zip', 'Պայմանագիր.pdf'],
+    );
+    const got = await bytesOf(b, seen, 1);
+    assert.ok(got.data.equals(file));
+    assert.equal(got.file.mimeType, 'application/octet-stream');
+    assert.equal(got.file.sha256, createHash('sha256').update(file).digest('base64'));
+    assert.ok((await bytesOf(b, seen, 0)).data.equals(archive));
+
+    for (const id of await objectsOf(message.id))
+      for (const name of readdirSync(path.join(mediaDir, id)))
+        assert.ok(
+          !readFileSync(path.join(mediaDir, id, name)).includes('UNIQUE-CONTENT-MARKER'),
+          'bytes are encrypted',
+        );
+    const { rows } = await admin.query(
+      `SELECT row_to_json(o)::text AS row FROM messenger.media_object o WHERE conversation_id = $1
+       UNION ALL SELECT payload::text FROM messenger.outbox_event WHERE aggregate_id = $2`,
+      [conversation.id, upload.id],
+    );
+    for (const { row } of rows) assert.ok(!/Պայմանագիր|src\.zip|\.pdf/.test(row));
+
+    events.length = 0;
+    const relay = new OutboxRelay(store, messenger, sink, undefined, (accountId, id) =>
+      media.uploadFor(accountId, id),
+    );
+    while ((await relay.flush()) > 0);
+    const updates = events.filter((event) => event.event === 'upload.updated');
+    assert.ok(updates.some((event) => event.payload.upload.id === upload.id));
+    assert.ok(updates.every((event) => event.accountId !== b.principal.accountId));
+    const live = events.find(
+      (event) => event.event === 'message.created' && event.accountId === b.principal.accountId,
+    );
+    assert.equal(live.payload.message.attachments.length, 2);
+    assert.ok(!JSON.stringify(events).includes(mediaDir));
+    assert.ok(!JSON.stringify(audit).includes('Պայմանագիր'));
+  });
+
+  test('a photo is written anew without its metadata, and its original is gone', async () => {
+    const { a, b, conversation } = await people();
+    const input = await jpeg();
+    const upload = await ready(a, conversation, 'IMAGE', 'IMG_1.png', input);
+    assert.equal(upload.file.mimeType, 'image/jpeg');
+    assert.equal(upload.file.name, 'IMG_1.jpg');
+    const { message } = await post(a, conversation, [upload.id]);
+    const [object] = await objectsOf(message.id);
+    assert.deepEqual(readdirSync(path.join(mediaDir, object)).sort(), ['display.0', 'thumbnail.0']);
+    for (const variant of ['content', 'thumbnail']) {
+      const { data } = await bytesOf(b, message, 0, variant);
+      assert.ok(!data.includes('SecretPhoneModel'));
+      assert.equal((await sharp(data).metadata()).exif, undefined);
+    }
+    // As a file it stays exactly what it was.
+    const asFile = await ready(a, conversation, 'FILE', 'IMG_1.jpg', input);
+    const sent = await post(a, conversation, [asFile.id]);
+    assert.ok((await bytesOf(b, sent.message)).data.equals(input));
+  });
+
+  test('a video keeps its picture and length but not its place; ranges match', async () => {
+    const { a, b, conversation } = await people();
+    const input = mp4({ place: '+40.1872+044.5152/', media: 300_000 });
+    const { upload } = await begin(a, conversation, 'VIDEO', 'clip.mp4', input);
+    await media.poster(a.principal, upload.id, await jpeg(640, 360));
+    await send(a, upload, input);
+    const done = await settled(a, upload.id);
+    assert.deepEqual(
+      [done.state, done.file.width, done.file.height, done.file.durationMs, done.file.thumbnail],
+      ['ready', 640, 360, 2500, true],
+    );
+    const { message } = await post(a, conversation, [upload.id]);
+    const { file, data } = await bytesOf(b, message);
+    assert.equal(data.length, input.length);
+    assert.ok(!data.includes('+40.1872'));
+    assert.equal(file.mimeType, 'video/mp4');
+    assert.equal(file.sha256, createHash('sha256').update(data).digest('base64'));
+    const pieces = [];
+    for await (const piece of file.stream(70_000, 140_001)) pieces.push(piece);
+    assert.ok(Buffer.concat(pieces).equals(data.subarray(70_000, 140_001)));
+    const { data: poster } = await bytesOf(b, message, 0, 'thumbnail');
+    assert.equal((await sharp(poster).metadata()).format, 'webp');
+  });
+
+  test('dangerous, disguised, damaged and too large files are refused and leave nothing', async () => {
+    const { a, conversation } = await people();
+    const invalid = (reason) => is('VALIDATION_FAILED', reason);
+    const any = Buffer.alloc(10);
+    for (const name of ['run.exe', 'bill.exe.pdf', 'x.html', 'x.svg', 'noextension', '..'])
+      await assert.rejects(begin(a, conversation, 'FILE', name, any), invalid('UNSUPPORTED_TYPE'));
+    await assert.rejects(
+      begin(a, conversation, 'IMAGE', 'a.jpg', { length: mediaLimits.maxBytes.IMAGE + 1 }),
+      invalid('FILE_TOO_LARGE'),
+    );
+    const firstPart = async (kind, name, data, reason) => {
+      const { upload } = await begin(a, conversation, kind, name, data);
+      await assert.rejects(media.part(a.principal, upload.id, 0, sha(data), data), invalid(reason));
+      assert.equal((await media.status(a.principal, upload.id)).state, 'failed');
+      assert.ok(!stored(upload.id));
+    };
+    await firstPart('FILE', 'a.pdf', Buffer.from('MZ\x90\0\x03\0\0\0\0\0'), 'UNSUPPORTED_TYPE');
+    await firstPart('IMAGE', 'a.png', Buffer.from('<svg onload="alert(1)"/>'), 'TYPE_MISMATCH');
+    const later = async (kind, name, data, failure) => {
+      const view = await ready(a, conversation, kind, name, data);
+      assert.deepEqual([view.state, view.failure, view.file], ['failed', failure, null]);
+      assert.ok(!stored(view.id));
+      const { rows } = await admin.query(
+        'SELECT ciphertext, wrapped_key, purged_at FROM messenger.media_object WHERE id = $1',
+        [view.id],
+      );
+      assert.deepEqual([rows[0].ciphertext, rows[0].wrapped_key], [null, null]);
+      await assert.rejects(
+        post(a, conversation, [view.id]),
+        is('STATE_CONFLICT', 'UPLOAD_NOT_READY'),
+      );
+    };
+    const photo = await jpeg();
+    await later('IMAGE', 'half.jpg', photo.subarray(0, photo.length / 2), 'DAMAGED_FILE');
+    await later('VIDEO', 'cut.mp4', mp4().subarray(0, 300), 'DAMAGED_FILE');
+    await later('VIDEO', 'sound.mp4', mp4({ handler: 'soun', codec: 'mp4a' }), 'TYPE_MISMATCH');
+    await later('FILE', 'fake.docx', zip({ 'a.txt': 'x' }), 'DAMAGED_FILE');
+  });
+
+  test('a file the scanner reports is quarantined: nobody can send or read it', async () => {
+    const { a, b, conversation } = await people();
+    const view = await ready(a, conversation, 'FILE', 'note.txt', eicar());
+    assert.deepEqual([view.state, view.failure], ['quarantined', 'UNSAFE_FILE']);
+    assert.ok(!stored(view.id));
+    await assert.rejects(
+      post(a, conversation, [view.id]),
+      is('STATE_CONFLICT', 'UPLOAD_NOT_READY'),
+    );
+    await assert.rejects(media.status(b.principal, view.id), is('NOT_FOUND'));
+    const { rows } = await admin.query(
+      'SELECT scan_state FROM messenger.media_object WHERE id = $1',
+      [view.id],
+    );
+    assert.equal(rows[0].scan_state, 'INFECTED');
+    // Even a row forced to look ready is refused by the database itself.
+    await assert.rejects(
+      admin.query(
+        `UPDATE messenger.media_object SET state = 'READY', ciphertext = 'x', wrapped_key = 'x',
+                key_id = 'x' WHERE id = $1`,
+        [view.id],
+      ),
+      /media_object_ready/,
+    );
+    assert.ok(audit.some((e) => e.event === 'media.quarantined' && e.objectId === view.id));
+  });
+
+  test('without a verdict from the scanner nothing becomes usable (fails closed)', async () => {
+    const { a, conversation } = await people();
+    const usual = media;
+    let calls = 0;
+    media = make({
+      scanner: {
+        name: 'broken',
+        detectsMalware: true,
+        scan: async () => {
+          calls += 1;
+          throw new Error('scanner is down');
+        },
+      },
+    });
+    try {
+      const { upload } = await begin(a, conversation, 'FILE', 'a.txt', Buffer.from('hello'));
+      await send(a, upload, Buffer.from('hello'));
+      const view = await settled(a, upload.id);
+      assert.deepEqual([view.state, view.failure], ['failed', 'SCAN_UNAVAILABLE']);
+      assert.equal(calls, 3);
+      // "Clean" without reading the file is no verdict either.
+      media.stop();
+      media = make({ scanner: { name: 'lazy', detectsMalware: true, scan: async () => 'clean' } });
+      const lazy = await begin(a, conversation, 'FILE', 'b.txt', Buffer.from('hello'));
+      await send(a, lazy.upload, Buffer.from('hello'));
+      assert.equal((await settled(a, lazy.upload.id)).failure, 'SCAN_UNAVAILABLE');
+    } finally {
+      media.stop();
+      media = usual;
+      messenger.mediaReleased = (ids) => void media.purge(ids);
+    }
+  });
+
+  test('uploads repeat safely, continue after a break, and arrive whole', async () => {
+    const { a, conversation } = await people();
+    const data = Buffer.concat([pdf(), Buffer.alloc(mediaLimits.partBytes + 500, 37)]);
+    const input = {
+      clientUploadId: randomUUID(),
+      kind: 'FILE',
+      name: 'big.pdf',
+      size: data.length,
+    };
+    const first = await media.start(a.principal, conversation.id, input);
+    const again = await media.start(a.principal, conversation.id, input);
+    assert.deepEqual([first.created, again.created], [true, false]);
+    assert.equal(first.upload.id, again.upload.id);
+    await assert.rejects(
+      media.start(a.principal, conversation.id, { ...input, size: 5 }),
+      is('STATE_CONFLICT', 'IDEMPOTENCY_MISMATCH'),
+    );
+    const id = first.upload.id;
+    const one = data.subarray(0, mediaLimits.partBytes);
+    const two = data.subarray(mediaLimits.partBytes);
+    const part = (n, bytes, hash = sha(bytes)) => media.part(a.principal, id, n, hash, bytes);
+    await assert.rejects(part(1, two), is('STATE_CONFLICT', 'PART_OUT_OF_ORDER'));
+    await assert.rejects(part(0, one, sha(two)), is('VALIDATION_FAILED', 'DAMAGED_PART'));
+    await assert.rejects(part(0, two), is('VALIDATION_FAILED', 'WRONG_PART'));
+    await Promise.all([part(0, one), part(0, one)]);
+    await assert.rejects(
+      media.complete(a.principal, id),
+      is('STATE_CONFLICT', 'UPLOAD_INCOMPLETE'),
+    );
+    // The answer was lost: the client asks where to continue.
+    assert.equal((await media.status(a.principal, id)).receivedParts, 1);
+    assert.equal((await part(0, one)).receivedParts, 1);
+    await part(1, two);
+    await Promise.all([media.complete(a.principal, id), media.complete(a.principal, id)]);
+    assert.equal((await settled(a, id)).state, 'ready');
+    assert.equal((await media.complete(a.principal, id)).state, 'ready');
+
+    const message = { clientMessageId: randomUUID(), uploadIds: [id], caption: 'x' };
+    const sent = await Promise.all(
+      [1, 2, 3].map(() => media.send(a.principal, conversation.id, message)),
+    );
+    assert.equal(new Set(sent.map((result) => result.message.id)).size, 1);
+    assert.equal(sent.filter((result) => result.created).length, 1);
+    assert.equal((await objectsOf(sent[0].message.id)).length, 1);
+    await assert.rejects(post(a, conversation, [id]), is('STATE_CONFLICT', 'UPLOAD_USED'));
+    await assert.rejects(media.cancel(a.principal, id), is('STATE_CONFLICT', 'UPLOAD_USED'));
+  });
+
+  test('outsiders, the other member before sending, and a block get nothing', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const text = Buffer.from('private words');
+    const upload = await ready(a, conversation, 'FILE', 'a.txt', text);
+    const gone = is('NOT_FOUND');
+    for (const other of [b, outsider]) {
+      await assert.rejects(media.status(other.principal, upload.id), gone);
+      await assert.rejects(media.cancel(other.principal, upload.id), gone);
+      await assert.rejects(media.complete(other.principal, upload.id), gone);
+      await assert.rejects(media.part(other.principal, upload.id, 0, sha(text), text), gone);
+    }
+    await assert.rejects(post(b, conversation, [upload.id]), gone);
+    await assert.rejects(begin(outsider, conversation, 'FILE', 'a.txt', text), gone);
+    // An upload belongs to the conversation it was made for.
+    const elsewhere = await messenger.openPrivate(a.principal, outsider.principal.accountId);
+    await assert.rejects(post(a, elsewhere, [upload.id]), gone);
+
+    const { message } = await post(a, conversation, [upload.id]);
+    const [attachment] = message.attachments;
+    const read = (who, messageId = message.id, id = attachment.id) =>
+      media.file(who.principal, messageId, id, 'content');
+    await assert.rejects(read(outsider), gone);
+    await assert.rejects(read(b, message.id, randomUUID()), gone);
+    // Another message's id does not open this attachment.
+    const other = await messenger.send(b.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'hi',
+    });
+    await assert.rejects(read(b, other.message.id), gone);
+    await assert.rejects(media.file(b.principal, message.id, attachment.id, 'thumbnail'), gone);
+    await assert.rejects(
+      media.gallery(outsider.principal, conversation.id, { type: 'files' }),
+      gone,
+    );
+
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    const cannot = is('FORBIDDEN', 'CANNOT_MESSAGE');
+    await assert.rejects(begin(a, conversation, 'FILE', 'b.txt', text), cannot);
+    await assert.rejects(begin(b, conversation, 'FILE', 'b.txt', text), cannot);
+    await messenger.setBlock(b.principal, a.principal.accountId, false);
+    const late = await ready(a, conversation, 'FILE', 'c.txt', text);
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    await assert.rejects(post(a, conversation, [late.id]), cannot);
+  });
+
+  test('forwarded files outlive the original; the last reference takes the bytes with it', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const text = Buffer.from('shared bytes');
+    const uploads = [
+      await ready(a, conversation, 'FILE', 'one.txt', text),
+      await ready(a, conversation, 'FILE', 'two.txt', text),
+    ];
+    const { message } = await post(
+      a,
+      conversation,
+      uploads.map((u) => u.id),
+      { caption: 'caption' },
+    );
+    const target = await messenger.openPrivate(b.principal, outsider.principal.accountId);
+    const clientMessageId = randomUUID();
+    const forward = () =>
+      interactions.forward(b.principal, {
+        messages: [{ messageId: message.id, clientMessageId }],
+        conversationIds: [target.id],
+      });
+    const [{ messages }] = (await forward()).results;
+    assert.equal((await forward()).results[0].messages[0].id, messages[0].id);
+    const [copy] = messages;
+    assert.deepEqual(
+      [copy.kind, copy.text, copy.forwardHops, copy.attachments.map((x) => x.name)],
+      ['media', 'caption', 1, ['one.txt', 'two.txt']],
+    );
+    assert.ok(!JSON.stringify(copy).includes(message.id));
+    assert.ok(!JSON.stringify(copy).includes(a.principal.accountId));
+    assert.notEqual(copy.attachments[0].id, message.attachments[0].id);
+    const objects = await objectsOf(message.id);
+    assert.deepEqual((await objectsOf(copy.id)).sort(), [...objects].sort(), 'no bytes copied');
+
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    await assert.rejects(
+      media.file(b.principal, message.id, message.attachments[0].id, 'content'),
+      is('NOT_FOUND'),
+    );
+    assert.ok((await bytesOf(outsider, copy)).data.equals(text));
+    await messenger.remove(b.principal, [copy.id], 'everyone');
+    for (let i = 0; i < 100 && objects.some(stored); i++) await sleep(20);
+    assert.ok(!objects.some(stored));
+    const { rows } = await admin.query(
+      'SELECT state, wrapped_key FROM messenger.media_object WHERE id = ANY($1)',
+      [objects],
+    );
+    assert.deepEqual(rows, Array(2).fill({ state: 'DELETED', wrapped_key: null }));
+  });
+
+  test('forwarding while the original is deleted: the file stays or nothing was sent', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const target = await messenger.openPrivate(b.principal, outsider.principal.accountId);
+    for (let round = 0; round < 8; round++) {
+      const text = Buffer.from(`round ${round}`);
+      const upload = await ready(a, conversation, 'FILE', 'r.txt', text);
+      const { message } = await post(a, conversation, [upload.id]);
+      const [forwarded] = await Promise.allSettled([
+        interactions.forward(b.principal, {
+          messages: [{ messageId: message.id, clientMessageId: randomUUID() }],
+          conversationIds: [target.id],
+        }),
+        messenger.remove(a.principal, [message.id], 'everyone'),
+      ]);
+      const result = forwarded.status === 'fulfilled' ? forwarded.value.results[0] : null;
+      if (result?.ok) assert.ok((await bytesOf(outsider, result.messages[0])).data.equals(text));
+    }
+  });
+
+  test('a voice message is forwarded as its own copy', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const audio = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(500, 9)]);
+    const { message } = await messenger.sendVoice(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      durationMs: 1200,
+      waveform: Buffer.from([1, 2, 3]).toString('base64url'),
+      contentType: 'audio/webm',
+      audio,
+    });
+    const target = await messenger.openPrivate(b.principal, outsider.principal.accountId);
+    const input = {
+      messages: [{ messageId: message.id, clientMessageId: randomUUID() }],
+      conversationIds: [target.id],
+    };
+    const [{ messages }] = (await interactions.forward(b.principal, input)).results;
+    assert.equal(
+      (await interactions.forward(b.principal, input)).results[0].messages[0].id,
+      messages[0].id,
+    );
+    assert.deepEqual([messages[0].kind, messages[0].forwardHops], ['voice', 1]);
+    assert.deepEqual(messages[0].voice, message.voice);
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    assert.ok((await messenger.voiceAudio(outsider.principal, messages[0].id)).data.equals(audio));
+  });
+
+  test('replies, reactions, pins, caption edits and caption search work on media', async () => {
+    const { a, b, conversation } = await people();
+    const word = `կապույտ${unique()}`;
+    const upload = await ready(a, conversation, 'IMAGE', 'a.jpg', await jpeg());
+    const { message } = await post(a, conversation, [upload.id], { caption: word });
+    const reply = await messenger.send(b.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'nice',
+      replyToMessageId: message.id,
+    });
+    assert.equal(reply.message.reply.kind, 'media');
+    assert.equal(reply.message.reply.excerpt, word);
+    assert.equal(reply.message.reply.attachment.kind, 'image');
+    const reacted = await interactions.react(b.principal, message.id, '👍');
+    assert.equal(reacted.message.attachments.length, 1);
+    await interactions.pin(b.principal, message.id, true);
+    const pins = await interactions.pins(a.principal, conversation.id);
+    assert.equal(pins.items[0].message.attachments[0].name, 'a.jpg');
+    const edited = await messenger.edit(a.principal, message.id, {
+      text: `${word} երկնքի տակ`,
+      expectedRevision: 1,
+    });
+    assert.equal(edited.attachments.length, 1);
+    const found = await interactions.search(b.principal, { q: word });
+    assert.deepEqual(
+      found.items.map((item) => item.id),
+      [message.id],
+    );
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    const after = (await messenger.history(b.principal, conversation.id, { limit: 10 })).items;
+    assert.deepEqual([after[0].state, after[0].attachments], ['DELETED', []]);
+    assert.equal(after[1].reply.attachment, null);
+  });
+
+  test('the gallery sorts, pages, searches, and follows deletions and clearing', async () => {
+    const { a, b, conversation } = await people();
+    const names = [];
+    const messages = [];
+    for (let i = 0; i < 5; i++) {
+      const uploads = [];
+      for (let j = 0; j < 9; j++) {
+        // The account's rate limit is for people, not for this loop.
+        if (j === 0) await redis.flushdb();
+        const name = `file-${i}-${j}.txt`;
+        names.push([i, j, name]);
+        uploads.push((await ready(a, conversation, 'FILE', name, Buffer.from(name))).id);
+      }
+      messages.push((await post(a, conversation, uploads)).message);
+    }
+    const expected = [...names].sort((x, y) => y[0] - x[0] || x[1] - y[1]).map((x) => x[2]);
+    const page = await media.gallery(b.principal, conversation.id, { type: 'files' });
+    assert.equal(page.items.length, galleryLimits.items);
+    const rest = await media.gallery(b.principal, conversation.id, {
+      type: 'files',
+      cursor: page.nextCursor,
+    });
+    assert.equal(rest.nextCursor, null);
+    assert.deepEqual(
+      [...page.items, ...rest.items].map((item) => item.attachment.name),
+      expected,
+    );
+    const search = await media.gallery(b.principal, conversation.id, {
+      type: 'files',
+      q: 'FILE-3-',
+    });
+    assert.equal(search.items.length, 9);
+    for (const type of ['photos', 'videos', 'audio', 'voice'])
+      assert.deepEqual(await media.gallery(b.principal, conversation.id, { type }), {
+        items: [],
+        nextCursor: null,
+      });
+    await messenger.remove(a.principal, [messages[4].id], 'everyone');
+    await messenger.remove(b.principal, [messages[3].id], 'me');
+    const count = async (who) =>
+      (await media.gallery(who.principal, conversation.id, { type: 'files' })).items.length;
+    assert.deepEqual([await count(a), await count(b)], [36, 27]);
+    await interactions.clear(b.principal, conversation.id);
+    assert.deepEqual([await count(a), await count(b)], [36, 0]);
+    await assert.rejects(
+      media.file(b.principal, messages[0].id, messages[0].attachments[0].id, 'content'),
+      is('NOT_FOUND'),
+    );
+  });
+
+  test('audio files are their own kind with a real duration', async () => {
+    const { a, b, conversation } = await people();
+    const input = wav({ seconds: 2 });
+    const upload = await ready(a, conversation, 'AUDIO', 'song.wav', input);
+    assert.deepEqual(
+      [upload.file.kind, upload.file.mimeType, upload.file.durationMs],
+      ['audio', 'audio/wav', 2000],
+    );
+    const { message } = await post(a, conversation, [upload.id]);
+    assert.equal(message.voice, null);
+    const { items } = await media.gallery(b.principal, conversation.id, { type: 'audio' });
+    assert.equal(items.length, 1);
+  });
+
+  test('abandoned uploads expire, crashes are finished, orphans are removed, limits hold', async () => {
+    const { a, conversation } = await people();
+    const text = Buffer.from('left behind');
+    const half = (await begin(a, conversation, 'FILE', 'a.txt', text)).upload;
+    await media.part(a.principal, half.id, 0, sha(text), text);
+    const sent = await ready(a, conversation, 'FILE', 'b.txt', text);
+    const { message } = await post(a, conversation, [sent.id]);
+    const cancelled = (await begin(a, conversation, 'FILE', 'c.txt', text)).upload;
+    await media.part(a.principal, cancelled.id, 0, sha(text), text);
+    await media.cancel(a.principal, cancelled.id);
+    await media.cancel(a.principal, cancelled.id);
+    assert.ok(!stored(cancelled.id));
+    await assert.rejects(
+      media.part(a.principal, cancelled.id, 0, sha(text), text),
+      is('STATE_CONFLICT', 'UPLOAD_CLOSED'),
+    );
+
+    // Left in the middle of processing by a crashed instance, with an expired lease.
+    const crashed = (await begin(a, conversation, 'FILE', 'd.txt', text)).upload;
+    await media.part(a.principal, crashed.id, 0, sha(text), text);
+    await admin.query(
+      `UPDATE messenger.media_object SET state = 'PROCESSING', scan_state = 'CLEAN', attempts = 1,
+              claimed_until = now() - interval '1 second' WHERE id = $1`,
+      [crashed.id],
+    );
+    media.kick();
+    assert.equal((await settled(a, crashed.id)).state, 'ready');
+
+    const orphan = randomUUID();
+    await storage.create({ object: orphan, variant: 'original', part: 0 }, text);
+    const later = new Date(Date.now() + 25 * 3_600_000);
+    const swept = await media.sweep(later);
+    assert.ok(swept.expired >= 2 && swept.orphans >= 1);
+    assert.ok(!stored(orphan) && !stored(half.id) && !stored(crashed.id));
+    assert.equal((await media.status(a.principal, half.id)).state, 'expired');
+    assert.ok((await bytesOf(a, message)).data.equals(text), 'sent files never expire');
+
+    const usual = media;
+    media = make({ quotaBytes: 1000 });
+    try {
+      await assert.rejects(
+        begin(a, conversation, 'FILE', 'e.txt', { length: 995 }),
+        is('STATE_CONFLICT', 'STORAGE_FULL'),
+      );
+      const many = await Promise.allSettled(
+        Array.from({ length: mediaLimits.openUploads + 5 }, () =>
+          begin(a, conversation, 'FILE', 'f.txt', { length: 1 }),
+        ),
+      );
+      assert.equal(
+        many.filter((result) => result.status === 'fulfilled').length,
+        mediaLimits.openUploads,
+      );
+    } finally {
+      media = usual;
+      messenger.mediaReleased = (ids) => void media.purge(ids);
+    }
+  });
+
+  test('the HTTP answer is a safe download, with ranges and no caching', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const text = Buffer.from('0123456789');
+    const upload = await ready(a, conversation, 'FILE', 'Ձմեռ.txt', text);
+    const { message } = await post(a, conversation, [upload.id]);
+    const controller = new MessengerController(
+      access,
+      messenger,
+      null,
+      { kick: async () => {} },
+      messenger.limits,
+      interactions,
+      null,
+      media,
+    );
+    const get = async (who, range, variant = 'content') => {
+      const { req } = http(who.token);
+      if (range) req.headers.range = range;
+      const headers = new Map();
+      const chunks = [];
+      const res = new Writable({
+        write(chunk, _encoding, done) {
+          chunks.push(chunk);
+          done();
+        },
+      });
+      Object.assign(res, {
+        locals: {},
+        statusCode: 200,
+        setHeader: (name, value) => {
+          headers.set(name.toLowerCase(), value);
+          return res;
+        },
+        getHeader: (name) => headers.get(name.toLowerCase()),
+        status: (code) => {
+          res.statusCode = code;
+          return res;
+        },
+      });
+      await controller.attachment(req, res, message.id, message.attachments[0].id, variant, {});
+      return { status: res.statusCode, headers, body: Buffer.concat(chunks).toString() };
+    };
+    const whole = await get(b);
+    assert.deepEqual([whole.status, whole.body], [200, '0123456789']);
+    assert.equal(whole.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(whole.headers.get('cache-control'), 'private, no-store');
+    assert.match(whole.headers.get('content-disposition'), /^attachment; /);
+    assert.match(whole.headers.get('content-security-policy'), /sandbox/);
+    const part = await get(b, 'bytes=2-4');
+    assert.deepEqual(
+      [part.status, part.body, part.headers.get('content-range')],
+      [206, '234', 'bytes 2-4/10'],
+    );
+    assert.equal((await get(b, 'bytes=50-')).status, 416);
+    await assert.rejects(get(outsider), is('NOT_FOUND'));
+    await assert.rejects(get(outsider, 'bytes=0-1'), is('NOT_FOUND'));
+    await assert.rejects(get({ token: 'nobody' }), is('UNAUTHENTICATED'));
+    await assert.rejects(get(b, undefined, '../content'), is('VALIDATION_FAILED'));
   });
 });

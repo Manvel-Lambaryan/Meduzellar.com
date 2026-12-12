@@ -1,6 +1,8 @@
 import type { MessengerService, OutboxType } from './messenger.service.js';
 import type { MessengerStore } from './store.js';
 
+export type UploadReader = (accountId: string, uploadId: string) => Promise<unknown>;
+
 /** Where events go: one account's sockets (all its tabs and devices). */
 export type RealtimeSink = {
   toAccount(accountId: string, event: string, payload: unknown): void;
@@ -31,6 +33,8 @@ export class OutboxRelay {
     private readonly service: MessengerService,
     private readonly sink: RealtimeSink,
     private readonly onError: (error: unknown) => void = () => {},
+    /** An upload as its owner sees it (MA-DEC-038); absent where media is off. */
+    private readonly upload: UploadReader | null = null,
   ) {}
 
   /** Starts the safety-net poll (events from requests on other instances or after a crash). */
@@ -183,6 +187,12 @@ export class OutboxRelay {
         const accountId = String(payload.accountId);
         const profile = await this.service.profileOf(accountId);
         return profile ? [{ accountId, event: 'profile.updated', payload: { profile } }] : [];
+      }
+      case 'upload.updated': {
+        // Only the uploader's own sockets: state and name, no storage address.
+        const accountId = String(payload.accountId);
+        const upload = await this.upload?.(accountId, String(payload.uploadId));
+        return upload ? [{ accountId, event: 'upload.updated', payload: { upload } }] : [];
       }
       case 'message.hidden':
         return [
