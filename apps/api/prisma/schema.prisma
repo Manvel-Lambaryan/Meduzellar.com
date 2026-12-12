@@ -266,6 +266,7 @@ model Conversation {
   messages      Message[]
   reports       MessengerReport[]
   calls         Call[]
+  mediaObjects  MediaObject[]
 
   @@map("conversation")
   @@schema("messenger")
@@ -325,6 +326,7 @@ model Message {
   reports         MessengerReport[]
   reactions       MessageReaction[]
   pins            PinnedMessage[]
+  attachments     Attachment[]
 
   @@unique([conversationId, sequence], map: "message_conversation_id_sequence_key")
   @@unique([conversationId, senderAccountId, clientMessageId], map: "message_conversation_id_sender_account_id_client_message_id_key")
@@ -387,6 +389,55 @@ model PinnedMessage {
 
   @@id([conversationId, messageId])
   @@map("pinned_message")
+  @@schema("messenger")
+}
+
+/// MA-DEC-038: encrypted bytes in private storage; several attachments may share one.
+model MediaObject {
+  id             String       @id @db.Uuid
+  ownerAccountId String       @map("owner_account_id") @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  clientUploadId String       @map("client_upload_id") @db.Uuid
+  kind           String       @db.VarChar(8)
+  state          String       @default("PENDING") @db.VarChar(12)
+  scanState      String       @default("PENDING") @map("scan_state") @db.VarChar(12)
+  failure        String?      @db.VarChar(32)
+  size           BigInt
+  receivedParts  Int          @default(0) @map("received_parts")
+  revision       Int          @default(1)
+  ciphertext     Bytes?
+  wrappedKey     Bytes?       @map("wrapped_key")
+  keyId          String?      @map("key_id") @db.VarChar(32)
+  attempts       Int          @default(0) @db.SmallInt
+  claimedUntil   DateTime?    @map("claimed_until") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
+  expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(3)
+  purgedAt       DateTime?    @map("purged_at") @db.Timestamptz(3)
+  attachments    Attachment[]
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([ownerAccountId, clientUploadId], map: "media_object_owner_client_upload_id_key")
+  @@index([ownerAccountId, state], map: "media_object_owner_state_idx")
+  @@map("media_object")
+  @@schema("messenger")
+}
+
+model Attachment {
+  id             String      @id @db.Uuid
+  messageId      String      @map("message_id") @db.Uuid
+  objectId       String      @map("object_id") @db.Uuid
+  conversationId String      @map("conversation_id") @db.Uuid
+  sequence       BigInt
+  kind           String      @db.VarChar(8)
+  position       Int         @db.SmallInt
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  message        Message     @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  object         MediaObject @relation(fields: [objectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([messageId, position], map: "attachment_message_id_position_key")
+  @@index([objectId], map: "attachment_object_id_idx")
+  @@map("attachment")
   @@schema("messenger")
 }
 
