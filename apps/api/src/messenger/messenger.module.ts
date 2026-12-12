@@ -11,12 +11,15 @@ import type { IdentityAccess } from '../identity/access.js';
 import { IDENTITY_ACCESS } from '../identity/identity.controller.js';
 import { connectRedis } from '../identity/protection.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
+import { CallService } from './calls.js';
 import { MessageContent } from './content.js';
 import { MESSENGER_LIMITS, MessengerController, OUTBOX_RELAY } from './messenger.controller.js';
 import type { MessengerConfig } from './messenger.config.js';
 import { MessengerLimits } from './limits.js';
+import { ProfileService } from '../professional-network/public.js';
 import { MessengerService } from './messenger.service.js';
 import {
+  CALLS,
   MESSENGER_ACCESS,
   MESSENGER_REDIS,
   MESSENGER_SERVICE,
@@ -79,6 +82,7 @@ export class MessengerModule {
   static register(
     config: MessengerConfig,
     redis: Redis = connectRedis(config.redisUrl, 'messenger'),
+    professionalProfiles = false,
   ): DynamicModule {
     return {
       module: MessengerModule,
@@ -96,12 +100,19 @@ export class MessengerModule {
         { provide: SOCKET_TICKETS, useFactory: () => new SocketTickets(redis) },
         {
           provide: MESSENGER_SERVICE,
-          inject: [MessengerStore, MESSENGER_ACCESS, MESSENGER_LIMITS, PRESENCE],
+          inject: [
+            MessengerStore,
+            MESSENGER_ACCESS,
+            MESSENGER_LIMITS,
+            PRESENCE,
+            OwnerDatabaseService,
+          ],
           useFactory: (
             store: MessengerStore,
             access: IdentityAccess,
             limits: MessengerLimits,
             presence: Presence,
+            database: OwnerDatabaseService,
           ) =>
             new MessengerService(
               store,
@@ -109,7 +120,27 @@ export class MessengerModule {
               access,
               limits,
               presence,
+              // Shared professional summaries (MA-DEC-034), only where B-03a is enabled.
+              professionalProfiles ? new ProfileService(database) : null,
+              config.voice,
             ),
+        },
+        {
+          // One-to-one voice calls (MA-DEC-036); null where they are off (production).
+          provide: CALLS,
+          inject: [MessengerStore, MESSENGER_SERVICE, MESSENGER_LIMITS],
+          useFactory: (
+            store: MessengerStore,
+            service: MessengerService,
+            limits: MessengerLimits,
+          ) =>
+            config.calls
+              ? new CallService(redis, store, service, limits, config.calls, (error) =>
+                  log.warn(
+                    `Call bookkeeping failed (${error instanceof Error ? error.name : 'error'})`,
+                  ),
+                )
+              : null,
         },
         MessengerGateway,
         {

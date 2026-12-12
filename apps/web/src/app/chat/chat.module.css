@@ -1812,6 +1812,8 @@
 }
 
 .dialog {
+  /* The global reset removes the user agent's auto margins that center a modal dialog. */
+  margin: auto;
   inline-size: min(30rem, calc(100vw - 2rem));
   max-block-size: min(36rem, calc(100dvh - 2rem));
   padding: 0;
@@ -1882,6 +1884,125 @@
 
 .personText .username {
   font-size: 0.875rem;
+}
+
+/* Another person's profile (MA-DEC-034): same dialog, the person in the middle. */
+.personDialog .dialogBody {
+  gap: 0.75rem;
+}
+
+.personHero {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  text-align: center;
+}
+
+.personHero h2 {
+  margin: 0.5rem 0 0;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.personHero p {
+  margin: 0;
+}
+
+.personFacts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.personSection {
+  display: grid;
+  gap: 0.5rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.personSection h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.personDetails {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+}
+
+.personDetails dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.personDetails dd {
+  margin: 0.125rem 0 0;
+}
+
+.personChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.personChips li {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 99rem;
+  background: var(--raised);
+  font-size: 0.875rem;
+}
+
+.personChips li[data-primary] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.personActions {
+  display: flex;
+  justify-content: center;
+}
+
+.personError {
+  display: grid;
+  justify-items: center;
+}
+
+.personError .loadOlder {
+  justify-self: center;
+}
+
+/* Opens the profile from a conversation header or a search result. */
+.personTrigger {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.875rem;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.personTrigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* Chats search (MA-DEC-027): "Chats" and "People" parts of the results, same rows as the list. */
@@ -2081,4 +2202,215 @@
     background: var(--panel-solid);
     backdrop-filter: none;
   }
+}
+
+/*
+ * Voice messages (MA-DEC-035): the recorder replaces the message field inside the same
+ * composer; stored recordings play inside the existing bubble. Colours come from the theme
+ * tokens above, so Light, Dark and Midnight follow automatically.
+ */
+
+.voice {
+  --voice-played: var(--accent);
+  --voice-rest: color-mix(in srgb, var(--accent) 35%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  inline-size: min(17rem, 100%);
+  min-inline-size: 12rem;
+}
+
+.message[data-mine] .voice {
+  --voice-played: var(--on-accent);
+  --voice-rest: color-mix(in srgb, var(--on-accent) 45%, transparent);
+}
+
+.voicePlay {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: linear-gradient(145deg, #2a77f5, #1350d0);
+  box-shadow: 0 0.25rem 0.75rem var(--glow);
+}
+
+.voicePlay svg {
+  fill: currentColor;
+}
+
+.message[data-mine] .voicePlay {
+  color: var(--accent-fill);
+  background: var(--on-accent);
+  box-shadow: none;
+}
+
+.voiceBody {
+  display: grid;
+  flex: 1;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.voiceWave,
+.voiceLive {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  block-size: 1.75rem;
+}
+
+.voiceWave {
+  cursor: pointer;
+  touch-action: none;
+  border-radius: 0.25rem;
+}
+
+.voiceWave span,
+.voiceLive span {
+  flex: 1;
+  min-inline-size: 2px;
+  max-inline-size: 4px;
+  border-radius: 2px;
+  background: var(--voice-rest);
+}
+
+.voiceWave span[data-played] {
+  background: var(--voice-played);
+}
+
+.voiceMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.voiceSpeed {
+  display: inline-grid;
+  place-items: center;
+  /* WCAG 2.2 target size: at least 24 px. */
+  min-inline-size: 2.5rem;
+  min-block-size: 1.5rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  color: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.voicePreview {
+  display: flex;
+  flex: 1 1 0;
+  inline-size: 0;
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  padding-inline: 0.25rem;
+}
+
+.voicePreview .voice {
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--ink);
+}
+
+.voiceRecording {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  margin: 0;
+  padding-inline: 0.25rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.recordDot {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 50%;
+  background: light-dark(#d92d20, #ff5c5c);
+  box-shadow: 0 0 0 0.25rem light-dark(#d92d2026, #ff5c5c33);
+  animation: record-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes record-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.voiceLive {
+  --voice-rest: var(--accent);
+  /* A zero base width: the bars never make the composer wider than a phone screen. */
+  flex: 1 1 0;
+  inline-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  justify-content: flex-end;
+}
+
+.voiceLive span {
+  transition: block-size 0.1s linear;
+}
+
+.composer[data-mode='voice'] .send:disabled,
+.composer[data-mode='voice'] .composerTool:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.composer[data-mode='voice'] .send[aria-busy='true'] {
+  animation: record-pulse 1s ease-in-out infinite;
+}
+
+@media (max-width: 47.99rem) {
+  .voice {
+    min-inline-size: 10.5rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .voiceWave span,
+  .voiceLive span {
+    background: GrayText;
+  }
+
+  .voiceWave span[data-played] {
+    background: Highlight;
+  }
+}
+
+/* A voice call in the timeline (MA-DEC-036). */
+.callEntry {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-weight: 550;
+}
+
+.callEntry svg {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--accent);
+}
+
+.callEntry[data-missed] svg,
+.callEntry[data-missed] span {
+  color: light-dark(#b4232f, #ff8a93);
+}
+
+.message[data-mine] .callEntry svg {
+  color: currentColor;
 }

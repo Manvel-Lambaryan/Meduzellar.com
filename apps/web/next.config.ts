@@ -23,6 +23,10 @@ if (
   throw new Error('MDZ_PROXY_SECRET (64-128 hex characters) is required with an HTTPS API origin');
 }
 
+// Voice messages and calls (MA-DEC-035, MA-DEC-036) are development only, so the deployed site
+// keeps the microphone closed. Open it here when voice is authorized in production.
+const microphone = process.env.VERCEL === '1' ? '()' : '(self)';
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
@@ -54,7 +58,13 @@ const nextConfig: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          // Microphone for Messenger voice messages (MA-DEC-035), this origin only, never in a
+          // frame. Site-wide because /chat is usually reached by client-side navigation, which
+          // keeps the first page's policy.
+          {
+            key: 'Permissions-Policy',
+            value: `camera=(), microphone=${microphone}, geolocation=()`,
+          },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000' },
         ],
       },

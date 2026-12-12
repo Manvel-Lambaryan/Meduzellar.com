@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpException,
   Inject,
+  Optional,
   Param,
   Patch,
   Post,
@@ -24,10 +25,12 @@ import type { IdentityAccess, Principal } from '../identity/access.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import { errorBody } from '../safe-exception.filter.js';
 import { MessengerRoute } from '../security.js';
+import { callTimeouts, iceServersFor, type CallService } from './calls.js';
 import { MessengerError, messengerMessages, messengerStatus } from './errors.js';
 import type { MessengerLimits } from './limits.js';
 import type { MessengerService } from './messenger.service.js';
 import {
+  CALLS,
   MESSENGER_ACCESS,
   MESSENGER_SERVICE,
   SOCKET_TICKETS,
@@ -36,6 +39,7 @@ import {
 } from './realtime.js';
 import type { OutboxRelay } from './relay.js';
 import { schemas } from './rules.js';
+import { voiceMimeTypes } from './voice.js';
 
 export const OUTBOX_RELAY = Symbol('OUTBOX_RELAY');
 export const MESSENGER_LIMITS = Symbol('MESSENGER_LIMITS');
@@ -80,6 +84,34 @@ function id(value: string): string {
   return parse(schemas.uuid, value);
 }
 
+/** Path of the voice upload route, for the raw body parser and the CSRF guard (server.ts). */
+export const voiceUploadPath = /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/voice-messages\/?$/i;
+export { voiceMimeTypes };
+
+/** One `bytes=start-end` range of a body `size` long, or null when there is none to honor. */
+export function byteRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | 'invalid' | null {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (!match[1] && !match[2])) return 'invalid';
+  let start: number;
+  let end: number;
+  if (!match[1]) {
+    // Suffix range: the last N bytes.
+    const length = Number(match[2]);
+    if (length === 0) return 'invalid';
+    start = Math.max(0, size - length);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  }
+  if (start >= size || start > end) return 'invalid';
+  return { start, end };
+}
+
 /**
  * Messenger HTTP API (MA-DEC-022). Every handler resolves the caller from the Identity session
  * cookie (FULL session, ACTIVE account) and the service authorizes the rest. Unsafe methods
@@ -95,6 +127,7 @@ export class MessengerController {
     @Inject(SOCKET_TICKETS) private readonly tickets: SocketTickets,
     @Inject(OUTBOX_RELAY) private readonly relay: OutboxRelay,
     @Inject(MESSENGER_LIMITS) private readonly limits: MessengerLimits,
+    @Optional() @Inject(CALLS) private readonly calls: CallService | null = null,
   ) {}
 
   private async principal(req: Request, res: Response): Promise<Principal> {
@@ -133,6 +166,31 @@ export class MessengerController {
   ) {
     const principal = await this.principal(req, res);
     return this.messenger.searchPeople(principal, parse(schemas.search, query));
+  }
+
+  /** Another person's profile card (MA-DEC-034); 404 for anyone the caller may not see. */
+  @Get('messenger/people/:accountId')
+  async person(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('accountId') accountId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    return { person: await this.messenger.person(principal, id(accountId)) };
+  }
+
+  /**
+   * Voice call settings for this person (MA-DEC-036): ICE servers (TURN credentials expire
+   * within an hour and name the account) and the ringing time. 503 where calls are off.
+   */
+  @Get('messenger/calls/config')
+  async callsConfig(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const principal = await this.principal(req, res);
+    if (!this.calls) throw new MessengerError('DEPENDENCY_UNAVAILABLE', 'CALLS_UNAVAILABLE');
+    return {
+      iceServers: iceServersFor(this.calls.config, principal.accountId),
+      ringSeconds: callTimeouts.ringingMs / 1000,
+    };
   }
 
   @Post('messenger/socket-tickets')
@@ -245,6 +303,64 @@ export class MessengerController {
     res.status(result.created ? 201 : 200);
     this.publish();
     return { message: result.message };
+  }
+
+  /**
+   * Voice message upload (MA-DEC-035): the raw audio is the body (server.ts parses it only on
+   * this route, ≤ 4 MB); metadata is in the query. Same answers as a text send.
+   */
+  @Post('conversations/:id/voice-messages')
+  async sendVoice(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Query() query: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const meta = parse(schemas.voice, query);
+    const audio: unknown = req.body;
+    if (!Buffer.isBuffer(audio)) throw new MessengerError('VALIDATION_FAILED', 'UNSUPPORTED_AUDIO');
+    const result = await this.messenger.sendVoice(principal, id(conversationId), {
+      ...meta,
+      contentType: String(req.headers['content-type'] ?? ''),
+      audio,
+    });
+    res.status(result.created ? 201 : 200);
+    this.publish();
+    return { message: result.message };
+  }
+
+  /**
+   * A voice message's audio, decrypted for a member of its conversation. Supports a single
+   * byte range so the player can seek. Never cached by the browser or anything in between.
+   */
+  @Get('messages/:id/voice')
+  async voice(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('id') messageId: string,
+  ): Promise<void> {
+    const principal = await this.principal(req, res);
+    const { mimeType, data } = await this.messenger.voiceAudio(principal, id(messageId));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    const range = byteRange(req.headers.range, data.length);
+    if (range === 'invalid') {
+      res.status(416).setHeader('Content-Range', `bytes */${data.length}`).end();
+      return;
+    }
+    if (range) {
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${data.length}`);
+      res.setHeader('Content-Length', String(range.end - range.start + 1));
+      res.end(req.method === 'HEAD' ? undefined : data.subarray(range.start, range.end + 1));
+      return;
+    }
+    res.status(200).setHeader('Content-Length', String(data.length));
+    res.end(req.method === 'HEAD' ? undefined : data);
   }
 
   @Post('conversations/:id/receipts')

@@ -63,6 +63,6 @@ export function ConversationAvatar({
     case 'channel':
       return <Avatar name={conversation.name} icon={conversation.icon} size={size} />;
     case 'ai':
-      return <Avatar name={conversation.name} icon="robot" online size={size} tone={3} />;
+      return <Avatar name={conversation.name} icon="robot" size={size} tone={3} />;
   }
 }

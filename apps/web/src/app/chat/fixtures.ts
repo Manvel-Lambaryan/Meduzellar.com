@@ -23,7 +23,6 @@ export const fixtureConversations: Conversation[] = [
     role: 'admin',
     membersCanInvite: false,
     memberCount: 12,
-    onlineCount: 4,
     icon: 'team',
     members: [
       { id: 'arman', name: 'Arman Grigoryan', online: true },
@@ -216,7 +215,6 @@ export const fixtureConversations: Conversation[] = [
     role: 'owner',
     membersCanInvite: true,
     memberCount: 6,
-    onlineCount: 2,
     icon: 'palette',
     members: [{ id: 'anna', name: 'Anna Petrosyan', online: true }],
     messages: [
@@ -239,7 +237,6 @@ export const fixtureConversations: Conversation[] = [
     role: 'member',
     membersCanInvite: false,
     memberCount: 248,
-    onlineCount: 31,
     icon: 'community',
     members: [{ id: 'lilit', name: 'Lilit Hakobyan', online: false }],
     messages: [

@@ -95,6 +95,27 @@ export class IdentityAccess {
     );
   }
 
+  /**
+   * Of the given account ids, the account type of those that are ACTIVE and chose one: a
+   * person (`INDIVIDUAL`) or an organization (`OFFICE`). Shown on Messenger profiles
+   * (MA-DEC-034); nothing else about the account leaves Identity.
+   */
+  async accountTypes(ids: readonly string[]): Promise<Map<string, 'INDIVIDUAL' | 'OFFICE'>> {
+    if (!ids.length) return new Map();
+    const rows = await this.store.read((client) =>
+      client.account.findMany({
+        where: { id: { in: [...ids] }, state: 'ACTIVE', onboardingIntent: { not: null } },
+        select: { id: true, onboardingIntent: true },
+      }),
+    );
+    const types = new Map<string, 'INDIVIDUAL' | 'OFFICE'>();
+    for (const row of rows) {
+      if (row.onboardingIntent === 'OFFICE') types.set(row.id, 'OFFICE');
+      else if (row.onboardingIntent === 'USER') types.set(row.id, 'INDIVIDUAL');
+    }
+    return types;
+  }
+
   /** ACTIVE account ids after `after`, in id order: lets a module catch up (MA-DEC-027). */
   async activeAccountPage(after: string | null, limit: number): Promise<string[]> {
     const rows = await this.store.read((client) =>

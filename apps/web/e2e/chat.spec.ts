@@ -117,7 +117,7 @@ test.describe('conversation types and permissions', () => {
 
   test('group chat: controls follow the viewer’s role', async ({ page }) => {
     await open(page, 'meduzellar-team', 'Meduzellar Team');
-    await expect(page.getByText('12 members · 4 online')).toBeVisible();
+    await expect(page.getByText('12 members · sample')).toBeVisible();
     await expect(page.getByText('Anna Petrosyan', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add participant' })).toBeVisible();
 
@@ -188,6 +188,41 @@ test.describe('conversation types and permissions', () => {
     await expect(sent).toHaveAttribute('data-status', 'stored');
     await expect(sent.locator('[data-receipt]')).toHaveAttribute('data-receipt', 'sent');
     await expect(page.getByText('Not sent · preview')).toHaveCount(0);
+  });
+
+  test('the chat header opens the other person’s real profile, not the viewer’s', async ({
+    page,
+  }) => {
+    await open(page, liveChat.id, liveChat.name);
+    await page.getByTestId('peer-profile-button').click();
+    const card = page.getByTestId('person-profile');
+    await expect(card.getByRole('heading', { name: liveChat.name })).toBeVisible();
+    await expect(card.getByText('@arman')).toBeVisible();
+    await expect(card.getByText('Individual · Online')).toBeVisible();
+    await expect(card.getByText('Backend Developer · Senior')).toBeVisible();
+    await expect(card.getByText('TypeScript')).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Open chat' })).toBeVisible();
+    await expect(card.getByText('@you')).toHaveCount(0);
+    const scan = await new AxeBuilder({ page })
+      .include('[data-testid="person-profile"]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
+      .analyze();
+    expect(scan.violations).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+  });
+
+  test('a search result opens a stranger’s profile without inventing details', async ({ page }) => {
+    await page.goto('/chat');
+    await page.getByRole('button', { name: 'New chat' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New chat' });
+    await dialog.getByLabel('Search people').fill('tiko');
+    await dialog.getByRole('button', { name: /Tiko Hakobyan, @tiko, view profile/ }).click();
+    const card = page.getByTestId('person-profile');
+    await expect(card.getByRole('heading', { name: 'Tiko Hakobyan' })).toBeVisible();
+    await expect(card.getByText('Online status is shown to people you chat with.')).toBeVisible();
+    await expect(card.getByText('No professional details shared.')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Message' })).toBeVisible();
   });
 
   test('new chat opens a people search dialog', async ({ page }) => {

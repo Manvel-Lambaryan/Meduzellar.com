@@ -10,15 +10,27 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import { useCalls } from '../../../components/calls/call-provider';
 import { Avatar, toneOf } from '../avatar';
 import { unavailable, useChat } from '../chat-state';
 import { EmptyState } from '../empty-state';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
-import type { ConversationView } from './api';
+import { voiceUrl, type ConversationView } from './api';
 import { useMessenger, type Connection } from './messenger-state';
+import { PersonProfileDialog } from './person-profile';
 import { ProfileSetup } from './people';
-import { presenceText, receiptLabel, receiptOf, timeOf, type Entry } from './thread';
+import {
+  callLabel,
+  durationText,
+  isMissedCall,
+  presenceText,
+  receiptLabel,
+  receiptOf,
+  timeOf,
+  type Entry,
+} from './thread';
+import { LiveWave, useVoiceRecorder, VoicePlayer, type Recording } from './voice';
 
 /** A real private conversation: stored on the server, delivered over the socket. */
 export function LiveConversationView({ id }: { id: string }) {
@@ -124,7 +136,9 @@ function LiveHeader({
   headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const { announce } = useChat();
+  const calls = useCalls();
   const peer = conversation.peer;
+  const [profileOpen, setProfileOpen] = useState(false);
   const [, tick] = useState(0);
   // "Last seen 3 min ago" stays true while the conversation is open.
   useEffect(() => {
@@ -136,15 +150,35 @@ function LiveHeader({
       <Link href="/chat" className={styles.back} aria-label="Back to chats" scroll={false}>
         <Icon name="back" />
       </Link>
-      <Avatar
-        name={peer.displayName}
-        online={peer.online}
-        size="large"
-        tone={toneOf(peer.displayName)}
-      />
+      {/* The avatar repeats the name button below, for pointer users only. */}
+      <button
+        type="button"
+        className={styles.personTrigger}
+        style={{ flex: 'none' }}
+        tabIndex={-1}
+        aria-hidden="true"
+        data-testid="peer-avatar-button"
+        onClick={() => setProfileOpen(true)}
+      >
+        <Avatar
+          name={peer.displayName}
+          online={peer.online}
+          size="large"
+          tone={toneOf(peer.displayName)}
+        />
+      </button>
       <div className={styles.conversationTitle}>
         <h2 id={`${conversation.id}-title`} tabIndex={-1} ref={headingRef}>
-          {peer.displayName}
+          <button
+            type="button"
+            className={styles.personTrigger}
+            aria-haspopup="dialog"
+            aria-label={`${peer.displayName}, view profile`}
+            data-testid="peer-profile-button"
+            onClick={() => setProfileOpen(true)}
+          >
+            {peer.displayName}
+          </button>
         </h2>
         <p data-testid="peer-status">
           <span
@@ -177,12 +211,23 @@ function LiveHeader({
           className={styles.actionButton}
           aria-label="Voice call"
           title="Voice call"
-          onClick={() => announce(unavailable.call)}
+          onClick={() =>
+            calls
+              ? calls.start(conversation.id, {
+                  accountId: peer.accountId,
+                  username: peer.username,
+                  displayName: peer.displayName,
+                })
+              : announce(unavailable.call)
+          }
         >
           <Icon name="phone" />
         </button>
         <MoreMenu conversation={conversation} />
       </div>
+      {profileOpen ? (
+        <PersonProfileDialog person={peer} onClose={() => setProfileOpen(false)} />
+      ) : null}
     </header>
   );
 }
@@ -380,7 +425,9 @@ function LiveBubble({
   const mine = entry.mine;
   const name = mine ? 'You' : conversation.peer.displayName;
   const deleted = entry.state === 'DELETED';
-  const receipt = mine ? receiptOf(entry, conversation) : null;
+  const callRecord = !deleted && entry.kind === 'call' ? entry.call : null;
+  // A call in the timeline (MA-DEC-036) is a record, not a message: no receipts, no menu.
+  const receipt = mine && !callRecord ? receiptOf(entry, conversation) : null;
   const time = timeOf(entry.createdAt);
   return (
     <>
@@ -399,7 +446,24 @@ function LiveBubble({
         <div className={styles.bubbleColumn}>
           <div className={styles.bubble} data-deleted={deleted || undefined}>
             <p className={styles.visuallyHidden}>{`${name}, ${time}:`}</p>
-            <p className={styles.text}>{deleted ? 'This message was deleted.' : entry.text}</p>
+            {!deleted && entry.kind === 'voice' && entry.voice ? (
+              <VoicePlayer
+                src={voiceUrl(entry.id)}
+                durationMs={entry.voice.durationMs}
+                waveform={entry.voice.waveform}
+              />
+            ) : callRecord ? (
+              <p
+                className={styles.callEntry}
+                data-missed={isMissedCall(callRecord, mine) || undefined}
+                data-testid="call-entry"
+              >
+                <Icon name="phone" />
+                <span>{callLabel(callRecord, mine)}</span>
+              </p>
+            ) : (
+              <p className={styles.text}>{deleted ? 'This message was deleted.' : entry.text}</p>
+            )}
             <p className={styles.meta}>
               {entry.editedAt && !deleted ? <span>edited</span> : null}
               <time dateTime={entry.createdAt}>{time}</time>
@@ -429,7 +493,7 @@ function LiveBubble({
             </div>
           ) : null}
         </div>
-        {entry.status === 'stored' ? (
+        {entry.status === 'stored' && !callRecord ? (
           <MessageMenu entry={entry} conversation={conversation} />
         ) : null}
       </li>
@@ -468,7 +532,7 @@ function MessageMenu({ entry, conversation }: { entry: Entry; conversation: Conv
         hidden={!open}
         data-side={entry.mine ? 'end' : 'start'}
       >
-        {entry.mine && !deleted ? (
+        {entry.mine && !deleted && entry.kind === 'text' ? (
           <button
             type="button"
             className={styles.menuItem}
@@ -539,8 +603,14 @@ const emojis = ['👍', '😊', '😂', '🎉', '🚀', '👌', '🔥', '❤️'
 
 function LiveComposer({ conversation }: { conversation: ConversationView }) {
   const { announce } = useChat();
-  const { send, edit, typingChanged, threads } = useMessenger();
+  const { send, sendVoice, edit, typingChanged, threads } = useMessenger();
   const [text, setText] = useState('');
+  const voice = useVoiceRecorder(announce);
+  const [voiceSending, setVoiceSending] = useState(false);
+  // One id per recording, kept across retries so the server stores it once.
+  const voiceClientId = useRef<string | null>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const voiceTools = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<Entry | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -604,6 +674,52 @@ function LiveComposer({ conversation }: { conversation: ConversationView }) {
     field.current?.focus();
   }
 
+  const voicePhase = voice.state.phase;
+  // Focus follows the recorder: Stop while recording, the player in the preview, and the
+  // message field again when the composer comes back.
+  const previousPhase = useRef(voicePhase);
+  useEffect(() => {
+    const before = previousPhase.current;
+    previousPhase.current = voicePhase;
+    if (voicePhase === 'recording' && before !== 'recording') stopButton.current?.focus();
+    if (voicePhase === 'preview' && before === 'recording')
+      voiceTools.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    if (voicePhase === 'idle' && before !== 'idle') field.current?.focus();
+  }, [voicePhase]);
+
+  function startVoice() {
+    if (editing) {
+      announce('Save or cancel your edit first.');
+      return;
+    }
+    stopTyping();
+    voiceClientId.current = null;
+    void voice.start();
+  }
+
+  function sendRecording() {
+    if (voiceSending) return;
+    voice.finish((recording: Recording) => {
+      void (async () => {
+        setVoiceSending(true);
+        voiceClientId.current ??= crypto.randomUUID();
+        const outcome = await sendVoice(id, {
+          clientMessageId: voiceClientId.current,
+          blob: recording.blob,
+          type: recording.type,
+          durationMs: recording.durationMs,
+          waveform: recording.waveform,
+        });
+        setVoiceSending(false);
+        // A failed upload keeps the preview, so the recording can be sent again or deleted.
+        if (outcome === 'sent') {
+          voiceClientId.current = null;
+          voice.discard();
+        }
+      })();
+    });
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -626,6 +742,91 @@ function LiveComposer({ conversation }: { conversation: ConversationView }) {
         </p>
       </div>
     );
+
+  if (voicePhase !== 'idle') {
+    const recording = voice.state.phase === 'recording' ? voice.state : null;
+    const preview = voice.state.phase === 'preview' ? voice.state.recording : null;
+    return (
+      <div className={styles.composerWrap}>
+        <form
+          className={styles.composer}
+          data-mode="voice"
+          aria-label="Voice message"
+          onSubmit={(event) => {
+            event.preventDefault();
+            sendRecording();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !voiceSending) {
+              event.preventDefault();
+              voice.discard();
+            }
+          }}
+        >
+          <button
+            type="button"
+            className={styles.composerTool}
+            aria-label="Delete recording"
+            onClick={voice.discard}
+            disabled={voiceSending}
+            data-testid="voice-delete"
+          >
+            <Icon name="trash" />
+          </button>
+          {preview ? (
+            <div className={styles.voicePreview} ref={voiceTools}>
+              <VoicePlayer
+                src={preview.url}
+                durationMs={preview.durationMs}
+                waveform={preview.waveform}
+                speed={false}
+                label="Recording"
+              />
+            </div>
+          ) : (
+            <>
+              <p className={styles.voiceRecording} data-testid="voice-recording">
+                <span className={styles.recordDot} aria-hidden="true" />
+                <span className={styles.visuallyHidden}>
+                  {recording ? 'Recording' : 'Starting the microphone'}
+                </span>
+                <span aria-hidden={!recording || undefined} data-testid="voice-elapsed">
+                  {recording ? durationText(recording.elapsedMs) : '0:00'}
+                </span>
+              </p>
+              <LiveWave levels={recording?.bars ?? []} />
+              <button
+                ref={stopButton}
+                type="button"
+                className={styles.composerTool}
+                aria-label="Stop recording"
+                onClick={voice.stop}
+                disabled={!recording}
+                data-testid="voice-stop"
+              >
+                <Icon name="stop" />
+              </button>
+            </>
+          )}
+          <button
+            type="submit"
+            className={styles.send}
+            aria-label="Send voice message"
+            disabled={voiceSending || voicePhase === 'starting'}
+            aria-busy={voiceSending || undefined}
+            data-testid="voice-send"
+          >
+            <Icon name="send" />
+          </button>
+        </form>
+        {voiceSending ? (
+          <p className={styles.visuallyHidden} role="status">
+            Sending voice message…
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className={styles.composerWrap}>
@@ -709,7 +910,8 @@ function LiveComposer({ conversation }: { conversation: ConversationView }) {
           type="button"
           className={styles.composerTool}
           aria-label="Voice message"
-          onClick={() => announce(unavailable.voice)}
+          onClick={startVoice}
+          data-testid="voice-record"
         >
           <Icon name="mic" />
         </button>

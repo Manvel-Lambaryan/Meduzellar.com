@@ -4,7 +4,7 @@ type Bytes = Uint8Array<ArrayBuffer>;
 const bytes = (buffer: Buffer): Bytes => new Uint8Array(buffer);
 
 /** AES-256-GCM with associated data; output = iv (12) ‖ tag (16) ‖ ciphertext. */
-function seal(key: Buffer, plaintext: Buffer, aad: string): Buffer {
+export function seal(key: Buffer, plaintext: Buffer, aad: string): Buffer {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(aad, 'utf8'));
@@ -12,7 +12,7 @@ function seal(key: Buffer, plaintext: Buffer, aad: string): Buffer {
   return Buffer.concat([iv, cipher.getAuthTag(), body]);
 }
 
-function open(key: Buffer, sealed: Uint8Array, aad: string): Buffer {
+export function open(key: Buffer, sealed: Uint8Array, aad: string): Buffer {
   const data = Buffer.from(sealed);
   const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
   decipher.setAAD(Buffer.from(aad, 'utf8'));

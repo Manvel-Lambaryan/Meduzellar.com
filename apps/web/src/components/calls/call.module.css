@@ -1,0 +1,340 @@
+/*
+ * Voice call window (MA-DEC-036). It floats over any signed-in page, so it carries its own
+ * semantic colours, following the saved theme on <html> through light-dark() and the
+ * Midnight tokens from globals.css. The Messenger palette is reused, not changed.
+ */
+
+.panel,
+.bar {
+  --call-panel: light-dark(#ffffffeb, var(--midnight-glass-strong, #0a1838eb));
+  --call-line: light-dark(#cddcf0, var(--midnight-line, #22417a));
+  --call-ink: light-dark(#0c1f45, var(--midnight-ink, #f2f7ff));
+  --call-muted: light-dark(#4a5f80, var(--midnight-soft, #a8bcdb));
+  --call-raised: light-dark(#eef4fd, var(--midnight-hover, #12264f));
+  --call-focus: light-dark(#0b4ea8, var(--midnight-accent-text, #91e8ff));
+  --call-danger: #d92d3a;
+  --call-accept: #14873c;
+  --call-shadow: light-dark(#0c1f4529, var(--midnight-shadow, #000000a6));
+
+  position: fixed;
+  z-index: 90;
+  /* Above the Messenger composer, so writing and sending stay possible during a call. */
+  inset-block-end: 6.5rem;
+  inset-inline-end: 1.75rem;
+  border: 1px solid var(--call-line);
+  color: var(--call-ink);
+  background: var(--call-panel);
+  box-shadow: 0 1.25rem 3rem var(--call-shadow);
+  backdrop-filter: blur(18px);
+  font-family: inherit;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  inline-size: min(20rem, calc(100vw - 2rem));
+  padding: 1.75rem 1.25rem 1.25rem;
+  border-radius: 1.5rem;
+  text-align: center;
+  animation: rise 180ms ease-out;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  max-inline-size: calc(100vw - 2rem);
+  padding: 0.5rem 0.5rem 0.5rem 0.625rem;
+  border-radius: 999px;
+}
+
+.barText {
+  display: grid;
+  min-inline-size: 0;
+  padding-inline-end: 0.25rem;
+  text-align: start;
+  line-height: 1.25;
+}
+
+.barText strong {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.barText .status {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 5rem;
+  block-size: 5rem;
+  border: 1px solid #7fb0ff59;
+  border-radius: 50%;
+  color: #ffffff;
+  background: linear-gradient(145deg, #2a6fe8, #163f9e);
+  font-size: 1.625rem;
+  font-weight: 650;
+}
+
+.avatar[data-size='small'] {
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  font-size: 0.8125rem;
+}
+
+.avatar[data-ringing] {
+  animation: pulse 1.6s ease-out infinite;
+}
+
+.name {
+  max-inline-size: 100%;
+  margin: 0.875rem 0 0;
+  overflow: hidden;
+  font-size: 1.125rem;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.username {
+  max-inline-size: 100%;
+  margin: 0.125rem 0 0;
+  overflow: hidden;
+  color: var(--call-muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.status {
+  min-block-size: 1.4em;
+  margin: 0.625rem 0 0;
+  color: var(--call-muted);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel[data-phase='connected'] > .status {
+  color: var(--call-ink);
+  font-weight: 600;
+}
+
+.quality {
+  margin: 0.25rem 0 0;
+  color: var(--call-muted);
+  font-size: 0.75rem;
+}
+
+.quality[data-quality='poor'] {
+  color: light-dark(#a3242d, #ff8a93);
+}
+
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin-block-start: 1.25rem;
+}
+
+.controls:empty {
+  display: none;
+}
+
+.control {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  color: var(--call-muted);
+  font-size: 0.8125rem;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  padding: 0;
+  border: 1px solid var(--call-line);
+  border-radius: 50%;
+  color: var(--call-ink);
+  background: var(--call-raised);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+
+.bar .round {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+}
+
+.round svg {
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+}
+
+.round:hover {
+  background: light-dark(#e1ebfa, var(--midnight-line, #1b3566));
+}
+
+.round:active {
+  transform: scale(0.95);
+}
+
+.round[data-active] {
+  border-color: transparent;
+  color: light-dark(#ffffff, #0c1f45);
+  background: light-dark(#0c1f45, #f2f7ff);
+}
+
+.round[data-tone='danger'] {
+  border-color: transparent;
+  color: #ffffff;
+  background: var(--call-danger);
+}
+
+.round[data-tone='danger']:hover {
+  background: #bd1f2c;
+}
+
+.round[data-tone='accept'] {
+  border-color: transparent;
+  color: #ffffff;
+  background: var(--call-accept);
+}
+
+.round[data-tone='accept']:hover {
+  background: #0f7232;
+}
+
+.round:focus-visible,
+.corner:focus-visible,
+.devices select:focus-visible {
+  outline: 3px solid var(--call-focus);
+  outline-offset: 2px;
+}
+
+.hangUpGlyph {
+  transform: rotate(135deg);
+}
+
+.corner {
+  position: absolute;
+  inset-block-start: 0.625rem;
+  inset-inline-end: 0.625rem;
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--call-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.corner:hover {
+  background: var(--call-raised);
+}
+
+.corner svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.devices {
+  display: grid;
+  gap: 0.25rem;
+  inline-size: 100%;
+  margin-block-start: 1rem;
+  text-align: start;
+}
+
+.devices label {
+  margin-block-start: 0.375rem;
+  color: var(--call-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.devices select {
+  inline-size: 100%;
+  min-block-size: 2.25rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--call-line);
+  border-radius: 0.625rem;
+  color: var(--call-ink);
+  background: var(--call-raised);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.hint {
+  margin: 0.375rem 0 0;
+  color: var(--call-muted);
+  font-size: 0.75rem;
+}
+
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:global(html[data-theme='midnight']) .round[data-tone='accept'] {
+  background: #128a3b;
+}
+
+@media (max-width: 40rem) {
+  .panel {
+    inset-inline: 0.75rem;
+    inset-block-end: 5.5rem;
+    inline-size: auto;
+  }
+
+  .bar {
+    inset-inline: 0.75rem;
+    inset-block-end: 5.5rem;
+  }
+
+  .barText {
+    flex: 1;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 #2a6fe866;
+  }
+
+  100% {
+    box-shadow: 0 0 0 1.25rem #2a6fe800;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .avatar[data-ringing] {
+    animation: none;
+  }
+}

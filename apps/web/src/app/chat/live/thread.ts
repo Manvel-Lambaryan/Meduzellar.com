@@ -1,4 +1,4 @@
-import type { ConversationView, MessageView } from './api';
+import type { CallRecord, ConversationView, MessageView } from './api';
 
 /**
  * Pure rules for the live private chat state. The server is the source of truth: these
@@ -29,7 +29,10 @@ export function pendingEntry(
     mine: true,
     clientMessageId,
     state: 'VISIBLE',
+    kind: 'text',
     text,
+    voice: null,
+    call: null,
     revision: 0,
     createdAt: now.toISOString(),
     editedAt: null,
@@ -169,6 +172,41 @@ export const receiptLabel: Record<Receipt, string> = {
   seen: 'Seen',
 };
 
+/**
+ * How a finished voice call reads in the timeline and the list (MA-DEC-036), from the
+ * viewer's side: `mine` means the viewer called.
+ */
+export function callLabel(call: CallRecord, mine: boolean): string {
+  const length = call.durationMs > 0 ? ` · ${durationText(call.durationMs)}` : '';
+  switch (call.status) {
+    case 'ENDED':
+      return `${mine ? 'Outgoing' : 'Incoming'} voice call${length}`;
+    case 'MISSED':
+      return mine ? 'Outgoing voice call · No answer' : 'Missed voice call';
+    case 'DECLINED':
+      return mine ? 'Outgoing voice call · Declined' : 'Declined voice call';
+    case 'CANCELLED':
+      return mine ? 'Cancelled voice call' : 'Missed voice call';
+    case 'BUSY':
+      return mine ? 'Outgoing voice call · Busy' : 'Missed voice call';
+    case 'FAILED':
+      return 'Voice call failed';
+  }
+}
+
+/** True for the calls the viewer did not take: shown as missed. */
+export function isMissedCall(call: CallRecord, mine: boolean): boolean {
+  return (
+    !mine && (call.status === 'MISSED' || call.status === 'CANCELLED' || call.status === 'BUSY')
+  );
+}
+
+/** "0:07", "1:42": the length of a recording or a playback position. */
+export function durationText(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
 export function timeOf(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }
@@ -177,7 +215,14 @@ export function timeOf(iso: string): string {
 export function previewOf(conversation: ConversationView): string {
   const message = conversation.lastMessage;
   if (!message) return 'No messages yet';
-  const text = message.state === 'DELETED' ? 'Message deleted' : (message.text ?? '');
+  const text =
+    message.state === 'DELETED'
+      ? 'Message deleted'
+      : message.kind === 'voice'
+        ? `Voice message${message.voice ? ` (${durationText(message.voice.durationMs)})` : ''}`
+        : message.kind === 'call' && message.call
+          ? callLabel(message.call, message.mine)
+          : (message.text ?? '');
   return message.mine ? `You: ${text}` : text;
 }
 

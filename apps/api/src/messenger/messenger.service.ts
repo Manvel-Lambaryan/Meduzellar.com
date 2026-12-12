@@ -2,12 +2,27 @@ import { uuidv7 } from '../identity/crypto.js';
 import type { Principal, PublicName } from '../identity/access.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import type { Message, MessengerProfile } from '../generated/prisma/client.js';
+import type { SharedProfessional } from '../professional-network/public.js';
 import type { MessageContent } from './content.js';
 import { MessengerError } from './errors.js';
 import type { MessengerLimits } from './limits.js';
 import { displayNameOf, usernameCandidates } from './profile-seed.js';
 import { likeLiteral } from './rules.js';
 import type { MessengerStore, Tx } from './store.js';
+import { createHash } from 'node:crypto';
+import {
+  decodeWaveform,
+  openAudio,
+  parseManifest,
+  sealAudio,
+  sniffAudio,
+  type VoiceManifest,
+  type VoiceMime,
+  type VoiceStorage,
+  type VoiceView,
+  voiceLimits,
+  voiceView,
+} from './voice.js';
 
 /** What Messenger needs from Identity (IdentityAccess implements it). */
 export type AccountEligibility = {
@@ -15,6 +30,16 @@ export type AccountEligibility = {
   /** Names of ACTIVE accounts, only to create their public profile (MA-DEC-027). */
   publicNames(ids: readonly string[]): Promise<Map<string, PublicName>>;
   activeAccountPage(after: string | null, limit: number): Promise<string[]>;
+  /** Person or organization, for the profile card (MA-DEC-034). */
+  accountTypes(ids: readonly string[]): Promise<Map<string, 'INDIVIDUAL' | 'OFFICE'>>;
+};
+
+/**
+ * Professional Network's read of shared summaries: only people who switched sharing on are
+ * in the answer. Absent when professional profiles are not enabled.
+ */
+export type ProfessionalSummaries = {
+  sharedSummaries(ids: readonly string[]): Promise<Map<string, SharedProfessional>>;
 };
 
 /** At most this many people per search answer (autocomplete). */
@@ -33,6 +58,22 @@ export type ProfileView = {
 
 export type PersonView = { accountId: string; username: string; displayName: string };
 
+/**
+ * A person's Messenger profile as someone else sees it (MA-DEC-034). Presence only for people
+ * who share a conversation and did not block either way; last seen only when the person
+ * allows it. No email, phone or account state, ever.
+ */
+export type PersonCardView = PersonView & {
+  accountType: 'INDIVIDUAL' | 'OFFICE' | null;
+  /** Null when the viewer may not see presence (no conversation, or a block either way). */
+  presence: { online: boolean; lastSeenAt: string | null } | null;
+  /** Null when the person shares nothing or professional profiles are off. */
+  professional: SharedProfessional | null;
+  /** The private conversation between the two, if there is one. */
+  conversationId: string | null;
+  blockedByMe: boolean;
+};
+
 export type MessageView = {
   id: string;
   conversationId: string;
@@ -42,12 +83,48 @@ export type MessageView = {
   /** Only on the viewer's own messages: lets the sender match its pending copy. */
   clientMessageId: string | null;
   state: 'VISIBLE' | 'DELETED';
+  /**
+   * `voice` (MA-DEC-035): `text` is null and `voice` describes the recording.
+   * `call` (MA-DEC-036): a voice call in the timeline; `call` says how it ended.
+   */
+  kind: 'text' | 'voice' | 'call';
   text: string | null;
+  voice: VoiceView | null;
+  call: CallRecordView | null;
   revision: number;
   createdAt: string;
   editedAt: string | null;
   deletedAt: string | null;
 };
+
+/** A finished voice call as the timeline shows it. `mine` on the message: the viewer called. */
+export type CallRecordView = {
+  callId: string;
+  status: 'ENDED' | 'MISSED' | 'DECLINED' | 'CANCELLED' | 'BUSY' | 'FAILED';
+  /** Connected time; 0 when the call never connected. */
+  durationMs: number;
+};
+
+const callStatuses: ReadonlyArray<CallRecordView['status']> = [
+  'ENDED',
+  'MISSED',
+  'DECLINED',
+  'CANCELLED',
+  'BUSY',
+  'FAILED',
+];
+
+function callRecordOf(json: string): CallRecordView {
+  const value = JSON.parse(json) as Partial<CallRecordView> & { v?: number };
+  if (
+    value.v !== 1 ||
+    typeof value.callId !== 'string' ||
+    !callStatuses.includes(value.status as CallRecordView['status']) ||
+    typeof value.durationMs !== 'number'
+  )
+    throw new Error('Invalid call record');
+  return { callId: value.callId, status: value.status!, durationMs: value.durationMs };
+}
 
 export type ConversationView = {
   id: string;
@@ -93,6 +170,9 @@ export class MessengerService {
     private readonly identity: AccountEligibility,
     private readonly limits: MessengerLimits,
     private readonly presence: PresenceReader,
+    private readonly professional: ProfessionalSummaries | null = null,
+    /** Encrypted audio objects (MA-DEC-035); null where voice messages are unavailable. */
+    private readonly voice: VoiceStorage | null = null,
   ) {}
 
   // ─── profiles and people ───────────────────────────────────────────────────
@@ -248,6 +328,58 @@ export class MessengerService {
     };
   }
 
+  /**
+   * Another person's profile card (MA-DEC-034). Visible when the person is discoverable or
+   * already shares a private conversation with the viewer, the account is ACTIVE, and the
+   * person did not block the viewer; otherwise 404, exactly like someone who does not exist.
+   * Someone the viewer blocked stays visible from their shared conversation, without presence
+   * or professional details. Rate-limited like search.
+   */
+  async person(principal: Principal, accountId: string): Promise<PersonCardView> {
+    await this.limits.consume('search', principal.accountId);
+    await this.limits.consume('searchHour', principal.accountId);
+    if (accountId === principal.accountId) throw new MessengerError('NOT_FOUND');
+    const pairKey = [principal.accountId, accountId].sort().join(':');
+    const [profile, conversation, blocks, active] = await Promise.all([
+      this.store.read((client) => client.messengerProfile.findUnique({ where: { accountId } })),
+      this.store.read((client) =>
+        client.conversation.findUnique({ where: { pairKey }, select: { id: true } }),
+      ),
+      this.blockedBetween(null, principal.accountId, accountId),
+      this.identity.activeAccounts([accountId]),
+    ]);
+    // Blocked by them (alone or mutually): they are invisible, as in search.
+    if (!profile || !active.has(accountId) || blocks.bySecond)
+      throw new MessengerError('NOT_FOUND');
+    if (!profile.discoverable && !conversation) throw new MessengerError('NOT_FOUND');
+    if (blocks.byFirst && !conversation) throw new MessengerError('NOT_FOUND');
+
+    const open = !blocks.any;
+    const [types, online, shared] = await Promise.all([
+      this.identity.accountTypes([accountId]),
+      open && conversation ? this.presence.online([accountId]) : Promise.resolve(null),
+      open && this.professional
+        ? this.professional.sharedSummaries([accountId])
+        : Promise.resolve(null),
+    ]);
+    const isOnline = online?.has(accountId) ?? false;
+    return {
+      accountId,
+      username: profile.username,
+      displayName: profile.displayName,
+      accountType: types.get(accountId) ?? null,
+      presence: online
+        ? {
+            online: isOnline,
+            lastSeenAt: !isOnline && profile.showLastSeen ? iso(profile.lastSeenAt) : null,
+          }
+        : null,
+      professional: shared?.get(accountId) ?? null,
+      conversationId: conversation?.id ?? null,
+      blockedByMe: blocks.byFirst,
+    };
+  }
+
   // ─── conversations ─────────────────────────────────────────────────────────
 
   private async requireProfile(accountId: string): Promise<MessengerProfile> {
@@ -273,6 +405,7 @@ export class MessengerService {
     return {
       any: rows.length > 0,
       byFirst: rows.some((row) => row.blockerAccountId === a),
+      bySecond: rows.some((row) => row.blockerAccountId === b),
     };
   }
 
@@ -492,13 +625,20 @@ export class MessengerService {
 
   messageView(message: Message, viewer: string): MessageView {
     const mine = message.senderAccountId === viewer;
+    const isVoice = message.kind === 'VOICE';
+    const isCall = message.kind === 'CALL';
     let text: string | null = null;
+    let voice: VoiceView | null = null;
+    let call: CallRecordView | null = null;
     if (message.state === 'VISIBLE' && message.ciphertext && message.wrappedKey && message.keyId) {
-      text = this.content.open(message.id, message.revision, {
+      const opened = this.content.open(message.id, message.revision, {
         ciphertext: message.ciphertext,
         wrappedKey: message.wrappedKey,
         keyId: message.keyId,
       });
+      if (isVoice) voice = voiceView(parseManifest(opened));
+      else if (isCall) call = callRecordOf(opened);
+      else text = opened;
     }
     return {
       id: message.id,
@@ -508,7 +648,10 @@ export class MessengerService {
       mine,
       clientMessageId: mine ? message.clientMessageId : null,
       state: message.state === 'DELETED' ? 'DELETED' : 'VISIBLE',
+      kind: isVoice ? 'voice' : isCall ? 'call' : 'text',
       text,
+      voice,
+      call,
       revision: message.revision,
       createdAt: message.createdAt.toISOString(),
       editedAt: iso(message.editedAt),
@@ -567,11 +710,38 @@ export class MessengerService {
     if (!active.has(peer.accountId)) throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
 
     const id = uuidv7();
-    const sealed = this.content.seal(id, 1, input.text);
+    return this.insert(principal, conversationId, peer.accountId, {
+      id,
+      clientMessageId: input.clientMessageId,
+      hash,
+      kind: 'TEXT',
+      sealed: this.content.seal(id, 1, input.text),
+    });
+  }
+
+  /**
+   * Stores a new message (text or voice) in one transaction: the next gap-free sequence, the
+   * sender's own cursors and the outbox event. A concurrent duplicate returns the winner.
+   */
+  private async insert(
+    principal: Principal,
+    conversationId: string,
+    peerAccountId: string,
+    input: {
+      id: string;
+      clientMessageId: string;
+      hash: Uint8Array<ArrayBuffer>;
+      kind: 'TEXT' | 'VOICE' | 'CALL';
+      sealed: ReturnType<MessageContent['seal']>;
+    },
+    /** False only for call records: a call that ended because of a block is still history. */
+    checkBlocks = true,
+  ): Promise<{ message: MessageView; created: boolean }> {
+    const { id } = input;
     try {
       const message = await this.store.tx(async (tx) => {
         // Checked inside the transaction: a block that lands first wins.
-        if ((await this.blockedBetween(tx, principal.accountId, peer.accountId)).any)
+        if (checkBlocks && (await this.blockedBetween(tx, principal.accountId, peerAccountId)).any)
           throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
         // The row lock on the conversation serializes senders: sequences are gap-free per
         // conversation and define the order every client shows.
@@ -588,8 +758,9 @@ export class MessengerService {
             sequence: next.last_sequence,
             senderAccountId: principal.accountId,
             clientMessageId: input.clientMessageId,
-            requestHash: hash,
-            ...sealed,
+            requestHash: input.hash,
+            kind: input.kind,
+            ...input.sealed,
           },
         });
         // The sender has seen their own message.
@@ -610,7 +781,184 @@ export class MessengerService {
       if (!(error instanceof OwnerDatabaseError && error.kind === 'CONFLICT')) throw error;
       const winner = await this.findByClientId(principal.accountId, conversationId, input);
       if (!winner) throw error;
-      return this.replay(winner, hash, principal.accountId);
+      return this.replay(winner, input.hash, principal.accountId);
+    }
+  }
+
+  /**
+   * Voice message (MA-DEC-035): the audio is checked (size, real container, duration),
+   * encrypted and written to storage first; the message row then commits as for text. Only
+   * metadata is announced in real time. A retry with the same clientMessageId and the same
+   * audio returns the stored message; different audio under that id is refused (409).
+   */
+  async sendVoice(
+    principal: Principal,
+    conversationId: string,
+    input: {
+      clientMessageId: string;
+      durationMs: number;
+      waveform: string;
+      contentType: string;
+      audio: Buffer;
+    },
+  ): Promise<{ message: MessageView; created: boolean }> {
+    if (!this.voice) throw new MessengerError('DEPENDENCY_UNAVAILABLE', 'VOICE_UNAVAILABLE');
+    const { peer } = await this.requireMember(principal.accountId, conversationId);
+    const declared = input.contentType.split(';')[0]!.trim().toLowerCase();
+    const mimeType = sniffAudio(input.audio);
+    if (
+      !mimeType ||
+      mimeType !== declared ||
+      input.audio.length < voiceLimits.minBytes ||
+      input.audio.length > voiceLimits.maxBytes
+    )
+      throw new MessengerError('VALIDATION_FAILED', 'UNSUPPORTED_AUDIO');
+    const digest = createHash('sha256').update(input.audio).digest('hex');
+    const hash = this.content.requestHash(
+      input.clientMessageId,
+      `voice:${digest}:${input.durationMs}`,
+    );
+    const previous = await this.findByClientId(principal.accountId, conversationId, input);
+    if (previous) return this.replay(previous, hash, principal.accountId);
+
+    await this.limits.consume('send', principal.accountId);
+    await this.limits.consume('voice', principal.accountId);
+    await this.requireProfile(principal.accountId);
+    const active = await this.identity.activeAccounts([peer.accountId]);
+    if (!active.has(peer.accountId)) throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+
+    const id = uuidv7();
+    const { object, key } = sealAudio(id, input.audio);
+    const manifest: VoiceManifest = {
+      v: 1,
+      key: key.toString('base64'),
+      mimeType: mimeType as VoiceMime,
+      size: input.audio.length,
+      durationMs: input.durationMs,
+      waveform: decodeWaveform(input.waveform),
+    };
+    key.fill(0);
+    await this.voice.put(id, object);
+    try {
+      const result = await this.insert(principal, conversationId, peer.accountId, {
+        id,
+        clientMessageId: input.clientMessageId,
+        hash,
+        kind: 'VOICE',
+        sealed: this.content.seal(id, 1, JSON.stringify(manifest)),
+      });
+      // A concurrent duplicate won: this copy of the audio is not referenced by anything.
+      if (result.message.id !== id) await this.voice.remove(id).catch(() => undefined);
+      return result;
+    } catch (error) {
+      await this.voice.remove(id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Who may be called (MA-DEC-036): the same rules as sending a message. The caller is a
+   * member with a profile, the other member is ACTIVE, and nobody blocked anybody. Returns
+   * the public names both sides show.
+   */
+  async callParties(
+    principal: Principal,
+    conversationId: string,
+  ): Promise<{ caller: PersonView; callee: PersonView }> {
+    const { peer } = await this.requireMember(principal.accountId, conversationId);
+    const own = await this.requireProfile(principal.accountId);
+    const [active, blocks, other] = await Promise.all([
+      this.identity.activeAccounts([peer.accountId]),
+      this.blockedBetween(null, principal.accountId, peer.accountId),
+      this.store.read((client) =>
+        client.messengerProfile.findUnique({ where: { accountId: peer.accountId } }),
+      ),
+    ]);
+    if (!active.has(peer.accountId) || blocks.any || !other)
+      throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+    const person = (profile: MessengerProfile): PersonView => ({
+      accountId: profile.accountId,
+      username: profile.username,
+      displayName: profile.displayName,
+    });
+    return { caller: person(own), callee: person(other) };
+  }
+
+  /**
+   * Puts a finished call into the conversation timeline, once per call (its id is the
+   * clientMessageId). Sealed like any message; delivered through the outbox as usual.
+   */
+  async recordCall(call: {
+    id: string;
+    conversationId: string;
+    callerAccountId: string;
+    calleeAccountId: string;
+    status: CallRecordView['status'];
+    durationMs: number;
+  }): Promise<MessageView> {
+    const id = uuidv7();
+    const body = JSON.stringify({
+      v: 1,
+      callId: call.id,
+      status: call.status,
+      durationMs: Math.max(0, Math.round(call.durationMs)),
+    });
+    const result = await this.insert(
+      { accountId: call.callerAccountId } as Principal,
+      call.conversationId,
+      call.calleeAccountId,
+      {
+        id,
+        clientMessageId: call.id,
+        hash: this.content.requestHash(call.id, 'call'),
+        kind: 'CALL',
+        sealed: this.content.seal(id, 1, body),
+      },
+      false,
+    );
+    return result.message;
+  }
+
+  /**
+   * The decrypted audio of a voice message, for a member who has not hidden it. Anything
+   * else (not a member, hidden, deleted, not a voice message, object gone) is 404.
+   */
+  async voiceAudio(
+    principal: Principal,
+    messageId: string,
+  ): Promise<{ mimeType: VoiceMime; data: Buffer }> {
+    if (!this.voice) throw new MessengerError('DEPENDENCY_UNAVAILABLE', 'VOICE_UNAVAILABLE');
+    const message = await this.store.read((client) =>
+      client.message.findUnique({
+        where: { id: messageId },
+        include: { hiddenFor: { where: { accountId: principal.accountId } } },
+      }),
+    );
+    if (!message) throw new MessengerError('NOT_FOUND');
+    await this.requireMember(principal.accountId, message.conversationId);
+    if (
+      message.hiddenFor.length ||
+      message.kind !== 'VOICE' ||
+      message.state !== 'VISIBLE' ||
+      !message.ciphertext ||
+      !message.wrappedKey ||
+      !message.keyId
+    )
+      throw new MessengerError('NOT_FOUND');
+    const manifest = parseManifest(
+      this.content.open(message.id, message.revision, {
+        ciphertext: message.ciphertext,
+        wrappedKey: message.wrappedKey,
+        keyId: message.keyId,
+      }),
+    );
+    const object = await this.voice.get(message.id);
+    if (!object) throw new MessengerError('NOT_FOUND');
+    const key = Buffer.from(manifest.key, 'base64');
+    try {
+      return { mimeType: manifest.mimeType, data: openAudio(message.id, key, object) };
+    } finally {
+      key.fill(0);
     }
   }
 
@@ -664,6 +1012,8 @@ export class MessengerService {
     const { message, peer } = await this.ownMessage(principal, messageId);
     if (message.senderAccountId !== principal.accountId) throw new MessengerError('FORBIDDEN');
     if (message.state !== 'VISIBLE') throw new MessengerError('STATE_CONFLICT', 'DELETED');
+    // Only text can be edited: voice recordings (MA-DEC-035) and call records (MA-DEC-036) not.
+    if (message.kind !== 'TEXT') throw new MessengerError('STATE_CONFLICT', 'NOT_EDITABLE');
     const revision = input.expectedRevision + 1;
     const sealed = this.content.seal(messageId, revision, input.text);
     const updated = await this.store.tx(async (tx) => {
@@ -711,7 +1061,10 @@ export class MessengerService {
       return;
     }
     if (message.senderAccountId !== principal.accountId) throw new MessengerError('FORBIDDEN');
-    if (message.state === 'DELETED') return;
+    if (message.state === 'DELETED') {
+      if (message.kind === 'VOICE') await this.voice?.remove(messageId).catch(() => undefined);
+      return;
+    }
     await this.store.tx(async (tx) => {
       const changed = await tx.message.updateMany({
         where: { id: messageId, state: 'VISIBLE' },
@@ -730,6 +1083,9 @@ export class MessengerService {
         messageId,
       });
     });
+    // The audio's key went with the sealed content; the encrypted object goes too. If this
+    // fails the object stays unreadable, and the next delete attempt removes it.
+    if (message.kind === 'VOICE') await this.voice?.remove(messageId).catch(() => undefined);
   }
 
   /**

@@ -61,6 +61,18 @@ export const schemas = {
     .strict(),
   createConversation: z.object({ peerAccountId: uuid }).strict(),
   send: z.object({ clientMessageId: uuid, text: messageText }).strict(),
+  /** Voice upload metadata (MA-DEC-035); the audio itself is the raw request body. */
+  voice: z
+    .object({
+      clientMessageId: uuid,
+      durationMs: z.coerce.number().int().min(300).max(300_000),
+      // Up to 64 levels, one byte each, base64url without padding.
+      waveform: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{0,86}$/)
+        .default(''),
+    })
+    .strict(),
   edit: z
     .object({ text: messageText, expectedRevision: z.number().int().min(1).max(100000) })
     .strict(),
@@ -90,6 +102,42 @@ export const schemas = {
     .strict(),
   deleteScope: z.object({ scope: z.enum(['me', 'everyone']) }).strict(),
   typing: z.object({ conversationId: uuid }).strict(),
+  // Voice calls (MA-DEC-036): every socket payload is checked before anything is relayed.
+  callInvite: z.object({ conversationId: uuid }).strict(),
+  callId: z.object({ callId: uuid }).strict(),
+  callResume: z.object({ callId: uuid, token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict(),
+  callMedia: z
+    .object({ callId: uuid, state: z.enum(['connected', 'reconnecting', 'failed']) })
+    .strict(),
+  callSignal: z
+    .object({
+      callId: uuid,
+      signal: z.discriminatedUnion('kind', [
+        z
+          .object({
+            kind: z.literal('description'),
+            description: z
+              .object({ type: z.enum(['offer', 'answer']), sdp: z.string().min(1).max(6000) })
+              .strict(),
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal('candidate'),
+            candidate: z
+              .object({
+                candidate: z.string().max(1000),
+                sdpMid: z.string().max(32).nullable().optional(),
+                sdpMLineIndex: z.number().int().min(0).max(16).nullable().optional(),
+                usernameFragment: z.string().max(64).nullable().optional(),
+              })
+              .strict()
+              .nullable(),
+          })
+          .strict(),
+      ]),
+    })
+    .strict(),
   empty: z.object({}).strict(),
 };
 

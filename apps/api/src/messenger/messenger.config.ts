@@ -1,5 +1,7 @@
 import type { IdentityConfig } from '../identity/identity.config.js';
 import { unwrapKek } from './kms.js';
+import { readCallsConfig, type CallsConfig } from './calls.js';
+import { voiceStorageFrom, type VoiceStorage } from './voice.js';
 
 export type MessengerConfig = {
   /** Key-encryption key for message data keys (development: from configuration, MR-B1). */
@@ -8,6 +10,10 @@ export type MessengerConfig = {
   /** Exact browser origins allowed to open a socket (the web app's public origin). */
   readonly allowedOrigins: readonly string[];
   readonly redisUrl: string;
+  /** Voice message storage (MA-DEC-035): development only, null in production. */
+  readonly voice: VoiceStorage | null;
+  /** One-to-one voice calls (MA-DEC-036): development only, null in production. */
+  readonly calls: CallsConfig | null;
 };
 
 /**
@@ -34,6 +40,8 @@ export function readMessengerConfig(
     kekId,
     allowedOrigins: identity.trustedOrigins,
     redisUrl: identity.redisUrl,
+    voice: voiceStorageFrom(env, false),
+    calls: readCallsConfig(env, false),
   };
 }
 
@@ -73,5 +81,9 @@ export async function loadMessengerConfig(
     kekId,
     allowedOrigins: identity.trustedOrigins,
     redisUrl: identity.redisUrl,
+    // No reviewed private object store in production yet: voice messages stay off there.
+    voice: voiceStorageFrom(env, true),
+    // No persistent socket host or TURN server is decided for production yet (MA-DEC-036).
+    calls: readCallsConfig(env, true),
   };
 }
