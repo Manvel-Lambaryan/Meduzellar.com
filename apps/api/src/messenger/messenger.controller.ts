@@ -28,6 +28,7 @@ import { MessengerRoute } from '../security.js';
 import { callTimeouts, iceServersFor, type CallService } from './calls.js';
 import { MessengerError, messengerMessages, messengerStatus } from './errors.js';
 import type { MessengerLimits } from './limits.js';
+import type { MessageInteractions } from './interactions.js';
 import type { MessengerService } from './messenger.service.js';
 import {
   CALLS,
@@ -43,6 +44,7 @@ import { voiceMimeTypes } from './voice.js';
 
 export const OUTBOX_RELAY = Symbol('OUTBOX_RELAY');
 export const MESSENGER_LIMITS = Symbol('MESSENGER_LIMITS');
+export const MESSENGER_INTERACTIONS = Symbol('MESSENGER_INTERACTIONS');
 
 /** Contract envelope; `reason` is a stable refinement with no personal data. */
 @Catch()
@@ -127,6 +129,7 @@ export class MessengerController {
     @Inject(SOCKET_TICKETS) private readonly tickets: SocketTickets,
     @Inject(OUTBOX_RELAY) private readonly relay: OutboxRelay,
     @Inject(MESSENGER_LIMITS) private readonly limits: MessengerLimits,
+    @Inject(MESSENGER_INTERACTIONS) private readonly interactions: MessageInteractions,
     @Optional() @Inject(CALLS) private readonly calls: CallService | null = null,
   ) {}
 
@@ -402,7 +405,196 @@ export class MessengerController {
     @Query() query: unknown,
   ) {
     const principal = await this.principal(req, res);
-    await this.messenger.remove(principal, id(messageId), parse(schemas.deleteScope, query).scope);
+    await this.messenger.remove(
+      principal,
+      [id(messageId)],
+      parse(schemas.deleteScope, query).scope,
+    );
+    this.publish();
+  }
+
+  // ─── private messaging completion (MA-DEC-037) ─────────────────────────────
+
+  /** What other people can find and see about the caller: only the fields sent change. */
+  @Patch('messenger/settings')
+  async settings(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const profile = await this.messenger.saveSettings(principal, parse(schemas.settings, body));
+    this.publish();
+    return { profile };
+  }
+
+  /** Message search. A POST, so the words never appear in a URL or an access log. */
+  @Post('messenger/search')
+  @HttpCode(200)
+  async searchMessages(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.interactions.search(principal, parse(schemas.messageSearch, body));
+  }
+
+  /** Edits, deletions and reactions missed since a cursor. */
+  @Get('conversations/:id/changes')
+  async changes(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Query() query: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.interactions.changes(
+      principal,
+      id(conversationId),
+      parse(schemas.changes, query).cursor,
+    );
+  }
+
+  @Get('conversations/:id/pins')
+  async pins(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.interactions.pins(principal, id(conversationId));
+  }
+
+  @Patch('conversations/:id/preferences')
+  async preferences(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const conversation = await this.interactions.setPreferences(
+      principal,
+      id(conversationId),
+      parse(schemas.conversationPreferences, body),
+    );
+    this.publish();
+    return { conversation };
+  }
+
+  @Put('conversations/:id/draft')
+  async draft(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.saveDraft(
+      principal,
+      id(conversationId),
+      parse(schemas.draft, body),
+    );
+    this.publish();
+    return result;
+  }
+
+  /** Clears the caller's own copy of the history; the other member keeps theirs. */
+  @Post('conversations/:id/clear')
+  @HttpCode(200)
+  async clear(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    parse(schemas.empty, body);
+    const principal = await this.principal(req, res);
+    const conversation = await this.interactions.clear(principal, id(conversationId));
+    this.publish();
+    return { conversation };
+  }
+
+  @Post('messages/forward')
+  @HttpCode(200)
+  async forward(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.forward(principal, parse(schemas.forward, body));
+    this.publish();
+    return result;
+  }
+
+  @Post('messages/delete')
+  @HttpCode(204)
+  async removeMany(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const { messageIds, scope } = parse(schemas.bulkDelete, body);
+    await this.messenger.remove(principal, messageIds, scope);
+    this.publish();
+  }
+
+  @Put('messages/:id/reaction')
+  async react(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.react(
+      principal,
+      id(messageId),
+      parse(schemas.reaction, body).emoji,
+    );
+    this.publish();
+    return result;
+  }
+
+  @Delete('messages/:id/reaction')
+  @HttpCode(200)
+  async unreact(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.react(principal, id(messageId), null);
+    this.publish();
+    return result;
+  }
+
+  @Put('messages/:id/pin')
+  @HttpCode(204)
+  async pin(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+    @Body() body: unknown,
+  ) {
+    parse(schemas.empty, body);
+    const principal = await this.principal(req, res);
+    await this.interactions.pin(principal, id(messageId), true);
+    this.publish();
+  }
+
+  @Delete('messages/:id/pin')
+  @HttpCode(204)
+  async unpin(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    await this.interactions.pin(principal, id(messageId), false);
     this.publish();
   }
 }

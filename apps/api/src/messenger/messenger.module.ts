@@ -13,7 +13,13 @@ import { connectRedis } from '../identity/protection.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
 import { CallService } from './calls.js';
 import { MessageContent } from './content.js';
-import { MESSENGER_LIMITS, MessengerController, OUTBOX_RELAY } from './messenger.controller.js';
+import { MessageInteractions } from './interactions.js';
+import {
+  MESSENGER_INTERACTIONS,
+  MESSENGER_LIMITS,
+  MessengerController,
+  OUTBOX_RELAY,
+} from './messenger.controller.js';
 import type { MessengerConfig } from './messenger.config.js';
 import { MessengerLimits } from './limits.js';
 import { ProfileService } from '../professional-network/public.js';
@@ -124,6 +130,11 @@ export class MessengerModule {
               professionalProfiles ? new ProfileService(database) : null,
               config.voice,
             ),
+        },
+        {
+          provide: MESSENGER_INTERACTIONS,
+          inject: [MESSENGER_SERVICE],
+          useFactory: (service: MessengerService) => new MessageInteractions(service),
         },
         {
           // One-to-one voice calls (MA-DEC-036); null where they are off (production).

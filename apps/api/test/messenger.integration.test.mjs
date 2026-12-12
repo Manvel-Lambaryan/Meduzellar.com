@@ -39,6 +39,12 @@ const { MemoryMailbox } = require('../dist/notifications/messaging.js');
 const { readIdentityConfig } = require('../dist/identity/identity.config.js');
 const { MessengerStore } = require('../dist/messenger/store.js');
 const { MessengerService } = require('../dist/messenger/messenger.service.js');
+const {
+  MessageInteractions,
+  pinLimits,
+  searchLimits,
+} = require('../dist/messenger/interactions.js');
+const { schemas } = require('../dist/messenger/rules.js');
 const { ProfileService } = require('../dist/professional-network/profile.service.js');
 const { MessageContent } = require('../dist/messenger/content.js');
 const { MessengerLimits } = require('../dist/messenger/limits.js');
@@ -59,6 +65,7 @@ let identity;
 let sessions;
 let access;
 let messenger;
+let interactions;
 let store;
 let presence;
 let admin;
@@ -198,6 +205,7 @@ before(async () => {
     new ProfileService(database),
     new LocalVoiceStorage(voiceDir),
   );
+  interactions = new MessageInteractions(messenger);
   admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
   await admin.connect();
 });
@@ -640,7 +648,7 @@ describe('private conversations', () => {
       is('NOT_FOUND'),
     );
     await assert.rejects(
-      messenger.remove(intruder.principal, message.id, 'everyone'),
+      messenger.remove(intruder.principal, [message.id], 'everyone'),
       is('NOT_FOUND'),
     );
     await assert.rejects(
@@ -771,8 +779,8 @@ describe('messages', () => {
       clientMessageId: randomUUID(),
       text: 'two',
     });
-    await messenger.remove(b.principal, one.message.id, 'me');
-    await messenger.remove(b.principal, one.message.id, 'me');
+    await messenger.remove(b.principal, [one.message.id], 'me');
+    await messenger.remove(b.principal, [one.message.id], 'me');
     assert.deepEqual(
       (await messenger.history(b.principal, conversation.id, { limit: 10 })).items.map(
         (m) => m.text,
@@ -784,11 +792,11 @@ describe('messages', () => {
       2,
     );
     await assert.rejects(
-      messenger.remove(b.principal, two.message.id, 'everyone'),
+      messenger.remove(b.principal, [two.message.id], 'everyone'),
       is('FORBIDDEN'),
     );
-    await messenger.remove(a.principal, two.message.id, 'everyone');
-    await messenger.remove(a.principal, two.message.id, 'everyone');
+    await messenger.remove(a.principal, [two.message.id], 'everyone');
+    await messenger.remove(a.principal, [two.message.id], 'everyone');
     const { rows } = await admin.query(
       'SELECT state, ciphertext, wrapped_key, key_id, request_hash, deleted_at FROM messenger.message WHERE id = $1',
       [two.message.id],
@@ -821,14 +829,17 @@ describe('messages', () => {
     assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { delivered: 99 }), {
       delivered: 3,
       read: 0,
+      unread: 3,
     });
     assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { read: 2 }), {
       delivered: 3,
       read: 2,
+      unread: 1,
     });
     assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { read: 1 }), {
       delivered: 3,
       read: 2,
+      unread: 1,
     });
     view = await messenger.conversationFor(b.principal, conversation.id);
     assert.equal(view.unread, 1);
@@ -956,10 +967,10 @@ describe('voice messages (MA-DEC-035)', () => {
     const b = await user();
     const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
     const { message } = await messenger.sendVoice(a.principal, conversation.id, voice(webm()));
-    await messenger.remove(b.principal, message.id, 'me');
+    await messenger.remove(b.principal, [message.id], 'me');
     await assert.rejects(messenger.voiceAudio(b.principal, message.id), is('NOT_FOUND'));
     assert.ok(await messenger.voiceAudio(a.principal, message.id));
-    await messenger.remove(a.principal, message.id, 'everyone');
+    await messenger.remove(a.principal, [message.id], 'everyone');
     await assert.rejects(messenger.voiceAudio(a.principal, message.id), is('NOT_FOUND'));
     assert.ok(!readdirSync(voiceDir).some((name) => name.startsWith(message.id)), 'object removed');
     const seen = (await messenger.history(a.principal, conversation.id, { limit: 10 })).items;
@@ -1369,7 +1380,7 @@ describe('blocks and reports', () => {
       'nothing changed and nothing was lost',
     );
     // Removing one's own content stays allowed (approved deletion behaviour).
-    await messenger.remove(a.principal, fromA.message.id, 'everyone');
+    await messenger.remove(a.principal, [fromA.message.id], 'everyone');
     const after = await messenger.history(b.principal, conversation.id, { limit: 10 });
     assert.equal(after.items[0].state, 'DELETED');
     // Unblocking restores editing.
@@ -1459,7 +1470,7 @@ describe('real-time plumbing', () => {
       clientMessageId: randomUUID(),
       text: 'live',
     });
-    await messenger.remove(b.principal, sent.message.id, 'me');
+    await messenger.remove(b.principal, [sent.message.id], 'me');
     await messenger.edit(a.principal, sent.message.id, { text: 'live 2', expectedRevision: 1 });
     await messenger.receipts(b.principal, conversation.id, { read: 1 });
     await Promise.all([relay.kick(), relay.kick()]);
@@ -1566,5 +1577,526 @@ describe('real-time plumbing', () => {
     await identity.revokeSession(session, session.id, ctx());
     assert.equal((await access.validSessions([a.principal.sessionId])).size, 0);
     assert.equal(await access.fromToken(a.token), null);
+  });
+});
+
+describe('private messaging completion (MA-DEC-037)', () => {
+  const notFound = is('NOT_FOUND');
+  const say = async (who, conversationId, text, extra = {}) =>
+    (
+      await messenger.send(who.principal, conversationId, {
+        clientMessageId: randomUUID(),
+        text,
+        ...extra,
+      })
+    ).message;
+  async function chat() {
+    const a = await user();
+    const b = await user();
+    const { id } = await messenger.openPrivate(a.principal, b.principal.accountId);
+    return { a, b, id };
+  }
+  const historyOf = async (who, id, query = {}) =>
+    messenger.history(who.principal, id, { limit: 50, ...query });
+  const viewOf = (who, id) => messenger.conversationFor(who.principal, id);
+  /** Runs the relay and returns only what it emitted now. */
+  async function relayed() {
+    events.length = 0;
+    const errors = [];
+    const relay = new OutboxRelay(store, messenger, sink, (error) => errors.push(error));
+    while ((await relay.flush()) > 0);
+    assert.deepEqual(errors, []);
+    return [...events];
+  }
+
+  test('a reply quotes the original as it is now: edited, deleted, or hidden for this viewer', async () => {
+    const { a, b, id } = await chat();
+    const original = await say(a, id, 'first version');
+    const reply = await say(b, id, 'answer', { replyToMessageId: original.id });
+    assert.deepEqual(reply.reply, {
+      messageId: original.id,
+      state: 'VISIBLE',
+      sequence: original.sequence,
+      senderAccountId: a.principal.accountId,
+      kind: 'text',
+      excerpt: 'first version',
+    });
+    const quoted = async (who) => (await historyOf(who, id)).items.find((m) => m.id === reply.id);
+    await messenger.edit(a.principal, original.id, { text: 'second', expectedRevision: 1 });
+    assert.equal((await quoted(b)).reply.excerpt, 'second');
+
+    await messenger.remove(b.principal, [original.id], 'me');
+    assert.deepEqual((await quoted(b)).reply, {
+      messageId: original.id,
+      state: 'UNAVAILABLE',
+      sequence: null,
+      senderAccountId: null,
+      kind: null,
+      excerpt: null,
+    });
+    assert.equal((await quoted(a)).reply.excerpt, 'second', 'hidden for one member only');
+    await messenger.remove(a.principal, [original.id], 'everyone');
+    const after = (await quoted(a)).reply;
+    assert.equal(after.state, 'DELETED');
+    assert.equal(after.excerpt, null);
+  });
+
+  test('a reply to another conversation, a hidden, deleted or unknown message is refused', async () => {
+    const { a, b, id } = await chat();
+    const other = await chat();
+    const foreign = await say(other.a, other.id, 'secret');
+    const refused = is('STATE_CONFLICT', 'REPLY_UNAVAILABLE');
+    const replyTo = (messageId) => say(a, id, 'x', { replyToMessageId: messageId });
+    await assert.rejects(replyTo(foreign.id), refused);
+    await assert.rejects(replyTo(randomUUID()), refused);
+    const hidden = await say(b, id, 'hidden');
+    await messenger.remove(a.principal, [hidden.id], 'me');
+    await assert.rejects(replyTo(hidden.id), refused);
+    const deleted = await say(b, id, 'deleted');
+    await messenger.remove(b.principal, [deleted.id], 'everyone');
+    await assert.rejects(replyTo(deleted.id), refused);
+    // The same id with and without a quote is not the same request.
+    const clientMessageId = randomUUID();
+    const target = await say(b, id, 'target');
+    await say(a, id, 'same', { clientMessageId, replyToMessageId: target.id });
+    await assert.rejects(
+      say(a, id, 'same', { clientMessageId }),
+      is('STATE_CONFLICT', 'IDEMPOTENCY_MISMATCH'),
+    );
+  });
+
+  test('one reaction per person: set, replace, remove; sealed at rest; live for both', async () => {
+    const { a, b, id } = await chat();
+    const message = await say(a, id, 'react to me');
+    await relayed();
+    await interactions.react(b.principal, message.id, '👍');
+    // Two tabs at once: still one reaction.
+    await Promise.all([
+      interactions.react(b.principal, message.id, '❤️'),
+      interactions.react(b.principal, message.id, '❤️'),
+    ]);
+    const mine = await interactions.react(a.principal, message.id, '❤️');
+    assert.deepEqual(mine.message.reactions, [
+      { emoji: '❤️', accountIds: [b.principal.accountId, a.principal.accountId], mine: true },
+    ]);
+    const rows = await admin.query(
+      'SELECT ciphertext, wrapped_key FROM messenger.reaction WHERE message_id = $1',
+      [message.id],
+    );
+    assert.equal(rows.rowCount, 2);
+    for (const row of rows.rows) assert.ok(!row.ciphertext.includes(Buffer.from('❤️')));
+
+    const emitted = (await relayed()).filter((e) => e.event === 'reaction.changed');
+    assert.deepEqual(
+      new Set(emitted.map((e) => e.accountId)),
+      new Set([a, b].map((u) => u.principal.accountId)),
+    );
+    assert.equal(emitted.at(-1).payload.reactionVersion, 3, '👍, ❤️ once, and the second person');
+    const outboxRows = await admin.query(
+      "SELECT payload::text AS p FROM messenger.outbox_event WHERE aggregate_id = $1 AND type = 'reaction.changed'",
+      [message.id],
+    );
+    for (const row of outboxRows.rows) assert.ok(!row.p.includes('❤️') && !row.p.includes('👍'));
+
+    const gone = await interactions.react(a.principal, message.id, null);
+    assert.equal(gone.message.reactions[0].accountIds.length, 1);
+    await interactions.react(a.principal, message.id, null);
+
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    const left = await admin.query('SELECT 1 FROM messenger.reaction WHERE message_id = $1', [
+      message.id,
+    ]);
+    assert.equal(left.rowCount, 0, 'deleting for everyone erases reactions');
+    await assert.rejects(
+      interactions.react(b.principal, message.id, '👍'),
+      is('STATE_CONFLICT', 'DELETED'),
+    );
+  });
+
+  test('only a single emoji is a reaction', () => {
+    for (const emoji of ['👍', '❤️', '👩🏽‍💻', '🇦🇲', '1️⃣'])
+      assert.ok(schemas.reaction.safeParse({ emoji }).success, emoji);
+    for (const emoji of ['', 'a', '👍👍', '<b>', ' 👍', '👍 '])
+      assert.ok(!schemas.reaction.safeParse({ emoji }).success, JSON.stringify(emoji));
+  });
+
+  test('pins are shared, live, limited, and disappear with the message', async () => {
+    const { a, b, id } = await chat();
+    const one = await say(a, id, 'one');
+    const two = await say(b, id, 'two');
+    await relayed();
+    await interactions.pin(b.principal, one.id, true);
+    await interactions.pin(b.principal, one.id, true);
+    await interactions.pin(a.principal, two.id, true);
+    const live = (await relayed()).filter((e) => e.event === 'pins.changed');
+    assert.equal(live.length, 4, 'two changes, two members each; the repeat changed nothing');
+    const seen = await interactions.pins(a.principal, id);
+    assert.deepEqual(
+      seen.items.map((p) => [p.message.text, p.pinnedByMe]),
+      [
+        ['two', true],
+        ['one', false],
+      ],
+    );
+    await messenger.edit(a.principal, one.id, { text: 'one, edited', expectedRevision: 1 });
+    assert.equal((await interactions.pins(b.principal, id)).items[1].message.text, 'one, edited');
+    await messenger.remove(b.principal, [one.id], 'me');
+    assert.equal((await interactions.pins(b.principal, id)).items.length, 1);
+    assert.equal((await interactions.pins(a.principal, id)).items.length, 2);
+    await messenger.remove(a.principal, [one.id], 'everyone');
+    assert.equal((await interactions.pins(a.principal, id)).items.length, 1);
+    await interactions.pin(b.principal, two.id, false);
+    assert.equal((await interactions.pins(a.principal, id)).items.length, 0);
+
+    await admin.query(
+      `INSERT INTO messenger.message (id, conversation_id, sequence, sender_account_id, client_message_id, state, deleted_at)
+       SELECT gen_random_uuid(), $1, 1000 + n, $2, gen_random_uuid(), 'DELETED', now() FROM generate_series(1, $3::int) n`,
+      [id, a.principal.accountId, pinLimits.messages],
+    );
+    await admin.query(
+      `INSERT INTO messenger.pinned_message (conversation_id, message_id, pinned_by_account_id)
+       SELECT conversation_id, id, $2 FROM messenger.message WHERE conversation_id = $1 AND sequence > 1000`,
+      [id, a.principal.accountId],
+    );
+    await assert.rejects(
+      interactions.pin(a.principal, two.id, true),
+      is('STATE_CONFLICT', 'PIN_LIMIT'),
+    );
+  });
+
+  test('outsiders cannot react, pin, forward, search, quote or change anything (404)', async () => {
+    const { a, b, id } = await chat();
+    const { principal } = await user();
+    const message = await say(a, id, 'between two people');
+    const voiceOf = () => messenger.voiceAudio(principal, message.id);
+    for (const attempt of [
+      () => interactions.react(principal, message.id, '👍'),
+      () => interactions.react(principal, message.id, null),
+      () => interactions.pin(principal, message.id, true),
+      () => interactions.pin(principal, message.id, false),
+      () => interactions.pins(principal, id),
+      () => interactions.changes(principal, id, '0.0'),
+      () => interactions.search(principal, { q: 'people', conversationId: id }),
+      () => interactions.setPreferences(principal, id, { mute: 'always' }),
+      () => interactions.saveDraft(principal, id, { text: 'x' }),
+      () => interactions.clear(principal, id),
+      () => messenger.remove(principal, [message.id], 'me'),
+      () => messenger.history(principal, id, { around: 1, limit: 50 }),
+      voiceOf,
+    ])
+      await assert.rejects(attempt(), notFound);
+    const own = await messenger.openPrivate(principal, b.principal.accountId);
+    const forward = (who, from, to) =>
+      interactions.forward(who, {
+        messages: [{ messageId: from, clientMessageId: randomUUID() }],
+        conversationIds: [to],
+      });
+    await assert.rejects(forward(principal, message.id, own.id), notFound);
+    await assert.rejects(forward(principal, message.id, id), notFound);
+    const ownMessage = await say({ principal }, own.id, 'mine');
+    await assert.rejects(forward(principal, ownMessage.id, id), notFound);
+    assert.deepEqual((await interactions.search(principal, { q: 'between two' })).items, []);
+  });
+
+  test('forwarding copies the text, hides the origin, keeps the order and never doubles', async () => {
+    const { a, b, id } = await chat();
+    const c = await user();
+    const { id: target } = await messenger.openPrivate(a.principal, c.principal.accountId);
+    const blocked = await chat();
+    const { id: closed } = await messenger.openPrivate(a.principal, blocked.b.principal.accountId);
+    await messenger.setBlock(blocked.b.principal, a.principal.accountId, true);
+    const first = await say(b, id, 'first');
+    const second = await say(a, id, 'second');
+    const waiting = await say(c, target, 'unread for a');
+    const input = {
+      messages: [second, first].map((m) => ({ messageId: m.id, clientMessageId: randomUUID() })),
+      conversationIds: [target, closed],
+    };
+    const { results } = await interactions.forward(a.principal, input);
+    assert.deepEqual(results[1], { conversationId: closed, ok: false, reason: 'CANNOT_MESSAGE' });
+    await interactions.forward(a.principal, input);
+    const { items } = await historyOf(c, target);
+    assert.deepEqual(
+      items.map((m) => [m.text, m.forwardHops]),
+      [
+        ['unread for a', 0],
+        ['first', 1],
+        ['second', 1],
+      ],
+    );
+    const shown = JSON.stringify(items);
+    assert.ok(!shown.includes(b.principal.accountId) && !shown.includes(first.id));
+    const view = await viewOf(a, target);
+    assert.equal(view.unread, 1, 'forwarding does not read the conversation');
+    assert.equal(view.read, waiting.sequence - 1);
+
+    const again = await interactions.forward(c.principal, {
+      messages: [{ messageId: items[1].id, clientMessageId: randomUUID() }],
+      conversationIds: [target],
+    });
+    assert.equal(again.results[0].messages[0].forwardHops, 2);
+  });
+
+  test('bulk deletion is all or nothing, and only own messages go for everyone', async () => {
+    const { a, b, id } = await chat();
+    const other = await chat();
+    const mine = [await say(a, id, 'one'), await say(a, id, 'two')];
+    const theirs = await say(b, id, 'three');
+    const foreign = await say(other.a, other.id, 'foreign');
+    const ids = mine.map((m) => m.id);
+    await assert.rejects(
+      messenger.remove(a.principal, [...ids, theirs.id], 'everyone'),
+      is('FORBIDDEN'),
+    );
+    await assert.rejects(messenger.remove(a.principal, [...ids, foreign.id], 'me'), notFound);
+    await assert.rejects(messenger.remove(a.principal, [...ids, randomUUID()], 'me'), notFound);
+    assert.equal((await historyOf(a, id)).items.filter((m) => m.state === 'VISIBLE').length, 3);
+    await relayed();
+    await messenger.remove(a.principal, ids, 'everyone');
+    const live = (await relayed()).filter((e) => e.event === 'message.deleted');
+    assert.equal(live.length, 4);
+    assert.ok(live.every((e) => e.payload.message.text === null));
+    await messenger.remove(a.principal, [...ids, theirs.id], 'me');
+    assert.equal((await historyOf(a, id)).items.length, 0);
+    assert.equal((await historyOf(b, id)).items.length, 3);
+  });
+
+  test('search finds only own, visible text; pages; in any script and case', async () => {
+    const { a, b, id } = await chat();
+    const c = await user();
+    const { id: second } = await messenger.openPrivate(a.principal, c.principal.accountId);
+    const word = `Կապույտ${unique()}`;
+    const texts = [];
+    for (let i = 0; i < searchLimits.results + 2; i++) texts.push(await say(b, id, `${word} ${i}`));
+    const elsewhere = await say(c, second, `And ${word.toUpperCase()} there`);
+    const hidden = await say(b, id, `${word} hidden`);
+    await messenger.remove(a.principal, [hidden.id], 'me');
+    const deleted = await say(b, id, `${word} deleted`);
+    await messenger.remove(b.principal, [deleted.id], 'everyone');
+
+    const first = await interactions.search(a.principal, { q: word.toLowerCase() });
+    assert.equal(first.items.length, searchLimits.results);
+    assert.equal(first.items[0].id, elsewhere.id, 'newest first, across conversations');
+    const rest = await interactions.search(a.principal, { q: word, cursor: first.nextCursor });
+    assert.equal(rest.nextCursor, null);
+    const all = [...first.items, ...rest.items].map((m) => m.id);
+    assert.equal(new Set(all).size, texts.length + 1);
+    assert.ok(!all.includes(hidden.id) && !all.includes(deleted.id));
+    const inside = await interactions.search(a.principal, { q: word, conversationId: second });
+    assert.deepEqual(
+      inside.items.map((m) => m.id),
+      [elsewhere.id],
+    );
+    assert.ok(
+      (await interactions.search(b.principal, { q: word })).items.every(
+        (m) => m.conversationId === id,
+      ),
+      "never another person's conversation",
+    );
+    assert.deepEqual((await interactions.search(a.principal, { q: '%_%' })).items, []);
+
+    await interactions.clear(a.principal, id);
+    const after = await interactions.search(a.principal, { q: word });
+    assert.deepEqual(
+      after.items.map((m) => m.id),
+      [elsewhere.id],
+      'cleared history is not found',
+    );
+  });
+
+  test('changes recover missed edits, deletions, reactions and hides, page by page', async () => {
+    const { a, b, id } = await chat();
+    const messages = [];
+    for (let i = 0; i < 4; i++) messages.push(await say(a, id, `m${i}`));
+    const { changeCursor } = await historyOf(b, id);
+    const none = await interactions.changes(b.principal, id, changeCursor);
+    assert.deepEqual([none.items, none.hiddenIds, none.hasMore], [[], [], false]);
+    await messenger.edit(a.principal, messages[0].id, { text: 'm0!', expectedRevision: 1 });
+    await messenger.remove(a.principal, [messages[1].id], 'everyone');
+    await interactions.react(a.principal, messages[2].id, '🎉');
+    await messenger.remove(b.principal, [messages[3].id], 'me');
+    const missed = await interactions.changes(b.principal, id, none.cursor);
+    assert.deepEqual(
+      missed.items.map((m) => [m.id, m.state, m.text, m.reactions.length]),
+      [
+        [messages[0].id, 'VISIBLE', 'm0!', 0],
+        [messages[1].id, 'DELETED', null, 0],
+        [messages[2].id, 'VISIBLE', 'm2', 1],
+      ],
+    );
+    assert.deepEqual(missed.hiddenIds, [messages[3].id]);
+    assert.deepEqual((await interactions.changes(b.principal, id, missed.cursor)).items, []);
+  });
+
+  test('a window around a message has both sides and says what is left', async () => {
+    const { a, b, id } = await chat();
+    for (let i = 1; i <= 12; i++) await say(i % 2 ? a : b, id, `n${i}`);
+    const window = await historyOf(a, id, { around: 6, limit: 4 });
+    assert.deepEqual(
+      window.items.map((m) => m.sequence),
+      [4, 5, 6, 7],
+    );
+    assert.deepEqual([window.hasMore, window.hasNewer], [true, true]);
+    const edge = await historyOf(a, id, { around: 12, limit: 4 });
+    assert.deepEqual([edge.items.at(-1).sequence, edge.hasNewer], [12, false]);
+  });
+
+  test('clear history hides it for one member, without telling the other it was read', async () => {
+    const { a, b, id } = await chat();
+    const message = await say(a, id, 'before');
+    await say(a, id, 'quoted later');
+    const view = await interactions.clear(b.principal, id);
+    assert.deepEqual([view.unread, view.lastMessage], [0, null]);
+    assert.equal((await historyOf(b, id)).items.length, 0);
+    assert.equal((await historyOf(a, id)).items.length, 2);
+    assert.equal((await viewOf(a, id)).peerRead, 0, 'clearing is not reading');
+    await assert.rejects(interactions.react(b.principal, message.id, '👍'), notFound);
+    const next = await say(a, id, 'after', { replyToMessageId: message.id });
+    const [seen] = (await historyOf(b, id)).items;
+    assert.equal(seen.id, next.id);
+    assert.equal(seen.reply.state, 'UNAVAILABLE');
+    assert.equal((await viewOf(b, id)).unread, 1);
+  });
+
+  test('preferences and drafts are per person and reach only their own devices', async () => {
+    const { a, b, id } = await chat();
+    const message = await say(b, id, 'hello');
+    await relayed();
+    await interactions.setPreferences(a.principal, id, { mute: '8h', pinned: true });
+    let view = await interactions.setPreferences(a.principal, id, { markedUnread: true });
+    assert.ok(view.muted && view.pinnedAt && view.markedUnread);
+    assert.ok(Date.parse(view.mutedUntil) > Date.now());
+    view = await interactions.setPreferences(a.principal, id, { archived: true, mute: 'always' });
+    assert.deepEqual([view.archived, view.pinnedAt, view.mutedUntil], [true, null, null]);
+    const { draft } = await interactions.saveDraft(a.principal, id, {
+      text: 'not sent yet',
+      replyToMessageId: message.id,
+    });
+    assert.equal(draft.text, 'not sent yet');
+    const peer = await viewOf(b, id);
+    assert.deepEqual(
+      [peer.muted, peer.archived, peer.markedUnread, peer.draft],
+      [false, false, false, null],
+    );
+    const live = await relayed();
+    assert.ok(live.length > 0 && live.every((e) => e.accountId === a.principal.accountId));
+    assert.equal(live.at(-1).payload.conversation.draft.replyToMessageId, message.id);
+    const stored = await admin.query(
+      `SELECT draft_ciphertext FROM messenger.conversation_member
+        WHERE conversation_id = $1 AND account_id = $2`,
+      [id, a.principal.accountId],
+    );
+    assert.ok(!stored.rows[0].draft_ciphertext.includes(Buffer.from('not sent')));
+    await interactions.saveDraft(a.principal, id, { text: '  ' });
+    assert.equal((await viewOf(a, id)).draft, null);
+
+    await say(b, id, 'muted: stays archived');
+    assert.equal((await viewOf(a, id)).archived, true);
+    await interactions.setPreferences(a.principal, id, { mute: 'off' });
+    await say(b, id, 'comes back');
+    assert.equal((await viewOf(a, id)).archived, false);
+    const { unread } = await messenger.receipts(a.principal, id, { read: 3 });
+    assert.equal(unread, 0);
+    assert.equal((await viewOf(a, id)).markedUnread, false, 'reading removes the mark');
+  });
+
+  test('read receipts, typing and online follow the privacy settings', async () => {
+    const { a, b, id } = await chat();
+    await say(a, id, 'one');
+    await messenger.receipts(b.principal, id, { read: 1 });
+    assert.equal((await viewOf(a, id)).peerRead, 1);
+    const tab = `s-${unique()}`;
+    await presence.connect(b.principal.accountId, tab);
+    assert.equal((await viewOf(a, id)).peer.online, true);
+    await relayed();
+    await messenger.saveSettings(b.principal, {
+      readReceipts: false,
+      showTyping: false,
+      showOnline: false,
+    });
+    const live = await relayed();
+    assert.deepEqual([live.length, live[0].accountId], [1, b.principal.accountId]);
+    await say(a, id, 'two');
+    await relayed();
+    const own = await messenger.receipts(b.principal, id, { read: 2 });
+    assert.deepEqual(own, { delivered: 2, read: 2, unread: 0 });
+    const receipts = (await relayed()).filter((e) => e.event === 'receipt.updated');
+    const told = receipts.find((e) => e.accountId === a.principal.accountId).payload;
+    assert.deepEqual([told.delivered, told.read], [2, 1], 'delivered, but not that it was read');
+    assert.ok(!('unread' in told));
+    const seen = await viewOf(a, id);
+    assert.deepEqual([seen.peerDelivered, seen.peerRead, seen.peer.online], [2, 1, false]);
+    assert.equal(await messenger.typingTarget(b.principal.accountId, id), null);
+    assert.equal(await messenger.typingTarget(a.principal.accountId, id), b.principal.accountId);
+    const card = await messenger.person(a.principal, b.principal.accountId);
+    assert.equal(card.presence.online, false);
+    await presence.disconnect(b.principal.accountId, tab);
+  });
+
+  test('a privacy change is announced to contacts and drops cached typing targets', async () => {
+    const { a, b, id } = await chat();
+    const socket = fakeSocket(b.principal);
+    const tab = `s-${unique()}`;
+    await presence.connect(b.principal.accountId, tab);
+    const { gateway, emitted, serverSide } = gatewayWith([socket]);
+    await gateway.typingStart(socket, { conversationId: id });
+    assert.equal(emitted.filter((e) => e.event === 'typing.changed').length, 1);
+    await messenger.saveSettings(b.principal, { showTyping: false, showOnline: false });
+    gateway.privacyChanged(b.principal.accountId);
+    await sleep(100);
+    await gateway.typingStart(socket, { conversationId: id });
+    assert.equal(emitted.filter((e) => e.event === 'typing.changed').length, 1);
+    assert.deepEqual(
+      emitted.find((e) => e.event === 'presence.changed'),
+      {
+        room: `account:${a.principal.accountId}`,
+        event: 'presence.changed',
+        payload: { accountId: b.principal.accountId, online: false, lastSeenAt: null },
+      },
+    );
+    assert.equal(serverSide.length, 1);
+    await presence.disconnect(b.principal.accountId, tab);
+  });
+
+  test('a reload does not show as going offline; a real disconnect does', async () => {
+    const { a, b } = await chat();
+    const { gateway, emitted } = gatewayWith([]);
+    const offline = () =>
+      emitted.filter(
+        (e) => e.room === `account:${a.principal.accountId}` && e.payload.online === false,
+      ).length;
+    const before = fakeSocket(b.principal);
+    const reloaded = fakeSocket(b.principal);
+    await presence.connect(b.principal.accountId, before.id);
+    await gateway.handleDisconnect(before);
+    await presence.connect(b.principal.accountId, reloaded.id);
+    await sleep(MessengerGateway.offlineGraceMs + 300);
+    assert.equal(offline(), 0);
+    await gateway.handleDisconnect(reloaded);
+    await sleep(MessengerGateway.offlineGraceMs + 300);
+    assert.equal(offline(), 1);
+  });
+
+  test('a block refuses reactions and pins, allows taking them back, and closes only its own conversation', async () => {
+    const { a, b, id } = await chat();
+    const c = await user();
+    const { id: open } = await messenger.openPrivate(a.principal, c.principal.accountId);
+    const message = await say(b, id, 'x');
+    await interactions.react(a.principal, message.id, '👍');
+    await interactions.pin(a.principal, message.id, true);
+    await messenger.setBlock(a.principal, b.principal.accountId, true);
+    const refused = is('FORBIDDEN', 'CANNOT_MESSAGE');
+    await assert.rejects(interactions.react(a.principal, message.id, '🔥'), refused);
+    await assert.rejects(interactions.react(b.principal, message.id, '🔥'), refused);
+    await interactions.react(a.principal, message.id, null);
+    await interactions.pin(a.principal, message.id, false);
+    await assert.rejects(interactions.pin(a.principal, message.id, true), refused);
+    const { items } = await messenger.listConversations(a.principal, undefined);
+    const state = (wanted) => {
+      const view = items.find((item) => item.id === wanted);
+      return [view.blockedByMe, view.canSend];
+    };
+    assert.deepEqual(state(id), [true, false]);
+    assert.deepEqual(state(open), [false, true], 'another conversation stays open');
   });
 });

@@ -21,6 +21,12 @@ const policies = {
   call: { points: 6, duration: 60 },
   callHour: { points: 40, duration: 3600 },
   change: { points: 60, duration: 60 },
+  // MA-DEC-037. Forwarding spends one point per copy made; search decrypts, so it is capped.
+  forward: { points: 100, duration: 60 },
+  reaction: { points: 60, duration: 60 },
+  messageSearch: { points: 60, duration: 60 },
+  draft: { points: 120, duration: 60 },
+  preference: { points: 60, duration: 60 },
   receipts: { points: 240, duration: 60 },
   report: { points: 10, duration: 3600 },
   block: { points: 30, duration: 3600 },
@@ -48,9 +54,9 @@ export class MessengerLimits {
     }
   }
 
-  async consume(name: MessengerLimitName, accountId: string): Promise<void> {
+  async consume(name: MessengerLimitName, accountId: string, points = 1): Promise<void> {
     try {
-      await this.limiters.get(name)!.consume(accountId);
+      await this.limiters.get(name)!.consume(accountId, points);
     } catch (error) {
       if (error instanceof RateLimiterRes) {
         throw new MessengerError(
