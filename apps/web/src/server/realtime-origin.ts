@@ -11,6 +11,9 @@ export function realtimeOrigin(
 ): string | null {
   const explicit = env.MEDUZELLAR_REALTIME_ORIGIN;
   if (explicit === 'none') return null;
+  // On Vercel the loopback default would name the visitor's own computer, in the page and in
+  // the CSP: only an origin configured on purpose counts there.
+  if (env.VERCEL === '1' && !explicit) return null;
   const candidate = explicit ?? env.MEDUZELLAR_API_ORIGIN ?? 'http://127.0.0.1:4100';
   if (/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(candidate)) return candidate;
   if (explicit && /^https:\/\/[a-z0-9.-]+(:\d{2,5})?$/.test(explicit)) return explicit;

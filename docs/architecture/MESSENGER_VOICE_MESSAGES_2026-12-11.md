@@ -29,7 +29,7 @@ Calls, video and other attachments stay unauthorized.
   - A single byte `Range` is supported (206/416), for seeking.
   - Responses carry `Cache-Control: private, no-store` and `Cross-Origin-Resource-Policy: same-origin`.
 - **Web policy:**
-  - `Permissions-Policy` now has `microphone=(self)`: this origin only, never in a frame. Camera and geolocation stay blocked.
+  - `Permissions-Policy` has `microphone=(self)` in local development: this origin only, never in a frame. On Vercel it stays `microphone=()` while voice is development only. Camera and geolocation stay blocked.
   - The CSP adds `media-src 'self' blob:`.
 - **Bubbles:** Play/Pause, a waveform with playback progress (click, drag or arrow keys to seek), the duration or position, and speed 1×, 1.5× and 2×. Only one recording plays at a time.
   - Light, Dark and Midnight use the existing tokens. Desktop and mobile are supported.

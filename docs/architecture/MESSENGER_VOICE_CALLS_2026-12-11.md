@@ -110,8 +110,8 @@ Browser A ──call socket (Socket.IO, WebSocket)──► API ◄──call so
   - **No microphone found.**
   - **Microphone in use or failed to start.**
   - **Unsupported browser.**
-- No security header was weakened for calls. Voice messages had already set
-  `microphone=(self)` (MA-DEC-035).
+- Calls need no header change of their own. Voice messages set `microphone=(self)`
+  (MA-DEC-035) for local development; on Vercel the header stays `microphone=()`.
 
 ## Security
 
@@ -199,4 +199,5 @@ durationMs}`.
   - Some browsers throttle timers in background tabs.
   - The ringtone needs a prior interaction with the page (autoplay policy).
   - Mobile browsers may suspend a backgrounded page.
+- `microphone=(self)` in `Permissions-Policy` on Vercel (`apps/web/next.config.ts`).
 - A separate decision for production enablement and privacy notice wording.

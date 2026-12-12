@@ -18,6 +18,14 @@ describe('realtime origin', () => {
     ).toBe('https://rt.example.com');
   });
 
+  it('never names a loopback address on Vercel', () => {
+    expect(realtimeOrigin({ VERCEL: '1' })).toBeNull();
+    expect(realtimeConnectSource(realtimeOrigin({ VERCEL: '1' }))).toBeNull();
+    expect(
+      realtimeOrigin({ VERCEL: '1', MEDUZELLAR_REALTIME_ORIGIN: 'https://rt.example.com' }),
+    ).toBe('https://rt.example.com');
+  });
+
   it('can be switched off', () => {
     expect(realtimeOrigin({ MEDUZELLAR_REALTIME_ORIGIN: 'none' })).toBeNull();
   });
