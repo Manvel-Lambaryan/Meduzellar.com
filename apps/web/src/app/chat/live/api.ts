@@ -10,7 +10,16 @@ export type ProfileView = {
   displayName: string;
   discoverable: boolean;
   showLastSeen: boolean;
+  /** MA-DEC-037: whether contacts see this person online, typing and having read. */
+  showOnline: boolean;
+  showTyping: boolean;
+  readReceipts: boolean;
 };
+
+export type PrivacySettings = Pick<
+  ProfileView,
+  'discoverable' | 'showLastSeen' | 'showOnline' | 'showTyping' | 'readReceipts'
+>;
 
 export type PersonView = { accountId: string; username: string; displayName: string };
 
@@ -47,6 +56,34 @@ export type CallRecord = {
 
 export const voiceUrl = (messageId: string) => `/api/v1/messages/${messageId}/voice`;
 
+/** A quoted message as it is now; `UNAVAILABLE` when the viewer deleted or cleared it. */
+export type ReplyView = {
+  messageId: string;
+  state: 'VISIBLE' | 'DELETED' | 'UNAVAILABLE';
+  sequence: number | null;
+  senderAccountId: string | null;
+  kind: 'text' | 'voice' | 'call' | null;
+  excerpt: string | null;
+};
+
+export type ReactionView = { emoji: string; accountIds: string[]; mine: boolean };
+
+export type DraftView = {
+  text: string;
+  replyToMessageId: string | null;
+  revision: number;
+  updatedAt: string;
+};
+
+export type PinView = { message: MessageView; pinnedByMe: boolean; pinnedAt: string };
+
+export type Preferences = {
+  mute?: 'off' | '8h' | '1w' | 'always';
+  archived?: boolean;
+  pinned?: boolean;
+  markedUnread?: boolean;
+};
+
 export type MessageView = {
   id: string;
   conversationId: string;
@@ -65,6 +102,11 @@ export type MessageView = {
   createdAt: string;
   editedAt: string | null;
   deletedAt: string | null;
+  reply: ReplyView | null;
+  /** 0: written here; n: forwarded n times on its way. */
+  forwardHops: number;
+  reactions: ReactionView[];
+  reactionVersion: number;
 };
 
 export type ConversationView = {
@@ -81,6 +123,15 @@ export type ConversationView = {
   lastMessage: MessageView | null;
   blockedByMe: boolean;
   canSend: boolean;
+  /** The viewer's own preferences (MA-DEC-037), the same on all their devices. */
+  muted: boolean;
+  mutedUntil: string | null;
+  archived: boolean;
+  pinnedAt: string | null;
+  markedUnread: boolean;
+  clearedSequence: number;
+  draft: DraftView | null;
+  pinsVersion: number;
 };
 
 export type MessengerError = {

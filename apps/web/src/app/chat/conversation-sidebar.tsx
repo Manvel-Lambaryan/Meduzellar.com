@@ -1,15 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ConversationAvatar } from './avatar';
 import { useChat } from './chat-state';
 import { EmptyState } from './empty-state';
 import { Icon } from './icons';
 import type { ConversationView } from './live/api';
+import { ConversationMenu } from './live/conversation-menu';
+import { useContextMenu, type MenuAnchor } from './live/floating-menu';
+import { MessageResults } from './live/message-results';
 import { useMessenger } from './live/messenger-state';
 import { NewChatDialog, PeopleResults, searchTerm } from './live/people';
-import { previewOf, timeOf } from './live/thread';
+import { previewOf, timeOf, totalUnread } from './live/thread';
 import {
   matchesFilter,
   matchesQuery,
@@ -20,14 +23,20 @@ import {
 import styles from './chat.module.css';
 
 /** A real private conversation in the list's shape. */
-function listItem(conversation: ConversationView, typing: boolean): PrivateConversation {
+function listItem(
+  conversation: ConversationView,
+  typing: boolean,
+  selected: boolean,
+): PrivateConversation {
+  // Unsent text is shown only where it isn't already in the composer.
+  const draft = selected ? null : conversation.draft?.text.trim().replace(/\s+/g, ' ');
   return {
     kind: 'private',
     live: true,
     id: conversation.id,
     name: conversation.peer.displayName,
     time: conversation.lastMessageAt ? timeOf(conversation.lastMessageAt) : '',
-    preview: typing ? 'typing…' : previewOf(conversation),
+    preview: typing ? 'typing…' : draft ? `Draft: ${draft}` : previewOf(conversation),
     unread: conversation.unread,
     dayLabel: '',
     peer: {
@@ -59,15 +68,28 @@ export function ConversationSidebar({ selectedId }: { selectedId: string | null 
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [newChat, setNewChat] = useState(false);
+  const [archive, setArchive] = useState(false);
   const headingId = useId();
   const searchId = useId();
+  const live = useMemo(
+    () => new Map(messenger.conversations.map((item) => [item.id, item])),
+    [messenger.conversations],
+  );
+  const archived = messenger.conversations.filter((item) => item.archived);
+  const inArchive = archive && archived.length > 0;
+  const searching = query.trim() !== '';
   const conversations = useMemo(
     () => [
-      ...messenger.conversations.map((item) => listItem(item, Boolean(messenger.typing[item.id]))),
-      ...previews,
+      ...messenger.conversations
+        // Search looks in the archive too.
+        .filter((item) => searching || item.archived === inArchive)
+        .map((item) => listItem(item, Boolean(messenger.typing[item.id]), item.id === selectedId)),
+      ...(inArchive && !searching ? [] : previews),
     ],
-    [messenger.conversations, messenger.typing, previews],
+    [inArchive, messenger.conversations, messenger.typing, previews, searching, selectedId],
   );
+  const unread = totalUnread(messenger.conversations);
+  useUnreadTitle(unread);
   const status = messenger.phase === 'loading' ? 'loading' : 'ready';
   // Typing in the search also finds people on the server, once private chats are available.
   const term = searchTerm(query);
@@ -96,6 +118,12 @@ export function ConversationSidebar({ selectedId }: { selectedId: string | null 
       <div className={styles.sidebarTop}>
         <h1 id={headingId} className={styles.sidebarTitle}>
           Chats
+          {unread ? (
+            <span className={`${styles.unread} ${styles.totalUnread}`} data-testid="total-unread">
+              {unread > 999 ? '999+' : unread}
+              <span className={styles.visuallyHidden}> unread in all chats</span>
+            </span>
+          ) : null}
         </h1>
         <button
           type="button"
@@ -138,6 +166,7 @@ export function ConversationSidebar({ selectedId }: { selectedId: string | null 
                       key={conversation.id}
                       conversation={conversation}
                       selected={conversation.id === selectedId}
+                      live={live.get(conversation.id)}
                     />
                   ))}
                 </ul>
@@ -147,17 +176,52 @@ export function ConversationSidebar({ selectedId }: { selectedId: string | null 
             )}
           </section>
           <PeopleResults query={query} listedIds={listedIds} contacts={contacts} />
+          <MessageResults query={query} />
         </div>
       ) : (
-        <ConversationList
-          status={status}
-          conversations={visible}
-          selectedId={selectedId}
-          filtered={Boolean(query.trim()) || filter !== 'all'}
-        />
+        <>
+          {archived.length && !searching ? (
+            <button
+              type="button"
+              className={styles.archiveRow}
+              data-testid="archive-toggle"
+              onClick={() => setArchive(!inArchive)}
+            >
+              <Icon name={inArchive ? 'back' : 'archive'} />
+              {inArchive ? 'Back to all chats' : 'Archived'}
+              {inArchive ? null : <span>{archived.length}</span>}
+            </button>
+          ) : null}
+          <ConversationList
+            status={status}
+            conversations={visible}
+            selectedId={selectedId}
+            filtered={searching || filter !== 'all'}
+            live={live}
+          />
+        </>
       )}
     </aside>
   );
+}
+
+/** "(3) Chat · Meduzellar": what waits is visible from another tab. */
+function useUnreadTitle(unread: number) {
+  useEffect(() => {
+    const show = () => {
+      const plain = document.title.replace(/^\(\d+\+?\) /, '');
+      const wanted = unread ? `(${unread > 999 ? '999+' : unread}) ${plain}` : plain;
+      if (document.title !== wanted) document.title = wanted;
+    };
+    show();
+    // Next.js writes the page's own title again after a navigation.
+    const observer = new MutationObserver(show);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      document.title = document.title.replace(/^\(\d+\+?\) /, '');
+    };
+  }, [unread]);
 }
 
 /** Why real private chats are missing from the list, when they are. */
@@ -212,11 +276,13 @@ export function ConversationList({
   conversations,
   selectedId,
   filtered,
+  live,
 }: {
   status: 'loading' | 'ready' | 'error';
   conversations: Conversation[];
   selectedId: string | null;
   filtered: boolean;
+  live?: ReadonlyMap<string, ConversationView>;
 }) {
   if (status === 'loading')
     return (
@@ -255,6 +321,7 @@ export function ConversationList({
             key={conversation.id}
             conversation={conversation}
             selected={conversation.id === selectedId}
+            live={live?.get(conversation.id)}
           />
         ))}
       </ul>
@@ -272,14 +339,20 @@ const kindNames = {
 export function ConversationItem({
   conversation,
   selected,
+  live,
 }: {
   conversation: Conversation;
   selected: boolean;
+  /** The real private chat behind this row; samples have none and no menu. */
+  live?: ConversationView | undefined;
 }) {
   const online = conversation.kind === 'private' && conversation.peer.online;
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const press = useContextMenu(setMenu);
   return (
-    <li>
+    <li className={styles.itemRow}>
       <Link
+        {...(live ? press.handlers : {})}
         href={`/chat/${conversation.id}`}
         className={styles.item}
         aria-current={selected ? 'page' : undefined}
@@ -292,14 +365,20 @@ export function ConversationItem({
             {conversation.kind === 'private' && conversation.live ? null : (
               <span className={styles.previewTag}>Sample</span>
             )}
+            {live?.pinnedAt ? <StateIcon name="pin" label="Pinned" /> : null}
+            {live?.muted ? <StateIcon name="bellOff" label="Muted" /> : null}
             <time className={styles.itemTime}>{conversation.time}</time>
           </span>
           <span className={styles.itemBottom}>
             <span className={styles.itemPreview}>{conversation.preview}</span>
             {conversation.unread ? (
-              <span className={styles.unread}>
+              <span className={styles.unread} data-muted={live?.muted || undefined}>
                 {conversation.unread}
                 <span className={styles.visuallyHidden}> unread</span>
+              </span>
+            ) : live?.markedUnread ? (
+              <span className={styles.unread} data-marked data-muted={live.muted || undefined}>
+                <span className={styles.visuallyHidden}>Marked as unread</span>
               </span>
             ) : null}
           </span>
@@ -308,6 +387,35 @@ export function ConversationItem({
           {`, ${kindNames[conversation.kind]}${online ? ', online' : ''}`}
         </span>
       </Link>
+      {live ? (
+        <>
+          <button
+            type="button"
+            className={styles.itemMenuButton}
+            aria-label={`Options for ${conversation.name}`}
+            aria-haspopup="true"
+            aria-expanded={menu !== null}
+            onClick={(event) => setMenu(menu ? null : event.currentTarget)}
+          >
+            <Icon name="more" />
+          </button>
+          <ConversationMenu
+            conversation={live}
+            anchor={menu}
+            onClose={() => setMenu(null)}
+            selected={selected}
+          />
+        </>
+      ) : null}
     </li>
+  );
+}
+
+function StateIcon({ name, label }: { name: 'pin' | 'bellOff'; label: string }) {
+  return (
+    <span className={styles.itemState} title={label}>
+      <Icon name={name} />
+      <span className={styles.visuallyHidden}>{label}</span>
+    </span>
   );
 }

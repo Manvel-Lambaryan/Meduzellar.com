@@ -1,4 +1,4 @@
-import type { CallRecord, ConversationView, MessageView } from './api';
+import type { CallRecord, ConversationView, MessageView, ReactionView, ReplyView } from './api';
 
 /**
  * Pure rules for the live private chat state. The server is the source of truth: these
@@ -8,8 +8,8 @@ import type { CallRecord, ConversationView, MessageView } from './api';
 
 /** A message as the screen shows it: stored on the server, or still on its way there. */
 export type Entry = MessageView & {
-  /** `stored`: the server has it. `sending` and `failed` exist only on this screen. */
-  status: 'stored' | 'sending' | 'failed';
+  /** `stored`: the server has it. The others exist only on this screen. */
+  status: 'stored' | 'sending' | 'retrying' | 'failed';
 };
 
 export const pendingId = (clientMessageId: string) => `local:${clientMessageId}`;
@@ -20,6 +20,7 @@ export function pendingEntry(
   clientMessageId: string,
   text: string,
   now = new Date(),
+  reply: ReplyView | null = null,
 ): Entry {
   return {
     id: pendingId(clientMessageId),
@@ -37,6 +38,10 @@ export function pendingEntry(
     createdAt: now.toISOString(),
     editedAt: null,
     deletedAt: null,
+    reply,
+    forwardHops: 0,
+    reactions: [],
+    reactionVersion: 0,
     status: 'sending',
   };
 }
@@ -46,6 +51,43 @@ function newer(current: MessageView, incoming: MessageView): boolean {
   if (current.state === 'DELETED') return false;
   if (incoming.state === 'DELETED') return true;
   return incoming.revision >= current.revision;
+}
+
+/** Content and reactions change separately: each keeps its newest version. */
+function combine(current: Entry, incoming: MessageView): Entry {
+  const content = newer(current, incoming) ? incoming : current;
+  const reacted = incoming.reactionVersion >= current.reactionVersion ? incoming : current;
+  return {
+    ...content,
+    status: 'stored',
+    reactions: content.state === 'DELETED' ? [] : reacted.reactions,
+    reactionVersion: reacted.reactionVersion,
+  };
+}
+
+const excerptLength = 160;
+
+/** What a reply to this message quotes. */
+export function quoteOf(message: MessageView): ReplyView {
+  return {
+    messageId: message.id,
+    state: message.state,
+    sequence: message.sequence,
+    senderAccountId: message.senderAccountId,
+    kind: message.kind,
+    excerpt:
+      message.state === 'VISIBLE' && message.text
+        ? [...message.text].slice(0, excerptLength).join('')
+        : null,
+  };
+}
+
+/** Shows an edit or a deletion in every loaded reply that quotes the message. */
+function refreshQuotes(entries: Entry[], changed: ReadonlyMap<string, Entry>): Entry[] {
+  return entries.map((entry) => {
+    const original = entry.reply && changed.get(entry.reply.messageId);
+    return original ? { ...entry, reply: quoteOf(original) } : entry;
+  });
 }
 
 function order(entries: Entry[]): Entry[] {
@@ -67,12 +109,136 @@ function order(entries: Entry[]): Entry[] {
 export function mergeMessages(entries: Entry[], incoming: MessageView[]): Entry[] {
   if (!incoming.length) return entries;
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const touched = new Map<string, Entry>();
   for (const message of incoming) {
     if (message.clientMessageId) byId.delete(pendingId(message.clientMessageId));
     const current = byId.get(message.id);
-    if (!current || newer(current, message)) byId.set(message.id, { ...message, status: 'stored' });
+    const next: Entry = current ? combine(current, message) : { ...message, status: 'stored' };
+    byId.set(message.id, next);
+    if (current) touched.set(message.id, next);
   }
-  return order([...byId.values()]);
+  return refreshQuotes(order([...byId.values()]), touched);
+}
+
+/**
+ * Changes to messages this screen may not hold: known ones are updated, unknown ones only
+ * refresh their quotes. Adding them would leave a hole in the loaded window.
+ */
+export function updateKnown(entries: Entry[], changed: MessageView[]): Entry[] {
+  const known = new Set(entries.map((entry) => entry.id));
+  const merged = mergeMessages(
+    entries,
+    changed.filter((message) => known.has(message.id)),
+  );
+  return refreshQuotes(
+    merged,
+    new Map(
+      changed
+        .filter((message) => !known.has(message.id))
+        .map((message) => [message.id, { ...message, status: 'stored' as const }]),
+    ),
+  );
+}
+
+export function withReactions(
+  entries: Entry[],
+  messageId: string,
+  reactions: ReactionView[],
+  reactionVersion: number,
+): Entry[] {
+  return entries.map((entry) =>
+    entry.id === messageId && reactionVersion >= entry.reactionVersion && entry.state !== 'DELETED'
+      ? { ...entry, reactions, reactionVersion }
+      : entry,
+  );
+}
+
+/** The viewer's reaction as it will be: one per person, so a new one replaces the old. */
+export function reacted(
+  reactions: ReactionView[],
+  viewerId: string,
+  emoji: string | null,
+): ReactionView[] {
+  const without = reactions
+    .map((item) => ({
+      ...item,
+      mine: false,
+      accountIds: item.accountIds.filter((id) => id !== viewerId),
+    }))
+    .filter((item) => item.accountIds.length || item.emoji === emoji);
+  if (emoji === null) return without;
+  if (!without.some((item) => item.emoji === emoji))
+    without.push({ emoji, accountIds: [], mine: false });
+  return without.map((item) =>
+    item.emoji === emoji
+      ? { ...item, mine: true, accountIds: [...item.accountIds, viewerId] }
+      : item,
+  );
+}
+
+/** At most this many stored messages of one conversation stay in memory. */
+export const windowSize = 400;
+
+/** Drops stored messages past the limit from one end; unsent ones always stay. */
+export function trimmed(
+  entries: Entry[],
+  from: 'oldest' | 'newest',
+  limit = windowSize,
+): { entries: Entry[]; dropped: boolean } {
+  const stored = entries.filter((entry) => entry.status === 'stored');
+  if (stored.length <= limit) return { entries, dropped: false };
+  const kept = from === 'oldest' ? stored.slice(-limit) : stored.slice(0, limit);
+  return {
+    entries: [...kept, ...entries.filter((entry) => entry.status !== 'stored')],
+    dropped: true,
+  };
+}
+
+/** The first message from the other person after `read`: where "New messages" goes. */
+export function firstUnread(entries: Entry[], read: number): Entry | null {
+  return (
+    entries.find(
+      (entry) =>
+        entry.status === 'stored' &&
+        !entry.mine &&
+        entry.state === 'VISIBLE' &&
+        entry.sequence > read,
+    ) ?? null
+  );
+}
+
+/** Splits text around every match, for highlighting. Case-insensitive, like the server. */
+export function highlightParts(
+  text: string,
+  query: string,
+): Array<{ text: string; match: boolean }> {
+  const words = query.normalize('NFC').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [{ text, match: false }];
+  const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  return text
+    .split(new RegExp(`(${pattern})`, 'giu'))
+    .map((part, index) => ({ text: part, match: index % 2 === 1 }))
+    .filter((part) => part.text);
+}
+
+/** A short piece of a found message with the first match near its start. */
+export function snippetOf(text: string, query: string): string {
+  const flat = text.replace(/\s+/g, ' ');
+  const at = highlightParts(flat, query).findIndex((part) => part.match);
+  if (at <= 0) return flat;
+  const before = [...(highlightParts(flat, query)[0]?.text ?? '')];
+  return before.length > 24
+    ? `…${before.slice(-20).join('')}${flat.slice(before.join('').length)}`
+    : flat;
+}
+
+/** Messages waiting in conversations that are not muted; a manual mark counts as one. */
+export function totalUnread(list: ConversationView[]): number {
+  return list.reduce(
+    (total, item) =>
+      item.muted || item.archived ? total : total + (item.unread || (item.markedUnread ? 1 : 0)),
+    0,
+  );
 }
 
 export function setStatus(entries: Entry[], id: string, status: Entry['status']): Entry[] {
@@ -113,7 +279,11 @@ export function withMessage(
     ...(message.mine && isNew
       ? {
           delivered: Math.max(conversation.delivered, message.sequence),
-          read: Math.max(conversation.read, message.sequence),
+          // Like the server: sending reads nothing that was still unread before it.
+          read:
+            conversation.read >= message.sequence - 1
+              ? Math.max(conversation.read, message.sequence)
+              : conversation.read,
         }
       : {}),
   };
@@ -123,7 +293,7 @@ export function withMessage(
 export function withReceipt(
   conversation: ConversationView,
   viewerId: string,
-  receipt: { accountId: string; delivered: number; read: number },
+  receipt: { accountId: string; delivered: number; read: number; unread?: number },
 ): ConversationView {
   if (receipt.accountId === viewerId) {
     const read = Math.max(conversation.read, receipt.read);
@@ -131,7 +301,7 @@ export function withReceipt(
       ...conversation,
       delivered: Math.max(conversation.delivered, receipt.delivered),
       read,
-      unread: read >= conversation.lastSequence ? 0 : conversation.unread,
+      unread: read >= conversation.lastSequence ? 0 : (receipt.unread ?? conversation.unread),
     };
   }
   return {
@@ -141,9 +311,10 @@ export function withReceipt(
   };
 }
 
-/** Newest activity first; a new, still empty conversation sits at the top. */
+/** Pinned first, then newest activity; a new, still empty conversation sits at the top. */
 export function sortConversations(list: ConversationView[]): ConversationView[] {
-  const key = (conversation: ConversationView) => conversation.lastMessageAt ?? '~';
+  const key = (conversation: ConversationView) =>
+    `${conversation.pinnedAt ? `1${conversation.pinnedAt}` : '0'}|${conversation.lastMessageAt ?? '~'}`;
   return [...list].sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0));
 }
 
@@ -154,8 +325,8 @@ export function upsertConversation(
   return sortConversations([...list.filter((item) => item.id !== conversation.id), conversation]);
 }
 
-/** What a sent message shows: sending, failed, sent (stored), delivered or seen. */
-export type Receipt = 'sending' | 'failed' | 'sent' | 'delivered' | 'seen';
+/** What a sent message shows: on its way, failed, sent (stored), delivered or seen. */
+export type Receipt = 'sending' | 'retrying' | 'failed' | 'sent' | 'delivered' | 'seen';
 
 export function receiptOf(entry: Entry, conversation: ConversationView): Receipt {
   if (entry.status !== 'stored') return entry.status;
@@ -166,6 +337,7 @@ export function receiptOf(entry: Entry, conversation: ConversationView): Receipt
 
 export const receiptLabel: Record<Receipt, string> = {
   sending: 'Sending',
+  retrying: 'Trying again',
   failed: 'Not sent',
   sent: 'Sent',
   delivered: 'Delivered',

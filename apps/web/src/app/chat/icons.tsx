@@ -107,6 +107,36 @@ const paths = {
     <path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2M4.5 13.5h3v5h-3zM16.5 13.5h3v5h-3zM19.5 18.5c0 1.5-1.5 2.5-4 2.5H13" />
   ),
   copy: <path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4" />,
+  reply: <path d="M9.5 6 4 11.5 9.5 17M4.5 11.5H14a6 6 0 0 1 6 6V19" />,
+  forward: <path d="M14.5 6 20 11.5 14.5 17M19.5 11.5H10a6 6 0 0 0-6 6V19" />,
+  pin: <path d="M9 4h6l-.8 6.2 3.3 3.3V15h-11v-1.5l3.3-3.3ZM12 15v5.5" />,
+  bellOff: (
+    <path d="M6 16.5V11c0-1 .2-1.9.7-2.7M9 5.8A6 6 0 0 1 18 11v4M16.5 18.5h-12l1.5-2M10 20.5a2.2 2.2 0 0 0 4 0M4 3.5l16 17" />
+  ),
+  archive: <path d="M4 4.5h16v4H4zM5.5 8.5v11h13v-11M10 12h4" />,
+  select: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8 12.3 2.8 2.8L16 9.7" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5.5M12 7.8v.2" />
+    </>
+  ),
+  flag: <path d="M6 20.5v-16h11.5l-2.5 4 2.5 4H6" />,
+  arrowDown: <path d="M12 5v14M5.5 12.5 12 19l6.5-6.5" />,
+  chevronUp: <path d="M6.5 14.5 12 9l5.5 5.5" />,
+  shield: <path d="M12 3.5 19 6v5.5c0 4.2-2.8 7.3-7 9-4.2-1.7-7-4.8-7-9V6Z" />,
+  unread: (
+    <>
+      <path d="M13 5.5H5.5a2 2 0 0 0-2 2V15a2 2 0 0 0 2 2h1v3.5L11 17h7.5a2 2 0 0 0 2-2v-4" />
+      <circle cx="18.5" cy="5.5" r="2.5" fill="currentColor" stroke="none" />
+    </>
+  ),
+  eraser: <path d="m4 14.5 9-9 6.5 6.5-7.5 7.5H8ZM8.5 10l6.5 6.5M12 19.5h8" />,
   refresh: <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4" />,
   history: <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4M12 8v4.5l3 2" />,
   edit: <path d="M4.5 19.5h4l10-10-4-4-10 10ZM13 7l4 4" />,
