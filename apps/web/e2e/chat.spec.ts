@@ -225,6 +225,23 @@ test.describe('conversation types and permissions', () => {
     await expect(card.getByRole('button', { name: 'Message' })).toBeVisible();
   });
 
+  test('new chat opened before messaging has loaded focuses the search when it appears', async ({
+    page,
+  }) => {
+    let release = () => {};
+    const loaded = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/v1/messenger/profile', async (route) => {
+      await loaded;
+      return route.fallback();
+    });
+    await page.goto('/chat');
+    await page.getByRole('button', { name: 'New chat' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New chat' });
+    await expect(dialog).toContainText('Loading…');
+    release();
+    await expect(dialog.getByLabel('Search people')).toBeFocused();
+  });
+
   test('new chat opens a people search dialog', async ({ page }) => {
     await page.goto('/chat');
     await page.getByRole('button', { name: 'New chat' }).click();
