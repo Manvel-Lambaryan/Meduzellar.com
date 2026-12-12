@@ -26,6 +26,8 @@
 
 **2026-12-11:** [MA-DEC-036](docs/architecture/DECISION_REGISTER_HY.md): [one-to-one voice calls](docs/architecture/MESSENGER_VOICE_CALLS_2026-12-11.md) (existing phone button, WebRTC audio, Socket.IO signaling, Redis call state, call history); development only; no video or group calls.
 
+**2026-12-12:** [MA-DEC-037](docs/architecture/DECISION_REGISTER_HY.md): [private messaging completion](docs/architecture/MESSENGER_PRIVATE_COMPLETION_2026-12-12.md) (replies, text forwarding, reactions, pins, search without a stored text index, conversation preferences, drafts, privacy settings); development only; no groups, channels, video, AI or attachments.
+
 **2026-12-08 professional profile:** the owner authorized [B-03a, a person's own private professional profile, for development only](docs/architecture/B03A_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of B-03 and production stay closed.
 
 **2026-12-08 Marketplace M1:** the owner authorized [M1, a seller's private product drafts, for development only](docs/architecture/M1_MARKETPLACE_AUTHORIZATION_AND_IMPLEMENTATION_2026-12-08.md); the rest of Marketplace and production stay closed. M2 (manual review and public catalog, development only) was authorized the same day in the same record, as was M3 (uploads, basic checks, Passport, development only). **2026-12-09:** M4 Shop Basic (a seller's public shop at `/shop/slug`) is authorized for development only in the same record; checkout, subscriptions and production stay closed.
