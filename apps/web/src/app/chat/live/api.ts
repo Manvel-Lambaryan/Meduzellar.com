@@ -14,6 +14,9 @@ export type ProfileView = {
   showOnline: boolean;
   showTyping: boolean;
   readReceipts: boolean;
+  /** MA-DEC-039: who may start a new chat, and who may call. Older servers omit them. */
+  allowNewChats?: 'EVERYONE' | 'NOBODY';
+  allowCalls?: 'EVERYONE' | 'CONTACTS' | 'NOBODY';
 };
 
 export type PrivacySettings = Pick<
@@ -54,7 +57,44 @@ export type CallRecord = {
   durationMs: number;
 };
 
-export const voiceUrl = (messageId: string) => `/api/v1/messages/${messageId}/voice`;
+export const voiceUrl = (messageId: string, download = false) =>
+  `/api/v1/messages/${messageId}/voice${download ? '?download=1' : ''}`;
+
+/** A photo, video, audio file or other file of a message (MA-DEC-038). */
+export type AttachmentView = {
+  id: string;
+  kind: 'image' | 'video' | 'audio' | 'file';
+  name: string;
+  mimeType: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  /** A small picture exists. */
+  thumbnail: boolean;
+  animated: boolean;
+};
+
+/** Every request is authorized by the session cookie; the address alone opens nothing. */
+export const attachmentUrl = (
+  messageId: string,
+  attachmentId: string,
+  what: 'content' | 'thumbnail' | 'download' = 'content',
+) =>
+  `/api/v1/messages/${messageId}/attachments/${attachmentId}/${
+    what === 'download' ? 'content?download=1' : what
+  }`;
+
+export type GalleryType = 'photos' | 'videos' | 'files' | 'audio' | 'voice';
+export type GalleryItem = {
+  messageId: string;
+  sequence: number;
+  senderAccountId: string;
+  mine: boolean;
+  createdAt: string;
+  attachment: AttachmentView | null;
+  voice: VoiceInfo | null;
+};
 
 /** A quoted message as it is now; `UNAVAILABLE` when the viewer deleted or cleared it. */
 export type ReplyView = {
@@ -62,8 +102,10 @@ export type ReplyView = {
   state: 'VISIBLE' | 'DELETED' | 'UNAVAILABLE';
   sequence: number | null;
   senderAccountId: string | null;
-  kind: 'text' | 'voice' | 'call' | null;
+  kind: 'text' | 'voice' | 'call' | 'media' | null;
   excerpt: string | null;
+  /** The first attachment of a media message. */
+  attachment: AttachmentView | null;
 };
 
 export type ReactionView = { emoji: string; accountIds: string[]; mine: boolean };
@@ -93,9 +135,11 @@ export type MessageView = {
   clientMessageId: string | null;
   state: 'VISIBLE' | 'DELETED';
   /** `voice` (MA-DEC-035): `text` is null and `voice` describes the recording. */
-  kind: 'text' | 'voice' | 'call';
+  kind: 'text' | 'voice' | 'call' | 'media';
+  /** For `media` (MA-DEC-038) the caption, or null. */
   text: string | null;
   voice: VoiceInfo | null;
+  attachments: AttachmentView[];
   /** `call` (MA-DEC-036): how a voice call ended. */
   call: CallRecord | null;
   revision: number;

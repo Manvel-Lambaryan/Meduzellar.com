@@ -25,6 +25,10 @@ const MARKETPLACE_ROUTE = 'marketplace_route';
 /** Marks marketplace endpoints; handlers resolve the actor through Identity. */
 export const MarketplaceRoute = () => SetMetadata(MARKETPLACE_ROUTE, true);
 
+const ORGANIZATIONS_ROUTE = 'organizations_route';
+/** Marks workspace and support endpoints; handlers resolve the actor through Identity. */
+export const OrganizationsRoute = () => SetMetadata(ORGANIZATIONS_ROUTE, true);
+
 @Injectable()
 export class DenyByDefaultGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
@@ -36,7 +40,8 @@ export class DenyByDefaultGuard implements CanActivate {
       this.reflector.getAllAndOverride<boolean>(IDENTITY_ROUTE, targets) === true ||
       this.reflector.getAllAndOverride<boolean>(MESSENGER_ROUTE, targets) === true ||
       this.reflector.getAllAndOverride<boolean>(PROFILE_ROUTE, targets) === true ||
-      this.reflector.getAllAndOverride<boolean>(MARKETPLACE_ROUTE, targets) === true
+      this.reflector.getAllAndOverride<boolean>(MARKETPLACE_ROUTE, targets) === true ||
+      this.reflector.getAllAndOverride<boolean>(ORGANIZATIONS_ROUTE, targets) === true
     );
   }
 }

@@ -38,6 +38,8 @@ const exact = new Set([
   'IDENTITY_ENABLED',
   'PROFESSIONAL_PROFILE_ENABLED',
   'MARKETPLACE_ENABLED',
+  // MA-DEC-040 workspaces and support requests (development only)
+  'WORKSPACES_ENABLED',
   'MARKETPLACE_REVIEWER_IDS',
   'MARKETPLACE_SELLER_IDS',
   'MARKETPLACE_AUTO_APPROVE',

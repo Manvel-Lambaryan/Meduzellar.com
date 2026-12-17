@@ -141,7 +141,11 @@ export const schemas = {
   mediaVariant: z.enum(['content', 'thumbnail']),
   mediaQuery: z.object({ download: z.literal('1').optional() }).strict(),
   edit: z
-    .object({ text: messageText, expectedRevision: z.number().int().min(1).max(100000) })
+    // Empty removes a caption; the service refuses it for a text message.
+    .object({
+      text: z.union([messageText, z.literal('')]),
+      expectedRevision: z.number().int().min(1).max(100000),
+    })
     .strict(),
   receipts: z
     .object({
@@ -218,6 +222,9 @@ export const schemas = {
       showOnline: z.boolean().optional(),
       showTyping: z.boolean().optional(),
       readReceipts: z.boolean().optional(),
+      // MA-DEC-039: enforced when a chat is created and when a call starts.
+      allowNewChats: z.enum(['EVERYONE', 'NOBODY']).optional(),
+      allowCalls: z.enum(['EVERYONE', 'CONTACTS', 'NOBODY']).optional(),
     })
     .strict()
     .refine((value) => Object.values(value).some((item) => item !== undefined)),

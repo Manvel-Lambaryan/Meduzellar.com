@@ -672,6 +672,7 @@ export class IdentityService {
       return this.activation.signInSession(tx, account.id, ctx);
     });
     if (!account.emailVerifiedAt) await this.sendEmailCodeIfNoneLive(account.id, ctx);
+    else await this.signInAlert(account.id, account.emailCanonical, ctx);
     return { body: { sessionId: session.id, expiresAt: session.expiresAt }, session };
   }
 
@@ -926,4 +927,206 @@ export class IdentityService {
       bindings: [{ name: 'recovery', token: null }],
     };
   }
+
+  // ─── account settings (MA-DEC-039) ─────────────────────────────────────────
+
+  /** A FULL session on an ACTIVE account: settings are never changed half signed in. */
+  private async requireFull(session: ResolvedSession | null): Promise<ActiveSession> {
+    const resolved = this.requireReal(session);
+    if (resolved.kind !== 'FULL') throw new IdentityError('FORBIDDEN');
+    return resolved;
+  }
+
+  /** The caller's own preferences; defaults when never saved. Version 0 means "never saved". */
+  async preferences(session: ResolvedSession | null) {
+    const resolved = await this.requireFull(session);
+    const row = await this.store.read((client) =>
+      client.accountPreference.findUnique({ where: { accountId: resolved.accountId } }),
+    );
+    return preferenceView(row);
+  }
+
+  /** Partial update with an optimistic version (If-Match); a stale version answers 409. */
+  async savePreferences(
+    session: ResolvedSession | null,
+    version: number,
+    patch: {
+      language?: 'en' | undefined;
+      region?: string | null | undefined;
+      timeZone?: string | null | undefined;
+      dateFormat?: 'AUTO' | 'DMY' | 'MDY' | 'YMD' | undefined;
+      timeFormat?: 'AUTO' | 'H24' | 'H12' | undefined;
+      signInAlerts?: boolean | undefined;
+    },
+  ) {
+    const resolved = await this.requireFull(session);
+    await this.limits.consume('settingsWrite', `settings:${resolved.accountId}`);
+    const data = Object.fromEntries(
+      Object.entries(patch).filter(([, value]) => value !== undefined),
+    );
+    const row = await this.store.tx(async (tx) => {
+      await lockAccount(tx, resolved.accountId);
+      const current = await tx.accountPreference.findUnique({
+        where: { accountId: resolved.accountId },
+      });
+      if ((current?.version ?? 0) !== version) throw new IdentityError('STATE_CONFLICT');
+      if (!current)
+        return tx.accountPreference.create({
+          data: { ...preferenceDefaults, ...data, accountId: resolved.accountId },
+        });
+      return tx.accountPreference.update({
+        where: { accountId: resolved.accountId },
+        data: { ...data, version: { increment: 1 }, updatedAt: new Date() },
+      });
+    });
+    return preferenceView(row);
+  }
+
+  /**
+   * Changes the password of a signed-in person who proves the current one. Every other session
+   * ends; this one stays. A notice goes to the account email.
+   */
+  async changePassword(
+    session: ResolvedSession | null,
+    input: { currentPassword: string; newPassword: string },
+    ctx: RequestContext,
+  ): Promise<{ revoked: string[] }> {
+    const resolved = await this.requireFull(session);
+    await this.limits.consume('passwordChange', `password:${resolved.accountId}`);
+    const account = await this.store.read((client) =>
+      client.account.findUniqueOrThrow({
+        where: { id: resolved.accountId },
+        include: { password: true },
+      }),
+    );
+    // A provider-only account has no password to prove; it sets one through recovery.
+    if (!account.password)
+      throw new IdentityError('STATE_CONFLICT', {
+        fields: [{ field: 'currentPassword', code: 'NO_PASSWORD' }],
+      });
+    if (!(await argonVerify(account.password.hash, input.currentPassword.slice(0, 512)))) {
+      await this.store.tx((tx) =>
+        this.audit.event(tx, account.id, 'password_change_failed', ctx.ip),
+      );
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'currentPassword', code: 'INVALID_CREDENTIALS' }],
+      });
+    }
+    if (input.currentPassword === input.newPassword)
+      throw new IdentityError('VALIDATION_FAILED', {
+        fields: [{ field: 'newPassword', code: 'PASSWORD_UNCHANGED' }],
+      });
+    await this.checkPassword(input.newPassword, 'newPassword');
+    const passwordHash = await argonHash(input.newPassword, argon);
+    const revoked = await this.store.tx(async (tx) => {
+      await lockAccount(tx, account.id);
+      await tx.passwordCredential.update({
+        where: { accountId: account.id },
+        data: { hash: passwordHash, changedAt: new Date() },
+      });
+      const others = await tx.session.findMany({
+        where: { accountId: account.id, revokedAt: null, id: { not: resolved.id } },
+        select: { id: true },
+      });
+      await tx.session.updateMany({
+        where: { id: { in: others.map((item) => item.id) }, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: 'password_changed' },
+      });
+      await this.audit.outbox(
+        tx,
+        'identity.credential_changed',
+        account.id,
+        { accountId: account.id, kind: 'password_changed' },
+        ctx.correlationId,
+      );
+      await this.audit.event(tx, account.id, 'password_changed', ctx.ip);
+      return others.map((item) => item.id);
+    });
+    await deliver(this.email, {
+      channel: 'email',
+      to: account.emailCanonical,
+      purpose: 'SECURITY_NOTICE',
+      ...identityEmails.passwordChanged(this.config.publicOrigin),
+    });
+    return { revoked };
+  }
+
+  /** After a password sign-in: an email when the person keeps sign-in alerts on. */
+  private async signInAlert(accountId: string, email: string, ctx: RequestContext) {
+    const preference = await this.store.read((client) =>
+      client.accountPreference.findUnique({
+        where: { accountId },
+        select: { signInAlerts: true },
+      }),
+    );
+    if (!(preference?.signInAlerts ?? preferenceDefaults.signInAlerts)) return;
+    await deliver(this.email, {
+      channel: 'email',
+      to: email,
+      purpose: 'SECURITY_NOTICE',
+      ...identityEmails.signInAlert(
+        this.config.publicOrigin,
+        deviceName(ctx.userAgent),
+        new Date().toISOString().slice(0, 16).replace('T', ' '),
+      ),
+    });
+  }
+}
+
+/** Defaults for a person who never saved preferences. Sign-in alerts are opt-in. */
+const preferenceDefaults = {
+  language: 'en',
+  region: null,
+  timeZone: null,
+  dateFormat: 'AUTO',
+  timeFormat: 'AUTO',
+  signInAlerts: false,
+} as const;
+
+function preferenceView(
+  row: {
+    language: string;
+    region: string | null;
+    timeZone: string | null;
+    dateFormat: string;
+    timeFormat: string;
+    signInAlerts: boolean;
+    version: number;
+  } | null,
+) {
+  const value = row ?? { ...preferenceDefaults, version: 0 };
+  return {
+    language: value.language,
+    region: value.region,
+    timeZone: value.timeZone,
+    dateFormat: value.dateFormat,
+    timeFormat: value.timeFormat,
+    signInAlerts: value.signInAlerts,
+    version: value.version,
+  };
+}
+
+/** A short device description from a User-Agent, for a sign-in alert. Never echoes it raw. */
+export function deviceName(userAgent: string): string {
+  const browser = /Edg\//.test(userAgent)
+    ? 'Edge'
+    : /Firefox\//.test(userAgent)
+      ? 'Firefox'
+      : /Chrome\//.test(userAgent)
+        ? 'Chrome'
+        : /Safari\//.test(userAgent)
+          ? 'Safari'
+          : 'a browser';
+  const system = /Windows/.test(userAgent)
+    ? 'Windows'
+    : /iPhone|iPad/.test(userAgent)
+      ? 'iOS'
+      : /Android/.test(userAgent)
+        ? 'Android'
+        : /Mac OS X|Macintosh/.test(userAgent)
+          ? 'macOS'
+          : /Linux/.test(userAgent)
+            ? 'Linux'
+            : 'an unknown system';
+  return `${browser} on ${system}`;
 }

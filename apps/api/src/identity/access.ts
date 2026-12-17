@@ -1,5 +1,6 @@
 import type { Request } from 'express';
 import type { CookieJar } from './identity.controller.js';
+import { canonicalEmail } from './rules.js';
 import { blockedStates, type Sessions } from './sessions.js';
 import type { IdentityStore } from './store.js';
 
@@ -114,6 +115,23 @@ export class IdentityAccess {
       else if (row.onboardingIntent === 'USER') types.set(row.id, 'INDIVIDUAL');
     }
     return types;
+  }
+
+  /**
+   * The ACTIVE account whose verified email is this address, or null (MA-DEC-040 workspace
+   * invitations). The address goes in; it never comes out, and callers must answer the same
+   * way whether or not an account was found.
+   */
+  async accountForVerifiedEmail(address: string): Promise<string | null> {
+    const email = canonicalEmail(address);
+    if (!email) return null;
+    const row = await this.store.read((client) =>
+      client.account.findUnique({
+        where: { emailCanonical: email },
+        select: { id: true, state: true, emailVerifiedAt: true },
+      }),
+    );
+    return row && row.state === 'ACTIVE' && row.emailVerifiedAt ? row.id : null;
   }
 
   /** ACTIVE account ids after `after`, in id order: lets a module catch up (MA-DEC-027). */

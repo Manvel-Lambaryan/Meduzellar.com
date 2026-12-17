@@ -8,6 +8,7 @@ import { IdentityModule } from './identity/identity.module.js';
 import { MarketplaceModule } from './marketplace/marketplace.module.js';
 import type { MessengerConfig } from './messenger/messenger.config.js';
 import { MessengerModule } from './messenger/messenger.module.js';
+import { OrganizationsModule } from './organizations/organizations.module.js';
 import { ProfileModule } from './professional-network/profile.module.js';
 import { DenyByDefaultGuard } from './security.js';
 
@@ -19,6 +20,7 @@ export class AppModule {
     messenger?: MessengerConfig,
     professionalProfile = false,
     marketplace = false,
+    workspaces = false,
   ): DynamicModule {
     return {
       module: AppModule,
@@ -30,6 +32,7 @@ export class AppModule {
           : []),
         ...(identity && professionalProfile ? [ProfileModule] : []),
         ...(identity && marketplace ? [MarketplaceModule] : []),
+        ...(identity && workspaces ? [OrganizationsModule] : []),
       ],
       controllers: [HealthController],
       providers: [DatabaseHealthService, { provide: APP_GUARD, useClass: DenyByDefaultGuard }],

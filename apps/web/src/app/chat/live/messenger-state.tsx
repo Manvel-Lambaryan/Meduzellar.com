@@ -18,6 +18,8 @@ import {
   isTransient,
   upload,
   type ConversationView,
+  type GalleryItem,
+  type GalleryType,
   type MessageView,
   type PersonView,
   type PinView,
@@ -46,6 +48,7 @@ import {
   withReceipt,
   type Entry,
 } from './thread';
+import { pendingAttachment, UploadManager } from './uploads';
 import { forgetHomeAnimation } from '../../home/animation-session';
 
 /**
@@ -156,6 +159,22 @@ type MessengerState = {
   ) => Promise<Result<SearchPage>>;
   send: (conversationId: string, text: string, replyTo?: Entry | null) => void;
   sendVoice: (conversationId: string, clip: VoiceClip) => Promise<VoiceOutcome>;
+  /** Files on their way (MA-DEC-038); see `useUploads`. */
+  uploads: UploadManager;
+  /** Sends the composer's files as one message once they are ready. */
+  sendMedia: (
+    conversationId: string,
+    uploadIds: string[],
+    caption: string,
+    replyTo?: Entry | null,
+  ) => void;
+  gallery: (
+    conversationId: string,
+    input: { type: GalleryType; cursor?: string; q?: string },
+    signal?: AbortSignal,
+  ) => Promise<Result<{ items: GalleryItem[]; nextCursor: string | null }>>;
+  /** Grows when a conversation's photos, files or recordings change, for an open gallery. */
+  mediaVersions: Record<string, number>;
   retry: (conversationId: string, entryId: string) => void;
   discard: (conversationId: string, entryId: string) => void;
   edit: (entry: Entry, text: string) => Promise<boolean>;
@@ -218,6 +237,7 @@ export function MessengerProvider({
   const [attempt, setAttempt] = useState(0);
   const [pins, setPins] = useState<Record<string, PinView[]>>({});
   const [jump, setJump] = useState<JumpTarget | null>(null);
+  const [mediaVersions, setMediaVersions] = useState<Record<string, number>>({});
 
   // Socket handlers and timers read the newest state through these refs.
   const conversationsRef = useRef(conversations);
@@ -248,6 +268,15 @@ export function MessengerProvider({
     forgetHomeAnimation();
     router.replace('/login');
   }, [router]);
+  const [uploads] = useState(() => new UploadManager(signedOut));
+  // Files already sent go on after leaving the chats; what was only chosen does not.
+  useEffect(() => () => uploads.removeUnsent(), [uploads]);
+
+  const mediaChanged = useCallback(
+    (conversationId: string) =>
+      setMediaVersions((all) => ({ ...all, [conversationId]: (all[conversationId] ?? 0) + 1 })),
+    [],
+  );
 
   const updateConversation = useCallback(
     (id: string, change: (conversation: ConversationView) => ConversationView) =>
@@ -432,6 +461,8 @@ export function MessengerProvider({
     (conversationId: string, messages: MessageView[]) => {
       const open = threadsRef.current[conversationId];
       const first = messages[0];
+      if (messages.some((message) => message.kind === 'media' || message.kind === 'voice'))
+        mediaChanged(conversationId);
       if (!open || !first) return;
       if (open.status === 'ready' && !open.hasNewer) {
         const cleared = conversationsRef.current.find((item) => item.id === conversationId);
@@ -446,17 +477,18 @@ export function MessengerProvider({
             : withoutPending(thread.entries, messages),
       }));
     },
-    [catchUp, updateThread],
+    [catchUp, mediaChanged, updateThread],
   );
 
   const deliver = useCallback(
     async (
       conversationId: string,
       clientMessageId: string,
-      text: string,
+      content: { text: string } | { uploadIds: string[]; caption: string },
       replyToMessageId: string | null,
     ) => {
       const id = pendingId(clientMessageId);
+      const media = 'uploadIds' in content;
       const mark = (status: Entry['status']) =>
         updateThread(conversationId, (thread) => ({
           ...thread,
@@ -464,9 +496,13 @@ export function MessengerProvider({
         }));
       for (let attempt = 0; ; attempt++) {
         const result = await call<{ message: MessageView }>(
-          `conversations/${conversationId}/messages`,
+          `conversations/${conversationId}/${media ? 'media-messages' : 'messages'}`,
           {
-            body: { clientMessageId, text, ...(replyToMessageId ? { replyToMessageId } : {}) },
+            body: {
+              clientMessageId,
+              ...content,
+              ...(replyToMessageId ? { replyToMessageId } : {}),
+            },
           },
         );
         if (result.ok) {
@@ -475,6 +511,7 @@ export function MessengerProvider({
           updateConversation(conversationId, (conversation) =>
             withMessage(conversation, message, message.sequence > conversation.lastSequence),
           );
+          if (media) uploads.finish(clientMessageId, true);
           return;
         }
         // The same clientMessageId goes again, so a lost answer never stores it twice.
@@ -500,11 +537,21 @@ export function MessengerProvider({
           void refreshConversation(conversationId);
         } else if (result.error.reason === 'REPLY_UNAVAILABLE')
           announce('The message you’re answering is no longer available.');
+        else if (result.error.reason?.startsWith('UPLOAD_'))
+          announce('These files are no longer available. Discard the message and add them again.');
         else announce('Your message wasn’t sent.');
         return;
       }
     },
-    [addNewest, announce, refreshConversation, signedOut, updateConversation, updateThread],
+    [
+      addNewest,
+      announce,
+      refreshConversation,
+      signedOut,
+      updateConversation,
+      updateThread,
+      uploads,
+    ],
   );
 
   /** Queues a send behind the ones before it in the same conversation. */
@@ -512,7 +559,7 @@ export function MessengerProvider({
     (
       conversationId: string,
       clientMessageId: string,
-      text: string,
+      content: { text: string } | { uploadIds: string[]; caption: string },
       replyToMessageId: string | null = null,
       again = false,
     ) => {
@@ -524,12 +571,68 @@ export function MessengerProvider({
       }));
       const before = queues.current.get(conversationId) ?? Promise.resolve();
       const next = before.then(() =>
-        deliver(conversationId, clientMessageId, text, replyToMessageId),
+        deliver(conversationId, clientMessageId, content, replyToMessageId),
       );
       queues.current.set(conversationId, next);
       return next;
     },
     [deliver, updateThread],
+  );
+
+  /** Waits for a message's files outside the queue, so text written meanwhile isn't held up. */
+  const postMedia = useCallback(
+    async (
+      conversationId: string,
+      clientMessageId: string,
+      caption: string,
+      replyToMessageId: string | null,
+      again = false,
+    ) => {
+      const id = pendingId(clientMessageId);
+      retryable.current.delete(id);
+      const mark = (status: Entry['status']) =>
+        updateThread(conversationId, (thread) => ({
+          ...thread,
+          entries: setStatus(thread.entries, id, status),
+        }));
+      mark(again ? 'retrying' : 'sending');
+      const uploadIds = await uploads.settled(clientMessageId);
+      if (uploadIds)
+        return post(
+          conversationId,
+          clientMessageId,
+          { uploadIds, caption },
+          replyToMessageId,
+          again,
+        );
+      const items = uploads.of(clientMessageId);
+      // Discarded meanwhile.
+      if (!items.length) return;
+      mark('failed');
+      const failed = items.filter((item) => item.state === 'failed');
+      if (failed.every((item) => item.canRetry)) retryable.current.add(id);
+      announce(
+        failed.length === 1
+          ? `${failed[0]!.name} wasn’t sent. ${failed[0]!.error ?? ''}`
+          : `${failed.length} files weren’t sent.`,
+      );
+    },
+    [announce, post, updateThread, uploads],
+  );
+
+  /** Sends a failed message again with the same clientMessageId, so it is never stored twice. */
+  const resend = useCallback(
+    (entry: Entry) => {
+      const { conversationId, clientMessageId } = entry;
+      const reply = entry.reply?.messageId ?? null;
+      if (!clientMessageId) return;
+      if (entry.kind !== 'media')
+        return void post(conversationId, clientMessageId, { text: entry.text ?? '' }, reply, true);
+      for (const item of uploads.of(clientMessageId))
+        if (item.state === 'failed') uploads.retry(item.id);
+      void postMedia(conversationId, clientMessageId, entry.text ?? '', reply, true);
+    },
+    [post, postMedia, uploads],
   );
 
   const flushDraft = useCallback(
@@ -616,16 +719,9 @@ export function MessengerProvider({
       if (activeRef.current) void loadPins(activeRef.current);
       for (const conversationId of dirtyDrafts.current.keys()) void flushDraft(conversationId);
       // Sends that failed while offline go again with the same clientMessageId (no duplicates).
-      for (const [conversationId, thread] of Object.entries(threadsRef.current))
-        for (const entry of thread.entries)
-          if (retryable.current.has(entry.id) && entry.clientMessageId)
-            void post(
-              conversationId,
-              entry.clientMessageId,
-              entry.text ?? '',
-              entry.reply?.messageId ?? null,
-              true,
-            );
+      for (const thread of Object.values(threadsRef.current))
+        for (const entry of thread.entries) if (retryable.current.has(entry.id)) resend(entry);
+      uploads.resume();
     };
     socket.on('ready', () => void resume());
 
@@ -676,6 +772,8 @@ export function MessengerProvider({
 
     const changed = ({ message }: { message: MessageView }) => {
       const id = message.conversationId;
+      // A deleted message no longer says what it held.
+      if (message.state === 'DELETED' || message.kind === 'media') mediaChanged(id);
       if (threadsRef.current[id])
         updateThread(id, (thread) => ({
           ...thread,
@@ -712,6 +810,7 @@ export function MessengerProvider({
     socket.on(
       'message.hidden',
       ({ conversationId, messageId }: { conversationId: string; messageId: string }) => {
+        mediaChanged(conversationId);
         updateThread(conversationId, (thread) => ({
           ...thread,
           entries: withoutMessage(thread.entries, messageId),
@@ -751,6 +850,11 @@ export function MessengerProvider({
         })),
     );
 
+    // How checking a file went; from any of this person's tabs.
+    socket.on('upload.updated', ({ upload }: { upload: Parameters<UploadManager['updated']>[0] }) =>
+      uploads.updated(upload),
+    );
+
     socket.on('pins.changed', ({ conversationId }: { conversationId: string }) => {
       if (threadsRef.current[conversationId]) void loadPins(conversationId);
     });
@@ -758,6 +862,8 @@ export function MessengerProvider({
     // Preferences, drafts and "clear history" from another tab or device.
     socket.on('conversation.updated', ({ conversation }: { conversation: ConversationView }) => {
       received(conversation);
+      const before = conversationsRef.current.find((item) => item.id === conversation.id);
+      if (conversation.clearedSequence !== before?.clearedSequence) mediaChanged(conversation.id);
       if (conversation.clearedSequence && threadsRef.current[conversation.id])
         updateThread(conversation.id, (thread) => clearedThread(thread, conversation));
     });
@@ -853,14 +959,16 @@ export function MessengerProvider({
     flushDraft,
     loadList,
     loadPins,
+    mediaChanged,
     phase,
-    post,
     realtimeOrigin,
     received,
     refreshConversation,
+    resend,
     signedOut,
     updateConversation,
     updateThread,
+    uploads,
   ]);
 
   // Coming back to the tab marks what is on screen as seen.
@@ -1110,13 +1218,48 @@ export function MessengerProvider({
             ),
           ],
         }));
-        void post(conversationId, clientMessageId, text, replyTo?.id ?? null);
+        void post(conversationId, clientMessageId, { text }, replyTo?.id ?? null);
       };
       // Written while reading older messages: go to the end first, where it will appear.
       if (threadsRef.current[conversationId]?.hasNewer) void toLatest(conversationId).then(add);
       else add();
     },
     [post, profile, toLatest, updateThread],
+  );
+
+  const sendMedia = useCallback(
+    (
+      conversationId: string,
+      uploadIds: string[],
+      caption: string,
+      replyTo: Entry | null = null,
+    ) => {
+      if (!profile || !uploadIds.length) return;
+      const clientMessageId = crypto.randomUUID();
+      uploads.assign(uploadIds, clientMessageId);
+      const add = () => {
+        updateThread(conversationId, (thread) => ({
+          ...thread,
+          openedAt: null,
+          entries: [
+            ...thread.entries,
+            pendingEntry(
+              conversationId,
+              profile.accountId,
+              clientMessageId,
+              caption,
+              new Date(),
+              replyTo ? quoteOf(replyTo) : null,
+              uploads.of(clientMessageId).map(pendingAttachment),
+            ),
+          ],
+        }));
+        void postMedia(conversationId, clientMessageId, caption, replyTo?.id ?? null);
+      };
+      if (threadsRef.current[conversationId]?.hasNewer) void toLatest(conversationId).then(add);
+      else add();
+    },
+    [postMedia, profile, toLatest, updateThread, uploads],
   );
 
   const sendVoice = useCallback(
@@ -1169,27 +1312,22 @@ export function MessengerProvider({
   const retry = useCallback(
     (conversationId: string, entryId: string) => {
       const entry = threadsRef.current[conversationId]?.entries.find((item) => item.id === entryId);
-      if (entry?.clientMessageId && entry.status === 'failed')
-        void post(
-          conversationId,
-          entry.clientMessageId,
-          entry.text ?? '',
-          entry.reply?.messageId ?? null,
-          true,
-        );
+      if (entry?.status === 'failed') resend(entry);
     },
-    [post],
+    [resend],
   );
 
   const discard = useCallback(
     (conversationId: string, entryId: string) => {
       retryable.current.delete(entryId);
+      const entry = threadsRef.current[conversationId]?.entries.find((item) => item.id === entryId);
+      if (entry?.clientMessageId) uploads.finish(entry.clientMessageId, false);
       updateThread(conversationId, (thread) => ({
         ...thread,
         entries: withoutMessage(thread.entries, entryId),
       }));
     },
-    [updateThread],
+    [updateThread, uploads],
   );
 
   const edit = useCallback(
@@ -1256,6 +1394,7 @@ export function MessengerProvider({
                     state: 'DELETED' as const,
                     text: null,
                     voice: null,
+                    attachments: [],
                     reply: null,
                     reactions: [],
                     deletedAt,
@@ -1270,10 +1409,11 @@ export function MessengerProvider({
             }
           : all,
       );
+      mediaChanged(conversationId);
       void refreshConversation(conversationId);
       return true;
     },
-    [announce, refreshConversation, signedOut, updateThread],
+    [announce, mediaChanged, refreshConversation, signedOut, updateThread],
   );
 
   const remove = useCallback(
@@ -1473,10 +1613,11 @@ export function MessengerProvider({
       received(conversation);
       updateThread(conversationId, (thread) => clearedThread(thread, conversation));
       setPins((all) => ({ ...all, [conversationId]: [] }));
+      mediaChanged(conversationId);
       announce('History cleared for you.');
       return true;
     },
-    [announce, received, signedOut, updateThread],
+    [announce, mediaChanged, received, signedOut, updateThread],
   );
 
   /** Kept on this screen at once and sealed on the server after a short pause. */
@@ -1538,6 +1679,19 @@ export function MessengerProvider({
   const searchMessages = useCallback(
     (input: { q: string; conversationId?: string; cursor?: string }, signal?: AbortSignal) =>
       call<SearchPage>('messenger/search', { body: input, ...(signal ? { signal } : {}) }),
+    [],
+  );
+
+  const gallery = useCallback(
+    (
+      conversationId: string,
+      input: { type: GalleryType; cursor?: string; q?: string },
+      signal?: AbortSignal,
+    ) =>
+      call<{ items: GalleryItem[]; nextCursor: string | null }>(
+        `conversations/${conversationId}/media`,
+        { body: input, ...(signal ? { signal } : {}) },
+      ),
     [],
   );
 
@@ -1655,6 +1809,10 @@ export function MessengerProvider({
       setActive,
       send,
       sendVoice,
+      uploads,
+      sendMedia,
+      gallery,
+      mediaVersions,
       retry,
       discard,
       edit,
@@ -1697,6 +1855,10 @@ export function MessengerProvider({
       setActive,
       send,
       sendVoice,
+      uploads,
+      sendMedia,
+      gallery,
+      mediaVersions,
       retry,
       discard,
       edit,

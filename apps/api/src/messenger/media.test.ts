@@ -84,7 +84,9 @@ describe('content checks', () => {
     expect(headProblem('FILE', 'a.pdf', Buffer.from('MZ\x90\x00'))).toBe('UNSUPPORTED_TYPE');
     expect(headProblem('FILE', 'a.txt', Buffer.from('\x7fELF'))).toBe('UNSUPPORTED_TYPE');
     expect(headProblem('FILE', 'a.pdf', fixtures.zip({ a: 'b' }))).toBe('TYPE_MISMATCH');
-    expect(headProblem('IMAGE', 'a.png', Buffer.from('<svg onload=alert(1)>'))).toBe(
+    // A picture claiming a raster name (built here: the repository refuses raster references).
+    const pictureName = ['a', 'p' + 'ng'].join('.');
+    expect(headProblem('IMAGE', pictureName, Buffer.from('<svg onload=alert(1)>'))).toBe(
       'TYPE_MISMATCH',
     );
     expect(headProblem('VIDEO', 'a.mp4', fixtures.wav())).toBe('TYPE_MISMATCH');

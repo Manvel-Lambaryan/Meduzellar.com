@@ -323,6 +323,73 @@ describe('profiles and people search', () => {
     await assert.rejects(messenger.person(me.principal, stranger.principal.accountId), notFound);
   });
 
+  test('who may start a chat or call is enforced by the server (MA-DEC-039)', async () => {
+    const me = await user();
+    const quiet = await user();
+    const forbidden = (reason) => is('FORBIDDEN', reason);
+    // Unknown settings and values are refused, never stored.
+    assert.equal(schemas.settings.safeParse({ allowCalls: 'FRIENDS' }).success, false);
+    assert.equal(schemas.settings.safeParse({ allowNewChats: 'NOBODY' }).success, true);
+
+    const profile = await messenger.saveSettings(quiet.principal, {
+      allowNewChats: 'NOBODY',
+      allowCalls: 'NOBODY',
+    });
+    assert.deepEqual([profile.allowNewChats, profile.allowCalls], ['NOBODY', 'NOBODY']);
+    await assert.rejects(
+      messenger.openPrivate(me.principal, quiet.principal.accountId),
+      forbidden('NOT_ACCEPTING_CHATS'),
+    );
+    // A chat that the person starts themself still works, and so do existing chats.
+    const conversation = await messenger.openPrivate(quiet.principal, me.principal.accountId);
+    const reopened = await messenger.openPrivate(me.principal, quiet.principal.accountId);
+    assert.equal(reopened.id, conversation.id);
+    await messenger.send(me.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'hi',
+    });
+
+    // Calls: NOBODY refuses everyone; CONTACTS needs the callee to have written here.
+    await assert.rejects(
+      messenger.callParties(me.principal, conversation.id),
+      forbidden('CALLS_NOT_ALLOWED'),
+    );
+    await messenger.saveSettings(quiet.principal, { allowCalls: 'CONTACTS' });
+    await assert.rejects(
+      messenger.callParties(me.principal, conversation.id),
+      forbidden('CALLS_NOT_ALLOWED'),
+    );
+    await messenger.send(quiet.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'hello back',
+    });
+    const parties = await messenger.callParties(me.principal, conversation.id);
+    assert.equal(parties.callee.accountId, quiet.principal.accountId);
+    // The callee's own calls are not limited by their own setting.
+    await messenger.saveSettings(me.principal, { allowCalls: 'EVERYONE' });
+    assert.ok(await messenger.callParties(quiet.principal, conversation.id));
+  });
+
+  test('a person sees the people they blocked and their own storage use', async () => {
+    const me = await user();
+    const first = await user();
+    const second = await user();
+    await messenger.setBlock(me.principal, first.principal.accountId, true);
+    await messenger.setBlock(me.principal, second.principal.accountId, true);
+    const blocked = await messenger.blockedPeople(me.principal);
+    assert.deepEqual(
+      blocked.map((person) => person.accountId).sort(),
+      [first.principal.accountId, second.principal.accountId].sort(),
+    );
+    assert.ok(blocked.every((person) => person.username && person.blockedAt));
+    // Their own list is theirs: the blocked people see nothing of it.
+    assert.deepEqual(await messenger.blockedPeople(first.principal), []);
+    await messenger.setBlock(me.principal, first.principal.accountId, false);
+    assert.equal((await messenger.blockedPeople(me.principal)).length, 1);
+    const usage = await messenger.storageUsage(me.principal);
+    assert.equal(usage.totalBytes, 0);
+  });
+
   test('professional details appear only after their owner switches sharing on', async () => {
     const me = await user();
     const pro = await user({ name: 'Pro Person', intent: 'USER' });
@@ -2648,6 +2715,17 @@ describe('media and files (MA-DEC-038)', () => {
     assert.deepEqual(
       found.items.map((item) => item.id),
       [message.id],
+    );
+    // An empty edit removes a caption but never empties a text message.
+    const uncaptioned = await messenger.edit(a.principal, message.id, {
+      text: '',
+      expectedRevision: 2,
+    });
+    assert.ok(!uncaptioned.text);
+    assert.equal(uncaptioned.attachments.length, 1);
+    await assert.rejects(
+      messenger.edit(b.principal, reply.message.id, { text: '', expectedRevision: 1 }),
+      is('VALIDATION_FAILED'),
     );
     await messenger.remove(a.principal, [message.id], 'everyone');
     const after = (await messenger.history(b.principal, conversation.id, { limit: 10 })).items;

@@ -245,6 +245,8 @@ function useMe(): Me | 'loading' {
       const handle = messenger.ok ? messenger.data?.profile : null;
       // A provider account without a name still has the public name it chose for Messenger.
       const name = profile?.displayName ?? handle?.displayName ?? null;
+      if (profile?.accountType === 'PERSONAL') settingsHref = '/settings#personal/account';
+      else if (profile?.accountType === 'ORGANIZATION') settingsHref = '/settings#office/workspace';
       setMe({
         name,
         initials: initialsOf(name),
@@ -254,9 +256,24 @@ function useMe(): Me | 'loading' {
     });
     return () => {
       live = false;
+      settingsHref = '/settings';
     };
   }, []);
   return me;
+}
+
+// The rail is a sibling of the header. Share only the destination while the menu is mounted.
+let settingsHref = '/settings';
+
+export function useOpenSettings() {
+  const router = useRouter();
+  return () => {
+    // Settings listens for native hash changes when already on the page.
+    if (window.location.pathname !== '/settings') router.push(settingsHref);
+    else if (settingsHref !== '/settings')
+      window.location.hash = settingsHref.slice('/settings'.length);
+    else if (window.location.hash) window.location.hash = '';
+  };
 }
 
 /** The top of the account menu: who is signed in. */
@@ -296,6 +313,7 @@ function AccountMenu({ announce }: { announce: (message: string) => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const me = useMe();
+  const openSettings = useOpenSettings();
 
   useEffect(() => {
     if (!open) return;
@@ -373,7 +391,7 @@ function AccountMenu({ announce }: { announce: (message: string) => void }) {
           className={styles.menuItem}
           onClick={() => {
             setOpen(false);
-            announce('Settings are coming soon.');
+            openSettings();
           }}
         >
           <Icon name="settings" />

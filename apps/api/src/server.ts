@@ -18,6 +18,7 @@ import { MessengerIoAdapter } from './messenger/realtime.js';
 import { voiceLimits, voiceMimeTypes } from './messenger/voice.js';
 import { SafeLogger } from './logger.js';
 import { marketplaceEnabled } from './marketplace/enabled.js';
+import { workspacesEnabled } from './organizations/enabled.js';
 import { professionalProfileEnabled } from './professional-network/enabled.js';
 import { SafeExceptionFilter } from './safe-exception.filter.js';
 import {
@@ -42,8 +43,9 @@ export async function createApi(
   const messenger = await loadMessengerConfig(env, identity);
   const profiles = professionalProfileEnabled(env, identity !== undefined);
   const marketplace = marketplaceEnabled(env, identity !== undefined);
+  const workspaces = workspacesEnabled(env, identity !== undefined);
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.create(identity, messenger, profiles, marketplace),
+    AppModule.create(identity, messenger, profiles, marketplace, workspaces),
     {
       logger: new SafeLogger(),
       bodyParser: false,

@@ -15,7 +15,8 @@
     "test:oidc": "tsc -p tsconfig.json && node --test test/oidc.test.mjs",
     "test:integration": "tsc -p tsconfig.json && node --test --test-concurrency=1 test/identity.integration.test.mjs test/messenger.integration.test.mjs",
     "test:integration:profile": "tsc -p tsconfig.json && node --test test/professional-profile.integration.test.mjs",
-    "test:integration:marketplace": "tsc -p tsconfig.json && node --test test/marketplace.integration.test.mjs"
+    "test:integration:marketplace": "tsc -p tsconfig.json && node --test test/marketplace.integration.test.mjs",
+    "test:integration:workspaces": "tsc -p tsconfig.json && node --test test/workspaces.integration.test.mjs"
   },
   "dependencies": {
     "@nestjs/common": "11.2.12",

@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import {
+  Fragment,
   useEffect,
   useId,
   useLayoutEffect,
@@ -12,10 +13,12 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { Avatar, ConversationAvatar, toneOf } from './avatar';
-import { unavailable, useChat } from './chat-state';
+import { unavailable, useChat, usePreview } from './chat-state';
+import { CommunityDialog, CommunityTool, PreviewBar, type Panel } from './community/panel';
 import { fixturePeople } from './fixtures';
 import { Icon, type IconName } from './icons';
 import {
+  canPublish,
   composerMode,
   formatViews,
   headerActions,
@@ -30,8 +33,10 @@ import {
 import styles from './chat.module.css';
 
 export function ConversationView({ id }: { id: string }) {
+  const communityPreview = usePreview()?.active;
   const { conversations, markRead } = useChat();
   const conversation = conversations.find((item) => item.id === id);
+  const [attachment, setAttachment] = useState<{ id: string; text: string } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -49,7 +54,13 @@ export function ConversationView({ id }: { id: string }) {
       data-kind={conversation.kind}
     >
       <ConversationHeader conversation={conversation} headingRef={heading} />
-      <SampleNote />
+      {communityPreview && (conversation.kind === 'group' || conversation.kind === 'channel') ? (
+        <PreviewBar space={conversation}>
+          <SampleNote />
+        </PreviewBar>
+      ) : (
+        <SampleNote />
+      )}
       {conversation.kind === 'channel' ? (
         <ChannelFeed channel={conversation} />
       ) : conversation.kind === 'ai' ? (
@@ -58,7 +69,26 @@ export function ConversationView({ id }: { id: string }) {
         <MessageList conversation={conversation} />
       )}
       {/* Keyed: a draft never follows you into another conversation. */}
-      <MessageComposer key={conversation.id} conversation={conversation} />
+      <MessageComposer
+        key={conversation.id}
+        conversation={conversation}
+        onAttach={
+          communityPreview &&
+          (conversation.kind === 'group' ||
+            (conversation.kind === 'channel' && canPublish(conversation)))
+            ? (text) => setAttachment({ id, text })
+            : undefined
+        }
+      />
+      {attachment?.id === id &&
+        (conversation.kind === 'group' || conversation.kind === 'channel') && (
+          <CommunityDialog
+            space={conversation}
+            initial="Attachments"
+            text={attachment.text}
+            close={() => setAttachment(null)}
+          />
+        )}
     </section>
   );
 }
@@ -70,12 +100,24 @@ export function ConversationHeader({
   conversation: Conversation;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
+  const preview = usePreview();
   const line = subtitle(conversation);
   return (
     <header className={styles.conversationHeader}>
-      <Link href="/chat" className={styles.back} aria-label="Back to chats" scroll={false}>
-        <Icon name="back" />
-      </Link>
+      {preview?.active ? (
+        <button
+          type="button"
+          className={styles.back}
+          aria-label="Back to chats"
+          onClick={() => preview.select('')}
+        >
+          <Icon name="back" />
+        </button>
+      ) : (
+        <Link href="/chat" className={styles.back} aria-label="Back to chats" scroll={false}>
+          <Icon name="back" />
+        </Link>
+      )}
       <ConversationAvatar conversation={conversation} size="large" />
       <div className={styles.conversationTitle}>
         <h2 id={`${conversation.id}-title`} tabIndex={-1} ref={headingRef}>
@@ -126,10 +168,29 @@ const actionSpec: Record<HeaderAction, { label: string; icon: IconName; notice: 
 const secondaryActions = new Set<HeaderAction>(['group-settings', 'ai-history', 'ai-settings']);
 
 export function ConversationActions({ conversation }: { conversation: Conversation }) {
+  const communityPreview = usePreview()?.active;
   const { announce } = useChat();
   const actions = headerActions(conversation);
+  const [panel, openPanel] = useState<Panel | null>(null);
+  const space =
+    communityPreview && (conversation.kind === 'group' || conversation.kind === 'channel')
+      ? conversation
+      : null;
+  function act(action: HeaderAction) {
+    if (space) {
+      if (action === 'more') return openPanel('Information');
+      if (action === 'notifications') return openPanel('Notifications');
+      if (action === 'search') return openPanel('Search');
+      if (action === 'group-settings') return openPanel('Manage');
+      if (action === 'add-participant') return openPanel('Invitations');
+    }
+    announce(actionSpec[action].notice);
+  }
   return (
     <div className={styles.conversationActions} role="toolbar" aria-label="Conversation actions">
+      {space && panel && (
+        <CommunityDialog space={space} initial={panel} close={() => openPanel(null)} />
+      )}
       {actions.map((action) => (
         <button
           key={action}
@@ -139,7 +200,7 @@ export function ConversationActions({ conversation }: { conversation: Conversati
           data-secondary={secondaryActions.has(action) || undefined}
           aria-label={actionSpec[action].label}
           title={actionSpec[action].label}
-          onClick={() => announce(actionSpec[action].notice)}
+          onClick={() => act(action)}
         >
           <Icon name={actionSpec[action].icon} />
         </button>
@@ -164,6 +225,12 @@ export function MessageList({
   conversation: Extract<Conversation, { kind: 'private' | 'group' }>;
 }) {
   const scroller = useStickToBottom(conversation.messages.length + conversation.id);
+  const [unreadFrom] = useState(() =>
+    conversation.unread
+      ? conversation.messages[conversation.messages.length - conversation.unread]?.id
+      : null,
+  );
+  const communityPreview = usePreview()?.active;
   const group = conversation.kind === 'group';
   return (
     <div
@@ -178,7 +245,37 @@ export function MessageList({
       </p>
       <ol className={styles.messageList}>
         {conversation.messages.map((message) => (
-          <MessageBubble key={message.id} message={message} showSender={group} />
+          <Fragment key={message.id}>
+            {communityPreview && group && unreadFrom === message.id && (
+              <li className={styles.day}>
+                <span>Unread · sample</span>
+              </li>
+            )}
+            <MessageBubble
+              message={message}
+              showSender={group}
+              tools={
+                communityPreview && group ? (
+                  <div>
+                    <CommunityTool
+                      space={conversation}
+                      panel="Reply"
+                      text={plainText(message.blocks)}
+                    >
+                      Reply
+                    </CommunityTool>
+                    <CommunityTool
+                      space={conversation}
+                      panel="Forward"
+                      text={plainText(message.blocks)}
+                    >
+                      Forward
+                    </CommunityTool>
+                  </div>
+                ) : null
+              }
+            />
+          </Fragment>
         ))}
       </ol>
     </div>
@@ -256,6 +353,7 @@ function Blocks({ blocks }: { blocks: TextBlock[] }) {
 }
 
 export function ChannelFeed({ channel }: { channel: ChannelConversation }) {
+  const communityPreview = usePreview()?.active;
   const { announce } = useChat();
   const scroller = useStickToBottom(channel.publications.length + channel.id);
   return (
@@ -319,6 +417,26 @@ export function ChannelFeed({ channel }: { channel: ChannelConversation }) {
                   <time>{publication.time}</time>
                 </p>
               </div>
+              {communityPreview && (
+                <div>
+                  <CommunityTool
+                    space={channel}
+                    panel="Comments"
+                    text={plainText(publication.blocks)}
+                  >
+                    Comments
+                  </CommunityTool>
+                  {canPublish(channel) && (
+                    <CommunityTool
+                      space={channel}
+                      panel="Post options"
+                      text={plainText(publication.blocks)}
+                    >
+                      Post options
+                    </CommunityTool>
+                  )}
+                </div>
+              )}
             </article>
           </li>
         ))}
@@ -380,7 +498,13 @@ export function AIConversation({ messages, dayLabel }: { messages: Message[]; da
 
 const emojis = ['👍', '😊', '😂', '🎉', '🚀', '👌', '🔥', '❤️'];
 
-export function MessageComposer({ conversation }: { conversation: Conversation }) {
+export function MessageComposer({
+  conversation,
+  onAttach,
+}: {
+  conversation: Conversation;
+  onAttach?: ((text: string) => void) | undefined;
+}) {
   const { announce, addLocalMessage, addLocalPublication, toggleSubscription } = useChat();
   const mode = composerMode(conversation);
   const [text, setText] = useState('');
@@ -471,7 +595,7 @@ export function MessageComposer({ conversation }: { conversation: Conversation }
         type="button"
         className={styles.composerTool}
         aria-label={mode.kind === 'ai' ? 'Attach a file' : 'Attach'}
-        onClick={() => announce(unavailable.attach)}
+        onClick={() => (onAttach ? onAttach(text) : announce(unavailable.attach))}
       >
         <Icon name="paperclip" />
       </button>

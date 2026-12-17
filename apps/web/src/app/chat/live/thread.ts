@@ -1,4 +1,12 @@
-import type { CallRecord, ConversationView, MessageView, ReactionView, ReplyView } from './api';
+import type {
+  AttachmentView,
+  CallRecord,
+  ConversationView,
+  MessageView,
+  ReactionView,
+  ReplyView,
+} from './api';
+import { attachmentsLabel } from './files';
 
 /**
  * Pure rules for the live private chat state. The server is the source of truth: these
@@ -21,6 +29,8 @@ export function pendingEntry(
   text: string,
   now = new Date(),
   reply: ReplyView | null = null,
+  /** Files still on their way (MA-DEC-038); `text` is then the caption. */
+  attachments: AttachmentView[] = [],
 ): Entry {
   return {
     id: pendingId(clientMessageId),
@@ -30,9 +40,10 @@ export function pendingEntry(
     mine: true,
     clientMessageId,
     state: 'VISIBLE',
-    kind: 'text',
-    text,
+    kind: attachments.length ? 'media' : 'text',
+    text: attachments.length ? text || null : text,
     voice: null,
+    attachments,
     call: null,
     revision: 0,
     createdAt: now.toISOString(),
@@ -79,6 +90,7 @@ export function quoteOf(message: MessageView): ReplyView {
       message.state === 'VISIBLE' && message.text
         ? [...message.text].slice(0, excerptLength).join('')
         : null,
+    attachment: (message.state === 'VISIBLE' && message.attachments[0]) || null,
   };
 }
 
@@ -405,7 +417,9 @@ export function previewOf(conversation: ConversationView): string {
         ? `Voice message${message.voice ? ` (${durationText(message.voice.durationMs)})` : ''}`
         : message.kind === 'call' && message.call
           ? callLabel(message.call, message.mine)
-          : (message.text ?? '');
+          : message.kind === 'media'
+            ? [attachmentsLabel(message.attachments), message.text].filter(Boolean).join(': ')
+            : (message.text ?? '');
   return message.mine ? `You: ${text}` : text;
 }
 

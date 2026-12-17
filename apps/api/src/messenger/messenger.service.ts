@@ -64,6 +64,10 @@ export type ProfileView = {
   showOnline: boolean;
   showTyping: boolean;
   readReceipts: boolean;
+  /** MA-DEC-039: EVERYONE, or NOBODY (only people already in a chat). Enforced on creation. */
+  allowNewChats: 'EVERYONE' | 'NOBODY';
+  /** MA-DEC-039: EVERYONE, CONTACTS (people this person has written to) or NOBODY. */
+  allowCalls: 'EVERYONE' | 'CONTACTS' | 'NOBODY';
 };
 
 export type PersonView = { accountId: string; username: string; displayName: string };
@@ -468,6 +472,8 @@ export class MessengerService {
       showOnline?: boolean | undefined;
       showTyping?: boolean | undefined;
       readReceipts?: boolean | undefined;
+      allowNewChats?: 'EVERYONE' | 'NOBODY' | undefined;
+      allowCalls?: 'EVERYONE' | 'CONTACTS' | 'NOBODY' | undefined;
     },
   ): Promise<ProfileView> {
     await this.limits.consume('profile', principal.accountId);
@@ -547,6 +553,9 @@ export class MessengerService {
 
     if ((await this.blockedBetween(null, principal.accountId, peerAccountId)).any)
       throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+    // MA-DEC-039: a person who takes no new chats keeps only the chats they already have.
+    if (peer.allowNewChats === 'NOBODY')
+      throw new MessengerError('FORBIDDEN', 'NOT_ACCEPTING_CHATS');
     const id = uuidv7();
     try {
       await this.store.tx(async (tx) => {
@@ -1273,6 +1282,17 @@ export class MessengerService {
     ]);
     if (!active.has(peer.accountId) || blocks.any || !other)
       throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+    // MA-DEC-039: who may call. CONTACTS: the callee has written in this conversation.
+    if (other.allowCalls === 'NOBODY') throw new MessengerError('FORBIDDEN', 'CALLS_NOT_ALLOWED');
+    if (other.allowCalls === 'CONTACTS') {
+      const written = await this.store.read((client) =>
+        client.message.findFirst({
+          where: { conversationId, senderAccountId: peer.accountId, kind: { not: 'CALL' } },
+          select: { id: true },
+        }),
+      );
+      if (!written) throw new MessengerError('FORBIDDEN', 'CALLS_NOT_ALLOWED');
+    }
     const person = (profile: MessengerProfile): PersonView => ({
       accountId: profile.accountId,
       username: profile.username,
@@ -1442,6 +1462,7 @@ export class MessengerService {
     // Text and captions can be edited; recordings, call records and the attachments cannot.
     if (message.kind !== 'TEXT' && message.kind !== 'MEDIA')
       throw new MessengerError('STATE_CONFLICT', 'NOT_EDITABLE');
+    if (!input.text && message.kind === 'TEXT') throw new MessengerError('VALIDATION_FAILED');
     const revision = input.expectedRevision + 1;
     const sealed = this.content.seal(messageId, revision, input.text);
     const updated = await this.store.tx(async (tx) => {
@@ -1706,6 +1727,68 @@ export class MessengerService {
 
   // ─── real-time support ─────────────────────────────────────────────────────
 
+  /** The people the caller blocked, newest first, with their public names (MA-DEC-039). */
+  async blockedPeople(principal: Principal): Promise<Array<PersonView & { blockedAt: string }>> {
+    const rows = await this.store.read((client) =>
+      client.messengerBlock.findMany({
+        where: { blockerAccountId: principal.accountId },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+    );
+    if (!rows.length) return [];
+    const profiles = await this.store.read((client) =>
+      client.messengerProfile.findMany({
+        where: { accountId: { in: rows.map((row) => row.blockedAccountId) } },
+      }),
+    );
+    const byId = new Map(profiles.map((profile) => [profile.accountId, profile]));
+    return rows.flatMap((row) => {
+      const profile = byId.get(row.blockedAccountId);
+      return profile
+        ? [
+            {
+              accountId: profile.accountId,
+              username: profile.username,
+              displayName: profile.displayName,
+              blockedAt: row.createdAt.toISOString(),
+            },
+          ]
+        : [];
+    });
+  }
+
+  /**
+   * What the caller's own uploads take in storage (MA-DEC-039 Data & Storage): stored objects
+   * the caller uploaded, by kind. Removed and purged objects do not count.
+   */
+  async storageUsage(principal: Principal): Promise<{
+    totalBytes: number;
+    byKind: Array<{ kind: string; count: number; bytes: number }>;
+  }> {
+    const rows = await this.store.read((client) =>
+      client.mediaObject.groupBy({
+        by: ['kind'],
+        where: { ownerAccountId: principal.accountId, state: 'READY', purgedAt: null },
+        _count: { _all: true },
+        _sum: { size: true },
+      }),
+    );
+    const voices = await this.store.read((client) =>
+      client.message.count({
+        where: { senderAccountId: principal.accountId, kind: 'VOICE', state: 'VISIBLE' },
+      }),
+    );
+    const byKind = rows.map((row) => ({
+      kind: row.kind.toLowerCase(),
+      count: row._count._all,
+      bytes: Number(row._sum.size ?? 0),
+    }));
+    // Voice messages live in their own store; their sizes are sealed with the message.
+    byKind.push({ kind: 'voice', count: voices, bytes: 0 });
+    return { totalBytes: byKind.reduce((sum, item) => sum + item.bytes, 0), byKind };
+  }
+
   /** Accounts that share a conversation with this one and are not blocked either way. */
   async contacts(accountId: string): Promise<string[]> {
     const rows = await this.store.read(
@@ -1763,6 +1846,11 @@ function profileView(profile: MessengerProfile): ProfileView {
     showOnline: profile.showOnline,
     showTyping: profile.showTyping,
     readReceipts: profile.readReceipts,
+    allowNewChats: profile.allowNewChats === 'NOBODY' ? 'NOBODY' : 'EVERYONE',
+    allowCalls:
+      profile.allowCalls === 'NOBODY' || profile.allowCalls === 'CONTACTS'
+        ? profile.allowCalls
+        : 'EVERYONE',
   };
 }
 

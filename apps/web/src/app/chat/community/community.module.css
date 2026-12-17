@@ -1,0 +1,408 @@
+button.create {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-inline: auto 0.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--accent);
+}
+.bar {
+  min-width: 0;
+  max-height: 22dvh;
+  overflow: auto;
+  padding: 0 0.6rem;
+}
+.bar > p {
+  margin: 0.45rem auto 0.2rem;
+  padding: 0.3rem 0.55rem;
+}
+.bar > div,
+.tools,
+.body footer,
+.identity,
+.option,
+.stat,
+.progress,
+.body .person,
+.body .contacts button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.bar > div {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+}
+button.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.4rem 0.55rem;
+  min-height: 2.25rem;
+  color: var(--accent);
+  border-radius: 0.7rem;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+button.tool svg {
+  width: 1rem;
+  height: 1rem;
+}
+button.tool:hover,
+button.create:hover {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+dialog.modal {
+  width: min(33rem, calc(100vw - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 1.25rem;
+  background: linear-gradient(155deg, var(--glow), transparent 9rem), var(--panel-solid);
+  border-color: var(--line-strong);
+  color: var(--ink);
+  scroll-padding: 1rem;
+}
+.modal::backdrop {
+  backdrop-filter: blur(5px);
+  background: #02091cb3;
+}
+.modal > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1.25rem;
+  gap: 0.8rem;
+}
+.modal header h2 {
+  font-size: 1.28rem;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+.body,
+.section,
+.body fieldset,
+.preview,
+.contacts,
+.switches,
+.matrix {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+}
+.body {
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+.body h3,
+.body legend {
+  font-weight: 650;
+  font-size: 1.04rem;
+  letter-spacing: -0.012em;
+}
+.body small,
+.body p,
+.notice {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.body .notice {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 0.65rem;
+}
+.body :is(button, summary) {
+  font-weight: 600;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.45rem;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--ink);
+  border-radius: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.78rem;
+  cursor: pointer;
+  max-width: 100%;
+  font-size: 0.9rem;
+}
+.body button svg {
+  width: 1.16rem;
+  height: 1.16rem;
+}
+.body :is(button:enabled, summary):hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--glow);
+}
+.body button.primary,
+.body button[aria-pressed='true'] {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+.body button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.body .danger {
+  color: light-dark(#a61740, #ffafba);
+  background: light-dark(#fff5f7, #391828);
+  border-color: light-dark(#f1bac7, #8f4359);
+}
+.body :is(button, summary, textarea, input, select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.body label {
+  font-size: 0.9rem;
+  font-weight: 550;
+  min-width: 0;
+}
+.body label small {
+  font-weight: 400;
+}
+.body input:not([type='radio'], [type='checkbox']),
+.body select,
+.body textarea {
+  display: block;
+  padding: 0.625rem 0.75rem;
+  background: var(--panel-solid);
+  border-radius: 0.7rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  margin-top: 0.35rem;
+  border: 1px solid var(--line-strong);
+  font-size: 1rem;
+  color: var(--ink);
+}
+.body textarea {
+  resize: vertical;
+  min-height: 5rem;
+}
+.body input:is([type='checkbox'], [type='radio']) {
+  vertical-align: middle;
+  width: 1.16rem;
+  height: 1.16rem;
+  accent-color: var(--accent-fill);
+  flex: none;
+}
+.progress span {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+  flex: 1;
+}
+.progress [data-filled='true'] {
+  background: var(--accent);
+}
+.identity {
+  gap: 0.9rem;
+}
+.identity > div,
+.option > * {
+  min-width: 0;
+}
+.identity .tools {
+  margin-top: 0.4rem;
+}
+.identity .tools button,
+.option button {
+  width: 2.75rem;
+  padding: 0;
+  flex: none;
+}
+.tools,
+.body footer,
+.option,
+.stat {
+  flex-wrap: wrap;
+}
+.body footer {
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+  padding-top: 1rem;
+}
+.body footer button:first-child {
+  margin-inline-end: auto;
+}
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.body .person,
+.body .contacts button,
+.stat {
+  justify-content: space-between;
+  text-align: left;
+}
+.contacts {
+  max-height: 12rem;
+  overflow: auto;
+  padding: 3px;
+}
+.body summary {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+.body summary:after {
+  content: '+';
+  color: var(--accent);
+}
+.body details[open] > summary:after {
+  content: '−';
+}
+.section,
+.body details > p {
+  padding: 0.8rem 0.25rem 0.2rem;
+}
+.switches,
+.matrix {
+  gap: 0;
+}
+.switches label,
+.matrix label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.9rem;
+  border-bottom: 1px solid var(--line);
+  gap: 0.6rem;
+  cursor: pointer;
+}
+.switches input[role='switch'] {
+  appearance: none;
+  width: 2.75rem;
+  height: 1.55rem;
+  border-radius: 2rem;
+  padding: 0.18rem;
+  background: light-dark(#687c98, #4f6381);
+  cursor: pointer;
+}
+.switches input:checked {
+  background: var(--accent-fill);
+}
+.switches input:before {
+  content: '';
+  background: white;
+  width: 1.18rem;
+  height: 1.18rem;
+  border-radius: 50%;
+  display: block;
+}
+.switches input:checked:before {
+  transform: translateX(1.19rem);
+}
+.body fieldset,
+.preview,
+.body blockquote,
+.empty,
+.placeholder {
+  border: 1px solid var(--line);
+  padding: 0.85rem;
+  border-radius: 0.85rem;
+  background: var(--raised);
+  min-width: 0;
+}
+.preview p,
+.body blockquote {
+  white-space: pre-wrap;
+  color: var(--ink);
+  max-height: 12rem;
+  overflow: auto;
+}
+.body blockquote {
+  border-inline-start: 3px solid var(--accent);
+}
+.body legend {
+  padding-inline: 0.35rem;
+}
+.empty,
+.placeholder {
+  text-align: center;
+}
+.placeholder {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  background: var(--panel-solid);
+  color: var(--muted);
+}
+.option input:not([type='radio']) {
+  flex: 1 1 8rem;
+  margin: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .body button,
+  button.tool,
+  button.create {
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+}
+@media (max-width: 47.99rem) {
+  dialog.modal {
+    max-height: calc(100dvh - 1rem);
+    width: calc(100vw - 1rem);
+  }
+  .modal > div {
+    padding: 0.85rem;
+  }
+  .bar > p {
+    font-size: 0.75rem;
+    margin-top: 0.2rem;
+  }
+  .bar > div {
+    justify-content: start;
+    flex-wrap: wrap;
+    overflow-x: auto;
+  }
+  .bar button.tool {
+    white-space: nowrap;
+    flex: none;
+    max-width: none;
+  }
+  button.tool {
+    min-height: 2.6rem;
+  }
+}
+@media (max-width: 26rem) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+  .body footer button {
+    flex: auto;
+  }
+  .body footer button:first-child {
+    margin: 0;
+  }
+  .body .identity {
+    align-items: flex-start;
+  }
+  .bar > div > button.tool:nth-child(2) {
+    order: 1;
+    max-width: 7rem;
+    overflow: hidden;
+    white-space: nowrap;
+    display: block;
+    text-overflow: ellipsis;
+  }
+  .bar > div > button.tool:nth-child(2) svg {
+    display: none;
+  }
+}

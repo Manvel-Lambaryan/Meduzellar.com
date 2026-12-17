@@ -192,8 +192,9 @@ export const liveChat = {
 const viewer = '0193a000-0000-7000-8000-000000000001';
 const peerId = '0193a000-0000-7000-8000-0000000000a1';
 
-/** The fields of MA-DEC-037 on a message that uses none of them. */
+/** The fields of MA-DEC-037 and MA-DEC-038 on a message that uses none of them. */
 export const messageExtras = {
+  attachments: [],
   reply: null,
   forwardHops: 0,
   reactions: [],

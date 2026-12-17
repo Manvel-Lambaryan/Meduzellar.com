@@ -14,14 +14,18 @@ import {
 import { useCalls } from '../../../components/calls/call-provider';
 import { Avatar, toneOf } from '../avatar';
 import { unavailable, useChat } from '../chat-state';
+import { ConversationInformation } from '../information/conversation-information';
 import { EmptyState } from '../empty-state';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import type { ConversationView } from './api';
+import { AttachmentTray, AttachMenu, useAddFiles, useFileDrop } from './attachments';
 import { ConversationMenu, ReportDialog } from './conversation-menu';
 import { ConversationSearch } from './conversation-search';
 import { EmojiPicker } from './emoji-picker';
 import { FloatingMenu } from './floating-menu';
+import { GalleryDialog } from './gallery';
+import { useUploads } from './media';
 import {
   DeleteDialog,
   ForwardDialog,
@@ -35,7 +39,8 @@ import { bulkLimits, useMessenger, type Connection } from './messenger-state';
 import { ProfileSetup } from './people';
 import { PersonProfileDialog } from './person-profile';
 import { durationText, presenceText, quoteOf, type Entry } from './thread';
-import { LiveWave, useVoiceRecorder, VoicePlayer, type Recording } from './voice';
+import { Viewer, type ViewerItem } from './viewer';
+import { LiveWave, playOnly, useVoiceRecorder, VoicePlayer, type Recording } from './voice';
 
 /** A real private conversation: stored on the server, delivered over the socket. */
 export function LiveConversationView({ id }: { id: string }) {
@@ -108,7 +113,9 @@ type DialogState =
   | { kind: 'forward'; entries: Entry[] }
   | { kind: 'info'; entryId: string }
   | { kind: 'report'; entry: Entry }
-  | { kind: 'pins' };
+  | { kind: 'pins' }
+  | { kind: 'gallery' }
+  | { kind: 'viewer'; messageId: string; attachmentId: string };
 
 /** What the composer is doing besides writing a new message. */
 export type Composing = { mode: 'edit' | 'reply'; entry: Entry };
@@ -124,7 +131,7 @@ function OpenConversation({
 }) {
   const { announce } = useChat();
   const messenger = useMessenger();
-  const { threads, pins, jumpTo, react, pin, retry, discard, removeMany } = messenger;
+  const { threads, pins, jumpTo, react, pin, retry, discard, removeMany, uploads } = messenger;
   const id = conversation.id;
   const thread = threads[id];
   const entries = thread?.entries ?? [];
@@ -134,6 +141,20 @@ function OpenConversation({
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [searching, setSearching] = useState(false);
   const [highlight, setHighlight] = useState('');
+  const section = useRef<HTMLElement>(null);
+  const addFiles = useAddFiles(uploads, id, announce);
+  const dropping = useFileDrop(
+    section,
+    conversation.canSend && composing?.mode !== 'edit' && !selection,
+    (files) => void addFiles(files),
+    () => announce('A folder can’t be sent. Put it in a ZIP archive first.'),
+  );
+  const callPhase = useCalls()?.view?.phase;
+  const inCall = callPhase !== undefined && callPhase !== 'ended';
+  useEffect(() => {
+    // A ringing or running call is not talked over.
+    if (inCall) playOnly(null);
+  }, [inCall]);
 
   const picked = selection ? entries.filter((entry) => selection.has(entry.id)) : [];
   // Selected messages can disappear meanwhile (deleted elsewhere, history cleared).
@@ -178,8 +199,10 @@ function OpenConversation({
     retry: (entry) => retry(id, entry.id),
     discard: (entry) => discard(id, entry.id),
     open: (reply) => void jumpTo(id, reply.messageId, reply.sequence),
+    view: (entry, attachmentId) => setDialog({ kind: 'viewer', messageId: entry.id, attachmentId }),
   });
 
+  const closeDialog = useCallback(() => setDialog(null), []);
   const closeSearch = useCallback(() => {
     setSearching(false);
     setHighlight('');
@@ -191,8 +214,33 @@ function OpenConversation({
     if (await removeMany(items, scope)) setSelection(null);
   }
 
+  function goTo(item: { messageId: string; sequence: number }) {
+    setDialog(null);
+    void jumpTo(id, item.messageId, item.sequence);
+  }
+
+  // Every loaded photo and video, so the viewer goes from one message to the next.
+  const viewable: ViewerItem[] =
+    dialog?.kind === 'viewer'
+      ? entries.flatMap((entry) =>
+          entry.status !== 'stored'
+            ? []
+            : entry.attachments
+                .filter((item) => item.kind === 'image' || item.kind === 'video')
+                .map((attachment) => ({
+                  messageId: entry.id,
+                  sequence: entry.sequence,
+                  from: entry.mine ? 'You' : conversation.peer.displayName,
+                  createdAt: entry.createdAt,
+                  caption: entry.text,
+                  attachment,
+                })),
+        )
+      : [];
+
   return (
     <section
+      ref={section}
       className={styles.conversation}
       aria-labelledby={`${id}-title`}
       data-kind="private"
@@ -207,10 +255,20 @@ function OpenConversation({
     >
       <div>
         <LiveHeader
+          key={messenger.profile?.accountId}
+          onJump={goTo}
+          onMessage={() =>
+            requestAnimationFrame(() =>
+              section.current
+                ?.querySelector<HTMLTextAreaElement>('form[data-mode="message"] textarea')
+                ?.focus(),
+            )
+          }
           conversation={conversation}
           typing={typing}
           headingRef={headingRef}
           onSearch={() => setSearching(true)}
+          onGallery={() => setDialog({ kind: 'gallery' })}
         />
         {searching ? (
           <ConversationSearch
@@ -265,7 +323,17 @@ function OpenConversation({
           setComposing={setComposing}
         />
       </div>
-      {dialog?.kind === 'delete' ? (
+      {dropping ? (
+        <p className={styles.dropHere} role="status">
+          <Icon name="paperclip" />
+          Drop files to add them
+        </p>
+      ) : null}
+      {dialog?.kind === 'gallery' ? (
+        <GalleryDialog conversation={conversation} onClose={() => setDialog(null)} onGoTo={goTo} />
+      ) : dialog?.kind === 'viewer' ? (
+        <Viewer items={viewable} start={dialog} onClose={closeDialog} onGoTo={goTo} />
+      ) : dialog?.kind === 'delete' ? (
         <DeleteDialog
           entries={dialog.entries}
           scope={dialog.scope}
@@ -326,19 +394,38 @@ export function ConnectionNote() {
 }
 
 function LiveHeader({
+  onJump,
+  onMessage,
   conversation,
   typing,
   headingRef,
   onSearch,
+  onGallery,
 }: {
   conversation: ConversationView;
   typing: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   onSearch: () => void;
+  onGallery: () => void;
+  onJump: (target: { messageId: string; sequence: number }) => void;
+  onMessage: () => void;
 }) {
   const { announce } = useChat();
   const calls = useCalls();
   const peer = conversation.peer;
+  const startCall = () =>
+    calls
+      ? calls.start(conversation.id, {
+          accountId: peer.accountId,
+          username: peer.username,
+          displayName: peer.displayName,
+        })
+      : announce(unavailable.call);
+  function fromInformation(action: () => void) {
+    setInformationOpen(false);
+    action();
+  }
+  const [informationOpen, setInformationOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -361,7 +448,7 @@ function LiveHeader({
         tabIndex={-1}
         aria-hidden="true"
         data-testid="peer-avatar-button"
-        onClick={() => setProfileOpen(true)}
+        onClick={() => setInformationOpen(true)}
       >
         <Avatar
           name={peer.displayName}
@@ -376,9 +463,9 @@ function LiveHeader({
             type="button"
             className={styles.personTrigger}
             aria-haspopup="dialog"
-            aria-label={`${peer.displayName}, view profile`}
+            aria-label={`${peer.displayName}, conversation information`}
             data-testid="peer-profile-button"
-            onClick={() => setProfileOpen(true)}
+            onClick={() => setInformationOpen(true)}
           >
             {peer.displayName}
           </button>
@@ -414,15 +501,7 @@ function LiveHeader({
           className={styles.actionButton}
           aria-label="Voice call"
           title="Voice call"
-          onClick={() =>
-            calls
-              ? calls.start(conversation.id, {
-                  accountId: peer.accountId,
-                  username: peer.username,
-                  displayName: peer.displayName,
-                })
-              : announce(unavailable.call)
-          }
+          onClick={startCall}
         >
           <Icon name="phone" />
         </button>
@@ -445,7 +524,20 @@ function LiveHeader({
         onClose={() => setMenuOpen(false)}
         selected
         onSearch={onSearch}
+        onGallery={onGallery}
       />
+      {informationOpen && (
+        <ConversationInformation
+          conversation={conversation}
+          close={() => setInformationOpen(false)}
+          profile={() => fromInformation(() => setProfileOpen(true))}
+          message={() => fromInformation(onMessage)}
+          call={() => fromInformation(startCall)}
+          mute={() => fromInformation(() => setMenuOpen(true))}
+          search={() => fromInformation(onSearch)}
+          jump={onJump}
+        />
+      )}
       {profileOpen ? (
         <PersonProfileDialog person={peer} onClose={() => setProfileOpen(false)} />
       ) : null}
@@ -465,7 +557,8 @@ function LiveComposer({
   setComposing: (composing: Composing | null) => void;
 }) {
   const { announce } = useChat();
-  const { send, sendVoice, edit, typingChanged, threads, saveDraft } = useMessenger();
+  const { send, sendVoice, sendMedia, uploads, edit, typingChanged, threads, saveDraft } =
+    useMessenger();
   const [text, setText] = useState(() => conversation.draft?.text ?? '');
   /** What the server and the other devices have: only text that differs is this person's. */
   const synced = useRef(conversation.draft?.text ?? '');
@@ -486,6 +579,15 @@ function LiveComposer({
   const fieldId = useId();
   const emojiId = useId();
   const id = conversation.id;
+  const files = useUploads().filter((item) => item.conversationId === id && !item.messageId);
+  const addFiles = useAddFiles(uploads, id, announce);
+  const [attaching, setAttaching] = useState(false);
+  const attachButton = useRef<HTMLButtonElement>(null);
+  const callPhase = useCalls()?.view?.phase;
+  const inCall = callPhase !== undefined && callPhase !== 'ended';
+  /** The finger is still on the microphone button it started with. */
+  const holding = useRef(false);
+  const holdTimer = useRef<number | undefined>(undefined);
 
   // A message's Edit or Reply hands it over to this composer.
   const draftText = useRef(text);
@@ -555,6 +657,32 @@ function LiveComposer({
   async function submit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     const value = text.trim();
+    if (editing?.kind === 'media') {
+      // A caption may be emptied.
+      if (value !== (editing.text ?? '') && !(await edit(editing, value))) return;
+      setComposing(null);
+      field.current?.focus();
+      return;
+    }
+    if (files.length && !editing) {
+      if (files.some((item) => item.state === 'failed')) {
+        announce('Some files didn’t upload. Retry or remove them first.');
+        return;
+      }
+      stopTyping();
+      sendMedia(
+        id,
+        files.map((item) => item.id),
+        value,
+        replying,
+      );
+      setText('');
+      setComposing(null);
+      restored.current = true;
+      keepDraft('', null);
+      field.current?.focus();
+      return;
+    }
     if (!value) {
       field.current?.focus();
       return;
@@ -591,10 +719,52 @@ function LiveComposer({
       announce('Save or cancel your edit first.');
       return;
     }
+    if (inCall) {
+      announce('You’re in a call. End it to record a voice message.');
+      return;
+    }
     stopTyping();
+    playOnly(null);
     voiceClientId.current = null;
     void voice.start();
   }
+
+  // A call needs the microphone, and nobody records unseen: both keep what was recorded.
+  const recordingStop = voice.stop;
+  const recordingDiscard = voice.discard;
+  useEffect(() => {
+    if (!inCall) return;
+    if (voicePhase === 'starting') recordingDiscard();
+    if (voicePhase !== 'recording') return;
+    recordingStop();
+    announce('Recording stopped because of a call. What you recorded is kept.');
+  }, [announce, inCall, recordingDiscard, recordingStop, voicePhase]);
+  useEffect(() => {
+    if (voicePhase !== 'recording') return;
+    const hidden = () => {
+      if (document.visibilityState !== 'hidden') return;
+      recordingStop();
+      announce('Recording stopped when you left the tab. What you recorded is kept.');
+    };
+    document.addEventListener('visibilitychange', hidden);
+    return () => document.removeEventListener('visibilitychange', hidden);
+  }, [announce, recordingStop, voicePhase]);
+  // Hold to record on a touch screen: letting go opens the preview, it never sends.
+  useEffect(() => {
+    const release = () => {
+      window.clearTimeout(holdTimer.current);
+      if (!holding.current) return;
+      holding.current = false;
+      recordingStop();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => {
+      window.clearTimeout(holdTimer.current);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+  }, [recordingStop]);
 
   function sendRecording() {
     if (voiceSending) return;
@@ -696,6 +866,19 @@ function LiveComposer({
             <Icon name="trash" />
           </button>
           {preview ? (
+            <button
+              type="button"
+              className={styles.composerTool}
+              aria-label="Record again"
+              title="Record again"
+              onClick={startVoice}
+              disabled={voiceSending}
+              data-testid="voice-again"
+            >
+              <Icon name="mic" />
+            </button>
+          ) : null}
+          {preview ? (
             <div className={styles.voicePreview} ref={voiceTools}>
               <VoicePlayer
                 src={preview.url}
@@ -755,7 +938,7 @@ function LiveComposer({
       {editing ? (
         <p className={styles.editing}>
           <Icon name="edit" />
-          Editing message
+          {editing.kind === 'media' ? 'Editing caption' : 'Editing message'}
           <button type="button" onClick={cancelComposing}>
             Cancel
           </button>
@@ -776,19 +959,36 @@ function LiveComposer({
           </button>
         </div>
       ) : null}
+      {files.length && !editing ? (
+        <AttachmentTray items={files} uploads={uploads} conversationId={id} announce={announce} />
+      ) : null}
       <form
         className={styles.composer}
         onSubmit={(event) => void submit(event)}
         data-mode="message"
       >
         <button
+          ref={attachButton}
           type="button"
           className={styles.composerTool}
           aria-label="Attach"
-          onClick={() => announce(unavailable.attach)}
+          aria-haspopup="true"
+          aria-expanded={attaching}
+          onClick={() =>
+            editing ? announce('Save or cancel your edit first.') : setAttaching((value) => !value)
+          }
         >
           <Icon name="paperclip" />
         </button>
+        <AttachMenu
+          anchor={attaching ? attachButton.current : null}
+          onClose={() => setAttaching(false)}
+          onFiles={(chosen, choice) => {
+            void addFiles(chosen, choice);
+            field.current?.focus();
+          }}
+          onVoice={startVoice}
+        />
         <label htmlFor={fieldId} className={styles.visuallyHidden}>
           {editing ? 'Edit message' : 'Message'}
         </label>
@@ -797,7 +997,19 @@ function LiveComposer({
           id={fieldId}
           rows={1}
           value={text}
-          placeholder="Type a message…"
+          data-composer-field
+          placeholder={
+            (files.length && !editing) || editing?.kind === 'media'
+              ? 'Add a caption…'
+              : 'Type a message…'
+          }
+          onPaste={(event) => {
+            const pasted = [...event.clipboardData.files];
+            // Office apps put a picture of the text beside the text: the text wins.
+            if (!pasted.length || editing || event.clipboardData.getData('text/plain')) return;
+            event.preventDefault();
+            void addFiles(pasted);
+          }}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
           onBlur={stopTyping}
@@ -850,6 +1062,15 @@ function LiveComposer({
           className={styles.composerTool}
           aria-label="Voice message"
           onClick={startVoice}
+          onContextMenu={(event) => event.preventDefault()}
+          onPointerDown={(event) => {
+            if (event.pointerType !== 'touch') return;
+            holdTimer.current = window.setTimeout(() => {
+              holding.current = true;
+              startVoice();
+            }, 350);
+          }}
+          data-hold
           data-testid="voice-record"
         >
           <Icon name="mic" />

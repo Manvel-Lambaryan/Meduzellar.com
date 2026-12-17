@@ -219,6 +219,20 @@ export class MessengerController {
     return { ...(await this.tickets.issue(principal)), path: socketPath };
   }
 
+  /** The people the caller blocked (Settings › Privacy & Security). */
+  @Get('messenger/blocks')
+  async blocks(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const principal = await this.principal(req, res);
+    return { items: await this.messenger.blockedPeople(principal) };
+  }
+
+  /** What the caller's own uploads take in storage (Settings › Data & Storage). */
+  @Get('messenger/storage')
+  async storage(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const principal = await this.principal(req, res);
+    return this.messenger.storageUsage(principal);
+  }
+
   @Post('messenger/blocks')
   @HttpCode(204)
   async block(
@@ -352,13 +366,19 @@ export class MessengerController {
     @Req() req: Request,
     @Res() res: Response,
     @Param('id') messageId: string,
+    @Query() query: unknown,
   ): Promise<void> {
     const principal = await this.principal(req, res);
+    const { download } = parse(schemas.mediaQuery, query);
     const { mimeType, data } = await this.messenger.voiceAudio(principal, id(messageId));
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Content-Disposition', 'inline');
+    const extension = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+    res.setHeader(
+      'Content-Disposition',
+      download ? contentDisposition('attachment', `voice-message.${extension}`) : 'inline',
+    );
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     const range = byteRange(req.headers.range, data.length);
     if (range === 'invalid') {

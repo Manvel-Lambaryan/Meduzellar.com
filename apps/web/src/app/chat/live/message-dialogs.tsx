@@ -5,10 +5,11 @@ import { Avatar, toneOf } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import type { ConversationView, MessageView, PinView } from './api';
+import { sizeText } from './files';
 import { quoteText } from './message-list';
 import { bulkLimits, useMessenger } from './messenger-state';
 import { ConfirmDialog, Modal } from './modal';
-import { quoteOf, receiptLabel, receiptOf, type Entry } from './thread';
+import { durationText, quoteOf, receiptLabel, receiptOf, type Entry } from './thread';
 
 /** What can be done with several messages at once; takes the composer's place. */
 export function SelectionBar({
@@ -25,8 +26,8 @@ export function SelectionBar({
   onDelete: () => void;
 }) {
   const visible = entries.filter((entry) => entry.state === 'VISIBLE');
-  const textOnly = visible.length === entries.length && visible.every((e) => e.kind === 'text');
-  const canForward = entries.length > 0 && textOnly && entries.length <= bulkLimits.forward;
+  const canForward =
+    entries.length > 0 && visible.length === entries.length && entries.length <= bulkLimits.forward;
   return (
     <div
       className={styles.selectionBar}
@@ -43,7 +44,7 @@ export function SelectionBar({
           <small>
             {entries.length > bulkLimits.forward
               ? `Up to ${bulkLimits.forward} can be forwarded`
-              : 'Only text can be forwarded'}
+              : 'Deleted messages can’t be forwarded'}
           </small>
         ) : null}
       </p>
@@ -220,6 +221,12 @@ export function InfoDialog({
     ...(entry.mine
       ? [['Status', receiptLabel[receiptOf(entry, conversation)]] as [string, string]]
       : []),
+    ...entry.attachments.map((item): [string, string] => [
+      item.name,
+      `${sizeText(item.size)}${item.width && item.height ? `, ${item.width} × ${item.height}` : ''}${
+        item.durationMs ? `, ${durationText(item.durationMs)}` : ''
+      }`,
+    ]),
     ...(entry.forwardHops ? [['Forwarded', 'Yes'] as [string, string]] : []),
     ...entry.reactions.flatMap((reaction) =>
       reaction.accountIds.map((accountId): [string, string] => [
@@ -231,8 +238,8 @@ export function InfoDialog({
   return (
     <Modal title="Message info" onClose={onClose} testId="info-dialog">
       <dl className={styles.facts}>
-        {rows.map(([label, value]) => (
-          <div key={`${label}:${value}`}>
+        {rows.map(([label, value], index) => (
+          <div key={index}>
             <dt>{label}</dt>
             <dd>{value}</dd>
           </div>

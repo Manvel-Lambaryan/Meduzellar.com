@@ -37,6 +37,7 @@ const message = (sequence: number, patch: Partial<MessageView> = {}): MessageVie
   kind: 'text',
   text: `text ${sequence}`,
   voice: null,
+  attachments: [],
   call: null,
   revision: 1,
   createdAt: new Date(Date.UTC(2026, 11, 8, 10, sequence)).toISOString(),

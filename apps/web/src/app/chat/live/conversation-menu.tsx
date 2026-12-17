@@ -21,6 +21,8 @@ export function ConversationMenu({
   onClose,
   selected,
   onSearch,
+  onGallery,
+  organization,
 }: {
   conversation: ConversationView;
   /** Null while the menu is closed. */
@@ -29,6 +31,8 @@ export function ConversationMenu({
   /** This chat is the one on screen. */
   selected: boolean;
   onSearch?: () => void;
+  onGallery?: () => void;
+  organization?: React.ReactNode;
 }) {
   const router = useRouter();
   const { setPreferences, clearHistory, setBlocked } = useMessenger();
@@ -72,6 +76,11 @@ export function ConversationMenu({
                   Search messages
                 </MenuItem>
               ) : null}
+              {onGallery ? (
+                <MenuItem icon="image" onClick={choose(onGallery)}>
+                  Photos, videos and files
+                </MenuItem>
+              ) : null}
               <MenuItem icon="pin" onClick={prefer({ pinned: !conversation.pinnedAt })}>
                 {conversation.pinnedAt ? 'Unpin chat' : 'Pin chat'}
               </MenuItem>
@@ -101,6 +110,7 @@ export function ConversationMenu({
               <MenuItem icon="archive" onClick={prefer({ archived: !conversation.archived })}>
                 {conversation.archived ? 'Move out of archive' : 'Archive'}
               </MenuItem>
+              {organization}
               <MenuItem icon="shield" onClick={choose(() => setQuestion('privacy'))}>
                 Privacy settings
               </MenuItem>

@@ -138,6 +138,7 @@ test.describe('private messaging (MA-DEC-037)', () => {
               senderAccountId: first.senderAccountId,
               kind: 'text',
               excerpt: first.text,
+              attachment: null,
             },
           },
         },

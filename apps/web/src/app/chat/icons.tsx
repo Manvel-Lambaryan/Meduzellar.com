@@ -149,6 +149,49 @@ const paths = {
     </>
   ),
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  image: (
+    <>
+      <path d="M4 5h16v14H4zM4.5 16.5l4.5-4.5 4 4 2.5-2.5 4 4" />
+      <circle cx="15.5" cy="9" r="1.4" />
+    </>
+  ),
+  music: (
+    <>
+      <path d="M9 17.5V6l10-2v11.5" />
+      <circle cx="6.8" cy="17.5" r="2.2" />
+      <circle cx="16.8" cy="15.5" r="2.2" />
+    </>
+  ),
+  file: <path d="M6.5 3.5h7.5l4 4v13H6.5zM13.5 3.5v4.5H18" />,
+  fileText: (
+    <path d="M6.5 3.5h7.5l4 4v13H6.5zM13.5 3.5v4.5H18M9.5 12h5.5M9.5 14.75h5.5M9.5 17.5h3" />
+  ),
+  filePdf: (
+    <path d="M6.5 3.5h7.5l4 4v13H6.5zM13.5 3.5v4.5H18M9.5 17.5v-5h1.8a1.5 1.5 0 0 1 0 3H9.5" />
+  ),
+  fileTable: (
+    <path d="M6.5 3.5h7.5l4 4v13H6.5zM13.5 3.5v4.5H18M9 12h6.5v5.5H9zM9 14.75h6.5M12.25 12v5.5" />
+  ),
+  fileSlides: <path d="M6.5 3.5h7.5l4 4v13H6.5zM13.5 3.5v4.5H18M9 12h6.5v4H9zM12.25 16v2" />,
+  fileCode: (
+    <path d="M6.5 3.5h7.5l4 4v13H6.5zM13.5 3.5v4.5H18m10.75 12.5-2 2.25 2 2.25m3-4.5 2 2.25-2 2.25" />
+  ),
+  fileZip: (
+    <path d="M6.5 3.5h7.5l4 4v13H6.5zM13.5 3.5v4.5H18M10 4v1.5M10 7.5V9M10 11v1.5M8.75 14.5h2.5v3h-2.5z" />
+  ),
+  download: <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" />,
+  zoomIn: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5M11 8.25v5.5M8.25 11h5.5" />
+    </>
+  ),
+  zoomOut: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5M8.25 11h5.5" />
+    </>
+  ),
   signOut: <path d="M14.5 4.5h-9v15h9M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5" />,
   robot: (
     <>

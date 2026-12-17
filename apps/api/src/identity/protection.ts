@@ -31,6 +31,13 @@ export const limits = {
   cooldown: { points: 1, duration: 60 },
   /** Changes by one marketplace seller. */
   marketplaceWrite: { points: 120, duration: 60 * 60 },
+  /** A person's own settings and password changes (MA-DEC-039). */
+  settingsWrite: { points: 60, duration: 15 * 60 },
+  passwordChange: { points: 5, duration: 15 * 60 },
+  /** Workspace changes by one account (MA-DEC-040). */
+  workspaceWrite: { points: 120, duration: 60 * 60 },
+  /** Support requests by one account. */
+  supportWrite: { points: 10, duration: 60 * 60 },
 } as const;
 
 export type LimitName = keyof typeof limits;

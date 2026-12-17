@@ -5,10 +5,12 @@ import { Avatar, toneOf } from '../avatar';
 import { EmptyState } from '../empty-state';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
-import { voiceUrl, type ConversationView, type ReplyView } from './api';
+import { attachmentUrl, voiceUrl, type ConversationView, type ReplyView } from './api';
 import { EmojiPicker, quickReactions } from './emoji-picker';
+import { attachmentsLabel, fileIcon } from './files';
 import { FloatingMenu, MenuItem, useContextMenu, type MenuAnchor } from './floating-menu';
 import { Highlight } from './highlight';
+import { download, downloadUrl, MessageMedia, PendingMedia } from './media';
 import { useMessenger } from './messenger-state';
 import {
   callLabel,
@@ -37,6 +39,7 @@ export type MessageActions = {
   retry(entry: Entry): void;
   discard(entry: Entry): void;
   open(reply: ReplyView): void;
+  view(entry: Entry, attachmentId: string): void;
 };
 
 /** Calls are records: nothing can be done with them except removing them from one's own view. */
@@ -53,12 +56,15 @@ function dayOf(iso: string): string {
 }
 
 /** One line for a message someone answered or pinned. */
-export function quoteText(quote: Pick<ReplyView, 'state' | 'kind' | 'excerpt'>): string {
+export function quoteText(
+  quote: Pick<ReplyView, 'state' | 'kind' | 'excerpt' | 'attachment'>,
+): string {
   if (quote.state === 'DELETED') return 'Deleted message';
   if (quote.state === 'UNAVAILABLE') return 'Message not available';
   if (quote.kind === 'voice') return 'Voice message';
   if (quote.kind === 'call') return 'Voice call';
-  return (quote.excerpt ?? '').replace(/\s+/g, ' ');
+  const text = (quote.excerpt ?? '').replace(/\s+/g, ' ');
+  return text || (quote.attachment ? attachmentsLabel([quote.attachment]) : '');
 }
 
 const bottomRange = 120;
@@ -392,6 +398,7 @@ const LiveBubble = memo(function LiveBubble(props: BubbleProps) {
           <div
             className={styles.bubble}
             data-deleted={deleted || undefined}
+            data-kind={deleted ? undefined : entry.kind}
             data-pressing={(hasMenu && press.pressing) || undefined}
             {...(hasMenu ? press.handlers : {})}
           >
@@ -426,6 +433,24 @@ const LiveBubble = memo(function LiveBubble(props: BubbleProps) {
                 <Icon name="phone" />
                 <span>{callLabel(callRecord, mine)}</span>
               </p>
+            ) : !deleted && entry.kind === 'media' ? (
+              // While selecting, a press anywhere on the message selects it.
+              <div className={styles.mediaBody} inert={selecting}>
+                {entry.status === 'stored' ? (
+                  <MessageMedia
+                    entry={entry}
+                    name={name}
+                    onView={(attachmentId) => actions.view(entry, attachmentId)}
+                  />
+                ) : (
+                  <PendingMedia entry={entry} onCancel={() => actions.discard(entry)} />
+                )}
+                {entry.text ? (
+                  <p className={styles.text} data-testid="caption">
+                    <Highlight text={entry.text} query={highlight} />
+                  </p>
+                ) : null}
+              </div>
             ) : (
               <p className={styles.text}>
                 {deleted ? (
@@ -538,7 +563,22 @@ function Quote({
   const content = (
     <>
       {author ? <span className={styles.quoteAuthor}>{author}</span> : null}
-      <span className={styles.quoteText}>{quoteText(reply)}</span>
+      <span className={styles.quoteText}>
+        {reply.attachment ? (
+          reply.attachment.thumbnail ? (
+            <img
+              className={styles.quotePicture}
+              src={attachmentUrl(reply.messageId, reply.attachment.id, 'thumbnail')}
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+          ) : (
+            <Icon name={fileIcon(reply.attachment.name)} />
+          )
+        ) : null}
+        {quoteText(reply)}
+      </span>
     </>
   );
   // Nothing to go to when the viewer removed the original for themselves.
@@ -620,7 +660,9 @@ function MessageMenu({
   const [picking, setPicking] = useState(false);
   const picker = useRef<HTMLDivElement>(null);
   const deleted = entry.state === 'DELETED';
-  const text = !deleted && entry.kind === 'text' && entry.text !== null;
+  const text = !deleted && entry.text !== null && entry.text !== '';
+  const media = !deleted && entry.kind === 'media';
+  const file = deleted ? null : downloadUrl(entry);
   const own = entry.reactions.find((reaction) => reaction.mine)?.emoji ?? null;
 
   useEffect(() => {
@@ -665,20 +707,25 @@ function MessageMenu({
               Reply
             </MenuItem>
           ) : null}
-          {entry.mine && text && canSend ? (
+          {entry.mine && (text || media) && canSend ? (
             <MenuItem icon="edit" onClick={choose(() => actions.edit(entry))}>
-              Edit
+              {media ? (text ? 'Edit caption' : 'Add caption') : 'Edit'}
             </MenuItem>
           ) : null}
           {text ? (
-            <>
-              <MenuItem icon="copy" onClick={choose(() => actions.copy(entry))}>
-                Copy
-              </MenuItem>
-              <MenuItem icon="forward" onClick={choose(() => actions.forward(entry))}>
-                Forward
-              </MenuItem>
-            </>
+            <MenuItem icon="copy" onClick={choose(() => actions.copy(entry))}>
+              {media ? 'Copy caption' : 'Copy'}
+            </MenuItem>
+          ) : null}
+          {!deleted ? (
+            <MenuItem icon="forward" onClick={choose(() => actions.forward(entry))}>
+              Forward
+            </MenuItem>
+          ) : null}
+          {file ? (
+            <MenuItem icon="download" onClick={choose(() => download(file))}>
+              Download
+            </MenuItem>
           ) : null}
           {!deleted && (canSend || pinned) ? (
             <MenuItem icon="pin" onClick={choose(() => actions.pin(entry, !pinned))}>
@@ -732,6 +779,7 @@ export function useStableActions(actions: MessageActions): MessageActions {
     retry: (entry) => latest.current.retry(entry),
     discard: (entry) => latest.current.discard(entry),
     open: (reply) => latest.current.open(reply),
+    view: (entry, attachmentId) => latest.current.view(entry, attachmentId),
   }));
   return stable;
 }

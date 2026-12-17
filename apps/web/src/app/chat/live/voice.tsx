@@ -7,6 +7,8 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type RefObject,
+  type SyntheticEvent,
 } from 'react';
 import styles from '../chat.module.css';
 import { Icon } from '../icons';
@@ -74,6 +76,8 @@ export function useVoiceRecorder(announce: (text: string) => void) {
   const [state, setState] = useState<RecorderState>({ phase: 'idle' });
   const session = useRef<Session | null>(null);
   const previewUrl = useRef<string | null>(null);
+  /** Changes when a start is given up while the browser still asks for the microphone. */
+  const turn = useRef(0);
 
   const release = useCallback(() => {
     const current = session.current;
@@ -92,6 +96,7 @@ export function useVoiceRecorder(announce: (text: string) => void) {
   // Leaving the conversation or the page: the microphone never stays on.
   useEffect(
     () => () => {
+      turn.current += 1;
       const current = session.current;
       if (current) {
         current.then = 'discard';
@@ -111,6 +116,7 @@ export function useVoiceRecorder(announce: (text: string) => void) {
       return;
     }
     forgetPreview();
+    const own = (turn.current += 1);
     setState({ phase: 'starting' });
     let stream: MediaStream;
     try {
@@ -118,6 +124,7 @@ export function useVoiceRecorder(announce: (text: string) => void) {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (error) {
+      if (turn.current !== own) return;
       const name = error instanceof DOMException ? error.name : '';
       announce(
         name === 'NotAllowedError' || name === 'SecurityError'
@@ -127,6 +134,11 @@ export function useVoiceRecorder(announce: (text: string) => void) {
             : 'The microphone couldn’t be started. Check that no other app is using it.',
       );
       setState({ phase: 'idle' });
+      return;
+    }
+
+    if (turn.current !== own) {
+      stream.getTracks().forEach((track) => track.stop());
       return;
     }
 
@@ -219,9 +231,13 @@ export function useVoiceRecorder(announce: (text: string) => void) {
       }
     });
     // The track ends when the device is unplugged or permission is revoked mid-recording.
-    stream.getAudioTracks()[0]?.addEventListener('ended', () => {
-      if (recorder.state !== 'inactive') recorder.stop();
-    });
+    // It is muted when the system takes the microphone away, for a phone call for example.
+    for (const interrupted of ['ended', 'mute'])
+      stream.getAudioTracks()[0]?.addEventListener(interrupted, () => {
+        if (recorder.state === 'inactive') return;
+        announce('The microphone stopped. What was recorded is kept.');
+        recorder.stop();
+      });
 
     recorder.start(250);
     setState({ phase: 'recording', elapsedMs: 0, bars: [] });
@@ -265,6 +281,7 @@ export function useVoiceRecorder(announce: (text: string) => void) {
 
   /** Throw the recording away and give the composer back. */
   const discard = useCallback(() => {
+    turn.current += 1;
     const current = session.current;
     if (current && current.recorder.state !== 'inactive') {
       current.then = 'discard';
@@ -291,6 +308,106 @@ function bars(levels: number[], count: number): number[] {
 const speeds = [1, 1.5, 2] as const;
 const playEvent = 'mz-voice-play';
 
+/** Pauses every recording, audio file and video on the page except the one that starts. */
+export const playOnly = (element: HTMLMediaElement | null) =>
+  document.dispatchEvent(new CustomEvent(playEvent, { detail: element }));
+
+/** Pauses this element when another one starts. */
+export function useExclusive(media: RefObject<HTMLMediaElement | null>) {
+  useEffect(() => {
+    const onPlay = (event: Event) => {
+      if ((event as CustomEvent<HTMLMediaElement | null>).detail !== media.current)
+        media.current?.pause();
+    };
+    document.addEventListener(playEvent, onPlay);
+    return () => document.removeEventListener(playEvent, onPlay);
+  }, [media]);
+}
+
+/** Playback of one recording or audio file: the element's props and what the controls need. */
+export function usePlayback(durationMs: number | null) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [found, setFound] = useState(0);
+  const [rate, setRate] = useState<(typeof speeds)[number]>(1);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const seconds = durationMs ? durationMs / 1000 : found;
+  useExclusive(audio);
+
+  useEffect(() => {
+    if (audio.current) audio.current.playbackRate = rate;
+  }, [rate]);
+
+  function seek(to: number) {
+    const value = Math.max(0, Math.min(seconds, to));
+    setPosition(value);
+    const element = audio.current;
+    if (element) element.currentTime = value;
+  }
+
+  async function toggle() {
+    const element = audio.current;
+    if (!element) return;
+    if (!element.paused) {
+      element.pause();
+      return;
+    }
+    // After a failure the same element asks the server again.
+    if (failed) element.load();
+    setFailed(false);
+    if (seconds && position >= seconds - 0.05) seek(0);
+    playOnly(element);
+    try {
+      setLoading(true);
+      element.playbackRate = rate;
+      await element.play();
+    } catch (error) {
+      // An interrupted play() (pause, another recording) is not a failure.
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return {
+    playing,
+    position,
+    seconds,
+    rate,
+    failed,
+    loading,
+    seek,
+    toggle,
+    nextRate: () => setRate(speeds[(speeds.indexOf(rate) + 1) % speeds.length]!),
+    audioProps: {
+      ref: audio,
+      onPlay: () => setPlaying(true),
+      onPause: () => setPlaying(false),
+      onWaiting: () => setLoading(true),
+      onPlaying: () => setLoading(false),
+      onEnded: () => {
+        setPlaying(false);
+        setPosition(seconds);
+      },
+      onTimeUpdate: (event: SyntheticEvent<HTMLAudioElement>) => {
+        const time = event.currentTarget.currentTime;
+        if (Number.isFinite(time)) setPosition(seconds ? Math.min(time, seconds) : time);
+      },
+      onDurationChange: (event: SyntheticEvent<HTMLAudioElement>) => {
+        const { duration } = event.currentTarget;
+        if (Number.isFinite(duration)) setFound(duration);
+      },
+      onError: () => {
+        setPlaying(false);
+        setLoading(false);
+        setFailed(true);
+      },
+    },
+  };
+}
+
 /**
  * Plays one voice recording: play/pause, a waveform that shows progress and seeks on click,
  * drag or arrow keys, the time, and (for stored messages) 1×, 1.5× and 2× speed. Only one
@@ -309,58 +426,11 @@ export function VoicePlayer({
   speed?: boolean;
   label?: string;
 }) {
-  const audio = useRef<HTMLAudioElement>(null);
   const track = useRef<HTMLDivElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [rate, setRate] = useState<(typeof speeds)[number]>(1);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const seconds = durationMs / 1000;
+  const { playing, position, seconds, rate, failed, loading, seek, toggle, nextRate, audioProps } =
+    usePlayback(durationMs);
   const progress = seconds ? Math.min(1, position / seconds) : 0;
   const levels = bars(waveform, 40);
-
-  // Another recording started playing: this one pauses.
-  useEffect(() => {
-    const onPlay = (event: Event) => {
-      if ((event as CustomEvent<HTMLAudioElement>).detail !== audio.current) audio.current?.pause();
-    };
-    document.addEventListener(playEvent, onPlay);
-    return () => document.removeEventListener(playEvent, onPlay);
-  }, []);
-
-  useEffect(() => {
-    if (audio.current) audio.current.playbackRate = rate;
-  }, [rate]);
-
-  async function toggle() {
-    const element = audio.current;
-    if (!element) return;
-    if (!element.paused) {
-      element.pause();
-      return;
-    }
-    setFailed(false);
-    if (position >= seconds - 0.05) seek(0);
-    document.dispatchEvent(new CustomEvent(playEvent, { detail: element }));
-    try {
-      setLoading(true);
-      element.playbackRate = rate;
-      await element.play();
-    } catch (error) {
-      // An interrupted play() (pause, another recording) is not a failure.
-      if (!(error instanceof DOMException && error.name === 'AbortError')) setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function seek(to: number) {
-    const value = Math.max(0, Math.min(seconds, to));
-    setPosition(value);
-    const element = audio.current;
-    if (element) element.currentTime = value;
-  }
 
   function seekFromPointer(event: PointerEvent<HTMLDivElement>) {
     const box = track.current?.getBoundingClientRect();
@@ -387,25 +457,7 @@ export function VoicePlayer({
 
   return (
     <div className={styles.voice} data-playing={playing || undefined} data-testid="voice-player">
-      <audio
-        ref={audio}
-        src={src}
-        preload="metadata"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => {
-          setPlaying(false);
-          setPosition(seconds);
-        }}
-        onTimeUpdate={(event) => {
-          const time = event.currentTarget.currentTime;
-          if (Number.isFinite(time)) setPosition(Math.min(time, seconds));
-        }}
-        onError={() => {
-          setPlaying(false);
-          setFailed(true);
-        }}
-      />
+      <audio {...audioProps} src={src} preload="metadata" />
       <button
         type="button"
         className={styles.voicePlay}
@@ -446,8 +498,8 @@ export function VoicePlayer({
         <p className={styles.voiceMeta}>
           <span data-testid="voice-time">
             {failed
-              ? 'Can’t play this recording'
-              : loading && !playing
+              ? 'Can’t play this. Try again'
+              : loading
                 ? 'Loading…'
                 : durationText((playing || position > 0 ? position : seconds) * 1000)}
           </span>
@@ -456,7 +508,7 @@ export function VoicePlayer({
               type="button"
               className={styles.voiceSpeed}
               aria-label={`Playback speed ${rate}×`}
-              onClick={() => setRate(speeds[(speeds.indexOf(rate) + 1) % speeds.length]!)}
+              onClick={nextRate}
               data-testid="voice-speed"
             >
               {rate}×

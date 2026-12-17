@@ -96,14 +96,20 @@ test.describe('conversation types and permissions', () => {
     await page.goto('/chat');
     await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible();
     await expect(page.getByText(/^Preview/)).toBeVisible();
+    // The chat list holds real chats only; the samples live in the Meduzellar Preview folder.
     const list = page.getByRole('navigation', { name: 'Conversations' }).getByRole('link');
-    await expect(list).toHaveCount(8);
+    await expect(list).toHaveCount(1);
+    await expect(list.filter({ hasText: 'Sample' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'My Folders' }).click();
+    await page.getByRole('button', { name: /Meduzellar Preview/ }).click();
+    await expect(list).toHaveCount(7);
     await expect(list.filter({ hasText: 'Sample' })).toHaveCount(7);
-    await page.getByRole('button', { name: 'Channels', exact: true }).click();
-    await expect(list).toHaveCount(3);
-    await page.getByRole('button', { name: 'All', exact: true }).click();
-    await page.getByLabel('Search conversations').fill('zzz');
-    await expect(page.getByText('No matches')).toBeVisible();
+    // A sample opens at its own address, so a refresh shows it again.
+    await list.filter({ hasText: 'Meduzellar News' }).click();
+    await expect(page).toHaveURL(/\/chat\/meduzellar-news$/);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Meduzellar News', level: 2 })).toBeVisible();
+    await expect(page.getByText(/^Sample conversation for the preview/)).toBeVisible();
   });
 
   test('private chat: calls and more, never Add participant', async ({ page }) => {
@@ -194,7 +200,9 @@ test.describe('conversation types and permissions', () => {
     page,
   }) => {
     await open(page, liveChat.id, liveChat.name);
+    // The header opens the conversation information first; its View Profile opens the card.
     await page.getByTestId('peer-profile-button').click();
+    await page.getByRole('button', { name: 'View Profile' }).click();
     const card = page.getByTestId('person-profile');
     await expect(card.getByRole('heading', { name: liveChat.name })).toBeVisible();
     await expect(card.getByText('@arman')).toBeVisible();
@@ -261,11 +269,17 @@ test.describe('layout', () => {
     isMobile,
   }) => {
     test.skip(!isMobile, 'phone layout');
+    // The list holds real chats; samples are in the preview folder (same back action).
     await page.goto('/chat');
-    await page.getByRole('link', { name: /Meduzellar Team/ }).click();
-    await expect(page.getByRole('heading', { level: 2, name: 'Meduzellar Team' })).toBeVisible();
+    await page.getByRole('link', { name: new RegExp(liveChat.name) }).click();
+    await expect(page.getByRole('heading', { level: 2, name: liveChat.name })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Chats' })).toBeHidden();
     await page.getByRole('link', { name: 'Back to chats' }).click();
+    await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible();
+    await expect(page).toHaveURL(/\/chat$/);
+    await page.goto('/chat/meduzellar-team');
+    await expect(page.getByRole('heading', { level: 2, name: 'Meduzellar Team' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to chats' }).click();
     await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible();
     await expect(page).toHaveURL(/\/chat$/);
   });
@@ -392,9 +406,10 @@ test.describe('people search in Chats', () => {
     await expect(people(page)).toHaveCount(0);
     await field(page).fill('');
     await expect(page.getByTestId('search-results')).toHaveCount(0);
+    // Only the real chat is listed; the samples are in the preview folder.
     await expect(
       page.getByRole('navigation', { name: 'Conversations' }).getByRole('link'),
-    ).toHaveCount(8);
+    ).toHaveCount(1);
   });
 
   test('choosing a person opens the private chat, by account id, without creating on sight', async ({

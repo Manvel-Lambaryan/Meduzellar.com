@@ -4,20 +4,9 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 
-/** A modal dialog in the page only while open; closing it returns focus by itself. */
-export function Modal({
-  title,
-  onClose,
-  children,
-  testId,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-  testId?: string;
-}) {
+/** Opens a `<dialog>` while the component is there, and returns the focus afterwards. */
+export function useModalDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -30,10 +19,29 @@ export function Modal({
       if (before instanceof HTMLElement && before.isConnected) before.focus();
     };
   }, []);
+  return dialog;
+}
+
+/** A modal dialog in the page only while open; closing it returns focus by itself. */
+export function Modal({
+  title,
+  onClose,
+  children,
+  testId,
+  className = '',
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  testId?: string;
+  className?: string | undefined;
+}) {
+  const dialog = useModalDialog();
+  const titleId = useId();
   return (
     <dialog
       ref={dialog}
-      className={styles.dialog}
+      className={`${styles.dialog} ${className}`}
       aria-labelledby={titleId}
       data-testid={testId}
       onClose={(event) => {

@@ -14,10 +14,7 @@ import { fixtureConversations } from './fixtures';
 import type { Conversation, Message, Publication } from './model';
 import styles from './chat.module.css';
 
-/**
- * Where the Chat UI gets its conversations. Today the only source is the development
- * fixtures, so the list is ready at once; `loading` and `error` exist for the real source.
- */
+/** Local presentation state only. Account conversations come from Messenger. */
 export type SourceStatus = 'loading' | 'ready' | 'error';
 
 type ChatState = {
@@ -47,10 +44,34 @@ function now(): string {
 let localCounter = 0;
 const localId = (prefix: string) => `${prefix}-local-${++localCounter}`;
 
-export function ChatProvider({ children }: { children: ReactNode }) {
-  const [conversations, setConversations] = useState<Conversation[]>(fixtureConversations);
+// Only the explicitly opened folder provides a local conversation collection.
+// Its updates never enter the Messenger provider or the account's folder manager.
+export const PreviewContext = createContext<{
+  active: boolean;
+  select: (id: string | null) => void;
+  query: string;
+  search: (query: string) => void;
+} | null>(null);
+
+export function usePreview() {
+  return useContext(PreviewContext);
+}
+
+export function ChatProvider({
+  children,
+  preview = false,
+}: {
+  children: ReactNode;
+  preview?: boolean;
+}) {
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    preview ? fixtureConversations : [],
+  );
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const noticeTimer = useRef<number | undefined>(undefined);
+  // A nested provider (the preview folder) speaks through the app's one live region.
+  const parent = useContext(ChatContext);
+  const parentAnnounce = parent?.announce;
 
   const update = useCallback(
     (id: string, change: (conversation: Conversation) => Conversation) =>
@@ -62,11 +83,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const announce = useCallback((text: string) => {
-    window.clearTimeout(noticeTimer.current);
-    setNotice({ id: Date.now(), text });
-    noticeTimer.current = window.setTimeout(() => setNotice(null), 5000);
-  }, []);
+  const announce = useCallback(
+    (text: string) => {
+      if (parentAnnounce) return parentAnnounce(text);
+      window.clearTimeout(noticeTimer.current);
+      setNotice({ id: Date.now(), text });
+      noticeTimer.current = window.setTimeout(() => setNotice(null), 5000);
+    },
+    [parentAnnounce],
+  );
 
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 
@@ -139,13 +164,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     <ChatContext.Provider value={value}>
       {children}
       {/* One polite live region for every announcement in the app. */}
-      <div role="status" aria-live="polite" className={styles.toasts}>
-        {notice ? (
-          <p key={notice.id} className={styles.toast}>
-            {notice.text}
-          </p>
-        ) : null}
-      </div>
+      {parentAnnounce ? null : (
+        <div role="status" aria-live="polite" className={styles.toasts}>
+          {notice ? (
+            <p key={notice.id} className={styles.toast}>
+              {notice.text}
+            </p>
+          ) : null}
+        </div>
+      )}
     </ChatContext.Provider>
   );
 }
