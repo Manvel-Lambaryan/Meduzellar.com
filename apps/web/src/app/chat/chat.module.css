@@ -1,84 +1,36 @@
 /*
- * Chat shell (DSG-12 preview, references in docs/design/pages/12-messenger/approved-2026-12-07/).
- * One set of semantic variables drives both themes through light-dark(); the theme follows
- * the same saved preference as Welcome and the sign-in pages.
+ * Messaging (PDF section 6). The colours are the signed-in product's own
+ * (components/shell/tokens.module.css); only the names the live chat components use are
+ * mapped here, so their menus and dialogs follow Light, Dark and Midnight with them.
  */
 
 .app {
-  color-scheme: light;
-  --canvas: light-dark(#e9f2fe, var(--midnight-bg-2, #030a1d));
-  --panel: light-dark(#ffffffd1, var(--midnight-glass-strong, #081633c7));
-  --panel-solid: light-dark(#ffffff, var(--midnight-raised, #0a1838));
-  --raised: light-dark(#f1f6fe, var(--midnight-hover, #0f2149));
-  --line: light-dark(#cddcf0, var(--midnight-line, #1d3a6e99));
-  --line-strong: light-dark(#a9c3e6, var(--midnight-line, #2c5395));
-  --ink: light-dark(#0c1f45, var(--midnight-ink, #f2f7ff));
-  --muted: light-dark(#4a5f80, var(--midnight-soft, #a8bcdb));
-  --accent: light-dark(#1557d4, var(--midnight-accent-text, #4c95ff));
-  --accent-fill: #1b62e4;
-  --accent-fill-2: #1d68ea;
-  --on-accent: #ffffff;
-  --focus: light-dark(#0b4ea8, var(--midnight-accent-text, #91e8ff));
-  --online: light-dark(#13853b, #3ad673);
-  --bubble-in: light-dark(#ffffff, var(--midnight-hover, #10234b));
-  --bubble-in-line: light-dark(#d5e2f4, var(--midnight-line, #22417a99));
-  --glow: light-dark(#5b9cff33, var(--midnight-glow, #2f7bff4d));
-  --waves-light: url('/brand/identity/waves-desktop-light.webp');
-  --waves-dark: url('/brand/identity/waves-desktop-dark.webp');
-  --waves: var(--waves-light);
-  --radius: 1.25rem;
-  --gap: 0.75rem;
+  --panel: var(--canvas);
+  --panel-solid: var(--inset);
+  --line-strong: var(--edge-soft);
+  --ink: var(--body);
+  --accent: var(--link);
+  --accent-fill: var(--primary);
+  --accent-fill-2: var(--primary);
+  --on-accent: var(--on-primary);
+  --online: var(--ok);
+  --bubble-in: var(--raised);
+  --bubble-in-line: var(--line);
+  --glow: color-mix(in srgb, var(--primary) 30%, transparent);
+  --radius: 0.75rem;
+  --gap: 0.5rem;
+  --rail-width: 4.7rem;
+  --chat-list-default: 22rem;
 
   display: grid;
-  grid-template-columns: 4.5rem minmax(16.5rem, 18.75rem) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-areas:
-    'header header header'
-    'rail sidebar main';
-  gap: var(--gap);
-  block-size: 100dvh;
-  padding: var(--gap);
-  padding-inline: max(var(--gap), env(safe-area-inset-left))
-    max(var(--gap), env(safe-area-inset-right));
+  flex: 1;
+  grid-template-columns: var(--rail-width) var(--chat-list-default) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'rail sidebar main';
+  min-block-size: 0;
   overflow: hidden;
   color: var(--ink);
-  background:
-    var(--waves) center / cover no-repeat,
-    var(--canvas);
-  font-size: 1rem;
-  line-height: 1.45;
-}
-
-.app[data-theme='dark'] {
-  color-scheme: dark;
-  --waves: var(--waves-dark);
-}
-
-@media (prefers-color-scheme: dark) {
-  .app[data-theme='system'] {
-    color-scheme: dark;
-    --waves: var(--waves-dark);
-  }
-}
-
-/* The root layout copies the saved theme to <html> before first paint; it wins over the OS. */
-:global(html[data-theme='dark']) .app[data-theme='system'] {
-  color-scheme: dark;
-  --waves: var(--waves-dark);
-}
-
-:global(html[data-theme='light']) .app[data-theme='system'] {
-  color-scheme: light;
-  --waves: var(--waves-light);
-}
-
-/* Midnight (MA-DEC-029): the colours come from the --midnight-* tokens in globals.css. */
-:global(html[data-theme='midnight']) .app {
-  color-scheme: dark;
-  --waves: var(--midnight-waves);
-  --accent-fill: var(--midnight-accent);
-  --accent-fill-2: #1f57d6;
-  --bubble-in: var(--midnight-raised);
+  background: var(--canvas);
 }
 
 .app :where(button, input, textarea) {
@@ -98,9 +50,10 @@
   text-decoration: none;
 }
 
-.app :where(svg) {
-  inline-size: 1.375rem;
-  block-size: 1.375rem;
+/* The chat icons carry no size of their own; sized icons (the shell's) keep theirs. */
+.app :where(svg:not([width])) {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
   flex: none;
 }
 
@@ -134,236 +87,37 @@
   transform: none;
 }
 
-/* Glass panels */
-
-.header,
-.rail,
-.sidebar,
-.main {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  backdrop-filter: blur(18px) saturate(1.2);
-  box-shadow: 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .header,
-  .rail,
-  .sidebar,
-  .main {
-    background: var(--panel-solid);
-    backdrop-filter: none;
-  }
-}
-
-/* Header */
-
-.siteBar {
-  /* Above the panels below it: the account menu opens over them. */
-  position: relative;
-  z-index: 3;
-  grid-area: header;
-  min-inline-size: 0;
-  /* Edge to edge, like on every other page. */
-  margin: calc(var(--gap) * -1) calc(var(--gap) * -1) 0;
-}
-
-.header {
-  /* Above the panels below it: its account menu opens over them. */
-  position: relative;
-  z-index: 3;
-  grid-area: header;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  min-block-size: 3.75rem;
-  padding: 0.5rem 0.75rem 0.5rem 1.25rem;
-}
-
-.logo {
-  display: flex;
-  flex: none;
-  align-items: center;
-  border-radius: 0.5rem;
-}
-
-.logo img {
-  inline-size: auto;
-  block-size: 1.875rem;
-}
-
-.previewBadge {
-  flex: none;
-  margin: 0;
-  padding: 0.25rem 0.625rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 99rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-
-.globalSearch {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 0.625rem;
-  max-inline-size: 38rem;
-  min-block-size: 2.75rem;
-  margin-inline: auto;
-  padding-inline: 1rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 99rem;
-  color: var(--muted);
-  background: var(--raised);
-}
-
-.globalSearch:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--glow);
-}
-
-.globalSearch input,
-.sidebarSearch input {
-  flex: 1;
-  min-inline-size: 0;
-  border: 0;
-  color: var(--ink);
-  background: none;
-  outline: none;
-}
-
-.globalSearch input::placeholder,
-.sidebarSearch input::placeholder,
-.composer textarea::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
-.globalSearch kbd {
-  padding: 0.125rem 0.5rem;
-  border-radius: 0.5rem;
-  color: var(--muted);
-  background: var(--panel-solid);
-  font: inherit;
-  font-size: 0.8125rem;
-}
-
-.headerActions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.iconButton,
-.actionButton,
-.newChat {
+.newChat,
+.actionButton {
   display: grid;
+  flex: none;
   place-items: center;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  border-radius: 0.875rem;
-  color: var(--ink);
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border: 1px solid var(--edge-soft) !important;
+  border-radius: 50%;
+  color: var(--soft);
   transition:
     background-color 160ms ease,
-    box-shadow 160ms ease;
+    color 160ms ease;
 }
 
-.iconButton:hover,
+.newChat:hover,
 .actionButton:hover {
+  color: var(--strong);
   background: var(--raised);
 }
 
-/* Account menu */
-
-.account {
-  position: relative;
+.newChat svg,
+.actionButton svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
 }
 
-.accountTrigger {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-block-size: 2.75rem;
-  padding: 0.125rem 0.375rem 0.125rem 0.125rem;
-  border-radius: 99rem;
-}
-
-.accountTrigger:hover {
-  background: var(--raised);
-}
-
-.accountAvatar {
-  position: relative;
-  display: grid;
-  place-items: center;
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  color: var(--on-accent);
-  background: linear-gradient(145deg, #2b74f0, #123c9c);
-}
-
-.chevron {
-  inline-size: 1.125rem !important;
-  block-size: 1.125rem !important;
-  color: var(--muted);
-}
-
-.accountPanel {
-  position: absolute;
-  z-index: 10;
-  inset-block-start: calc(100% + 0.5rem);
-  inset-inline-end: 0;
-  display: grid;
-  gap: 0.25rem;
-  inline-size: 14rem;
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: var(--panel-solid);
-  box-shadow: 0 1rem 2.5rem light-dark(#1d3d7033, #00000080);
-}
-
-.accountPanel[hidden] {
-  display: none;
-}
-
-.accountTitle {
-  margin: 0 0 0.25rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.themeSwitch {
-  display: flex;
-  justify-self: start;
-  margin-block-end: 0.375rem;
-  border: 1px solid var(--line);
-  border-radius: 99rem;
-}
-
-.themeSwitch button {
-  display: grid;
-  place-items: center;
-  min-inline-size: 2.75rem;
-  min-block-size: 2.75rem;
-  border-radius: 99rem;
-}
-
-.themeSwitch svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.themeSwitch button[aria-pressed='true'] {
-  color: var(--on-accent);
-  background: var(--accent-fill);
+.actionButton[aria-pressed='true'] {
+  border-color: transparent !important;
+  color: var(--strong);
+  background: var(--selected);
 }
 
 .menuItem {
@@ -380,150 +134,210 @@
   background: var(--raised);
 }
 
-/* Navigation rail */
+/* Section rail */
 
 .rail {
   grid-area: rail;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 0.75rem 0;
+  min-block-size: 0;
+  padding: 1rem 0.5rem;
   overflow-y: auto;
+  border-inline-end: 1px solid var(--line);
   scrollbar-width: none;
 }
 
 .rail ul {
   display: grid;
-  justify-items: center;
   gap: 0.375rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.railEnd {
-  margin-block-start: 0.75rem !important;
-}
-
-.railItem {
+.app .railItem {
   display: grid;
-  place-items: center;
-  inline-size: 3rem;
-  block-size: 3rem;
-  border-radius: 0.875rem;
-  color: var(--muted);
+  justify-items: center;
+  align-content: center;
+  gap: 0.25rem;
+  min-block-size: 3.5625rem;
+  padding: 0.375rem 0;
+  border-radius: 0.625rem;
+  color: var(--soft);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 0.8125rem;
+  text-align: center;
   transition:
     background-color 160ms ease,
     color 160ms ease;
 }
 
-.railItem:hover {
-  color: var(--ink);
+.app .railItem:hover {
+  color: var(--strong);
   background: var(--raised);
 }
 
-.railItem[aria-current='page'] {
-  color: var(--on-accent);
-  background: linear-gradient(160deg, #2a77f5, #1350d0);
-  box-shadow:
-    0 0 0 1px #6ea8ff66,
-    0 0.375rem 1.25rem var(--glow);
-}
-
-.railItem[aria-disabled='true'] {
-  cursor: default;
+.app .railItem[aria-current='page'] {
+  color: var(--strong);
+  background: var(--selected);
 }
 
 .railLabel {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  padding-inline: 0.125rem;
 }
 
-/* Conversation sidebar */
+/* Chat list */
 
 .sidebar {
   grid-area: sidebar;
   display: flex;
   flex-direction: column;
   min-block-size: 0;
-  padding-block-start: 1rem;
+  padding-block-start: 0.875rem;
   overflow: hidden;
+  border-inline-end: 1px solid var(--line);
 }
 
 .sidebarTop {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding-inline: 1.125rem 0.875rem;
+  gap: 0.4375rem;
+  min-block-size: 2.25rem;
+  padding-inline: 1.1875rem 0.8125rem;
 }
 
 .sidebarTitle {
+  flex: 1;
   margin: 0;
-  font-size: 1.5rem;
-  font-weight: 650;
+  color: var(--strong);
+  font-family: var(--wide);
+  font-size: 1.25rem;
+  font-weight: 600;
   letter-spacing: -0.01em;
-}
-
-.newChat {
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--raised);
-}
-
-.newChat:hover {
-  box-shadow: 0 0 0 3px var(--glow);
 }
 
 .filters {
   display: flex;
-  gap: 0.25rem;
-  margin: 0.75rem 0.75rem 0;
+  gap: 1.125rem;
+  margin: 0.5rem 1.125rem 0 1.1875rem;
   border-block-end: 1px solid var(--line);
 }
 
-.filters button {
-  flex: 1;
-  min-block-size: 2.75rem;
+.app .filters button {
+  min-block-size: 2.5rem;
+  padding-inline: 0.25rem;
   border-block-end: 2px solid transparent;
-  color: var(--muted);
-  font-size: 0.9375rem;
-  transition: color 160ms ease;
-}
-
-.filters button:hover {
-  color: var(--ink);
-}
-
-.filters button[aria-pressed='true'] {
-  border-block-end-color: var(--accent);
-  color: var(--ink);
+  margin-block-end: -1px;
+  color: var(--soft);
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.app .filters button:hover {
+  color: var(--strong);
+}
+
+.app .filters button[aria-pressed='true'] {
+  border-block-end-color: var(--link);
+  color: var(--strong);
 }
 
 .sidebarSearch {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 0.5rem;
-  min-block-size: 2.75rem;
-  margin: 0.75rem;
-  padding-inline: 0.875rem;
-  border: 1px solid var(--line);
-  border-radius: 0.875rem;
-  color: var(--muted);
-  background: var(--raised);
+  gap: 0.625rem;
+  min-block-size: 2.375rem;
+  margin: 0.75rem 0.875rem 0 0.9375rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.5rem;
+  color: var(--soft);
+  background: var(--inset);
 }
 
 .sidebarSearch svg {
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
+  inline-size: 1rem;
+  block-size: 1rem;
 }
 
 .sidebarSearch:focus-within {
-  border-color: var(--accent);
+  border-color: var(--link);
+}
+
+.sidebarSearch input {
+  flex: 1;
+  min-inline-size: 0;
+  border: 0;
+  color: var(--ink);
+  background: none;
+  outline: none;
+}
+
+.sidebarSearch input::placeholder,
+.composer textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* The lists under the search: Unread, the folders and the archive. */
+.lists {
+  display: flex;
+  flex: none;
+  min-inline-size: 0;
+}
+
+.lists:empty {
+  display: none;
+}
+
+.rowCreation {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  margin-block: -0.125rem;
+}
+
+/* "Weekly product sync is happening now" */
+.liveNow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5625rem;
+  min-block-size: 2.1875rem;
+  margin: 0.6875rem 0.875rem 0 0.9375rem;
+  padding-inline: 0.6875rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font-size: 0.8375rem;
+}
+
+.liveNow > span:not(.bars) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app .liveNow a {
+  margin-inline-start: auto;
+  color: var(--link);
+  font-weight: 700;
+}
+
+.app .liveNow a:hover {
+  text-decoration: underline;
+}
+
+.bars {
+  display: inline-flex;
+  gap: 0.1875rem;
+}
+
+.bars i {
+  inline-size: 0.1875rem;
+  block-size: 0.625rem;
+  border-radius: 1px;
+  background: var(--link);
 }
 
 .listScroll,
@@ -533,49 +347,50 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 0 0.5rem 0.75rem;
+  padding: 0 0.3438rem 0.75rem 0.4063rem;
+}
+
+.listScroll,
+.listState {
+  margin-block-start: 0.4375rem;
 }
 
 .list {
   display: grid;
   /* Rows never grow past the sidebar: long previews are cut with an ellipsis instead. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.125rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.item {
+.app .item {
   position: relative;
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-block-size: 4.25rem;
-  padding: 0.5rem 0.625rem;
-  border: 1px solid transparent;
-  border-radius: 1rem;
-  transition:
-    background-color 160ms ease,
-    border-color 160ms ease;
+  min-block-size: 3.75rem;
+  padding: 0.3125rem 0.75rem;
+  border-radius: 0.625rem;
+  transition: background-color 160ms ease;
 }
 
-.item:hover {
+.app .item:hover {
   background: var(--raised);
 }
 
-.item[aria-current='page'] {
-  border-color: #6ea8ff80;
-  color: var(--on-accent);
-  background: linear-gradient(135deg, var(--accent-fill), var(--accent-fill-2));
-  box-shadow: 0 0.5rem 1.5rem var(--glow);
+.app .item[aria-current='page'] {
+  background: var(--selected);
+}
+
+.app .item[aria-current='page'] .itemTime {
+  color: var(--soft);
 }
 
 .itemBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 1;
-  gap: 0.125rem;
   min-inline-size: 0;
 }
 
@@ -583,60 +398,64 @@
 .itemBottom {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
+}
+
+.itemBottom {
+  justify-content: space-between;
 }
 
 .itemName {
   overflow: hidden;
-  font-weight: 600;
+  color: var(--strong);
+  font-weight: 700;
+  line-height: 1.25rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .itemTime {
   flex: none;
+  margin-inline-start: auto;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
 }
 
 .itemPreview {
   overflow: hidden;
-  color: var(--muted);
-  font-size: 0.875rem;
+  color: var(--soft);
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.item[aria-current='page'] :is(.itemTime, .itemPreview) {
-  color: inherit;
+.itemPreview[data-missed] {
+  color: var(--bad);
 }
 
 .unread {
   display: grid;
   flex: none;
   place-items: center;
-  min-inline-size: 1.375rem;
-  block-size: 1.375rem;
-  padding-inline: 0.375rem;
+  min-inline-size: 1.125rem;
+  block-size: 1.125rem;
+  padding-inline: 0.3125rem;
   border-radius: 99rem;
   color: var(--on-accent);
   background: var(--accent-fill);
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 700;
-}
-
-.item[aria-current='page'] .unread {
-  color: #0d3fa8;
-  background: #ffffff;
+  line-height: 1;
 }
 
 .skeletonRow {
   display: block;
-  block-size: 4rem;
-  margin-block-end: 0.375rem;
-  border-radius: 1rem;
-  background: linear-gradient(90deg, var(--raised), var(--panel-solid), var(--raised));
+  block-size: 3.25rem;
+  margin: 0.25rem 0.375rem;
+  border-radius: 0.625rem;
+  background: linear-gradient(90deg, var(--raised), var(--inset), var(--raised));
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -654,51 +473,83 @@
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: 3rem;
-  block-size: 3rem;
-  border: 1px solid #7fb0ff59;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
   border-radius: 50%;
   color: #ffffff;
-  background: linear-gradient(145deg, #2a6fe8, #163f9e);
-  font-size: 1rem;
-  font-weight: 650;
+  background: var(--tone, #1d4378);
+  font-size: 0.8125rem;
+  font-weight: 700;
 }
 
-.avatar[data-tone='1'] {
-  background: linear-gradient(145deg, #2a5bd0, #1b2f7a);
+.avatar[data-tone='blue'] {
+  --tone: #1d4378;
 }
 
-.avatar[data-tone='2'] {
-  background: linear-gradient(145deg, #1d72c9, #104277);
+.avatar[data-tone='navy'] {
+  --tone: #244372;
 }
 
-.avatar[data-tone='3'] {
-  background: linear-gradient(145deg, #3f7cf2, #1a3a8f);
+.avatar[data-tone='azure'] {
+  --tone: #2a4e88;
+}
+
+.avatar[data-tone='teal'] {
+  --tone: #1d666a;
+}
+
+.avatar[data-tone='steel'] {
+  --tone: #2b5a65;
+}
+
+.avatar[data-tone='green'] {
+  --tone: #376651;
+}
+
+.avatar[data-tone='indigo'] {
+  --tone: #4b4e87;
+}
+
+.avatar[data-tone='violet'] {
+  --tone: #53407d;
+}
+
+.avatar[data-tone='plum'] {
+  --tone: #69356d;
+}
+
+.avatar[data-tone='orchid'] {
+  --tone: #66366d;
 }
 
 .avatar[data-size='small'] {
-  inline-size: 2.25rem;
-  block-size: 2.25rem;
-  font-size: 0.8125rem;
+  inline-size: 2rem;
+  block-size: 2rem;
+  font-size: 0.6875rem;
 }
 
 .avatar[data-size='small'] svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.avatar[data-size='large'] {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+}
+
+.avatar svg {
   inline-size: 1.125rem;
   block-size: 1.125rem;
 }
 
-.avatar[data-size='large'] {
-  inline-size: 3.25rem;
-  block-size: 3.25rem;
-}
-
 .presence {
   position: absolute;
-  inset-block-end: 0;
-  inset-inline-end: 0;
+  inset-block-end: -0.0625rem;
+  inset-inline-end: -0.0625rem;
   inline-size: 0.75rem;
   block-size: 0.75rem;
-  border: 2px solid var(--panel-solid);
+  border: 2px solid var(--canvas);
   border-radius: 50%;
   background: var(--online);
 }
@@ -747,8 +598,9 @@
 
 .emptyTitle {
   margin: 0;
-  font-size: 1.125rem;
-  font-weight: 650;
+  color: var(--strong);
+  font-size: 1.0625rem;
+  font-weight: 700;
 }
 
 .emptyText {
@@ -760,7 +612,7 @@
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
-  /* header, sample-data note, messages, composer */
+  /* header, sample-data note or connection note, messages, composer */
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-inline-size: 0;
 }
@@ -768,18 +620,20 @@
 .conversationHeader {
   display: flex;
   align-items: center;
-  gap: 0.875rem;
-  padding: 0.875rem 1rem 0.875rem 1.25rem;
+  gap: 0.75rem;
+  min-block-size: 4rem;
+  padding: 0 1.25rem 0 1.3125rem;
   border-block-end: 1px solid var(--line);
 }
 
 .back {
   display: none;
+  flex: none;
   place-items: center;
   inline-size: 2.75rem;
   block-size: 2.75rem;
-  margin-inline-start: -0.5rem;
-  border-radius: 0.875rem;
+  margin-inline: -0.875rem -0.5rem;
+  color: var(--soft);
 }
 
 .conversationTitle {
@@ -790,8 +644,10 @@
 .conversationTitle h2 {
   margin: 0;
   overflow: hidden;
-  font-size: 1.25rem;
-  font-weight: 650;
+  color: var(--strong);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.25rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -805,35 +661,19 @@
   align-items: center;
   gap: 0.375rem;
   margin: 0;
-  color: var(--muted);
-  font-size: 0.9375rem;
+  color: var(--soft);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
 }
 
 .statusDot {
-  inline-size: 0.5rem;
-  block-size: 0.5rem;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.statusDot[data-online] {
-  background: var(--online);
+  display: none;
 }
 
 .conversationActions {
   display: flex;
   flex: none;
-  gap: 0.5rem;
-}
-
-.actionButton {
-  border: 1px solid var(--line);
-  background: var(--raised);
-}
-
-.actionButton:hover {
-  border-color: var(--line-strong);
-  box-shadow: 0 0 0 3px var(--glow);
+  gap: 0.75rem;
 }
 
 .messages {
@@ -842,7 +682,7 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 1rem clamp(1rem, 3vw, 2rem) 1.5rem;
+  padding: 1.3125rem 1.5rem 1.25rem 1.5625rem;
 }
 
 .messages:focus-visible {
@@ -855,50 +695,63 @@
   margin: 0.625rem 0 0;
   padding: 0.375rem 0.875rem;
   border: 1px dashed var(--line-strong);
-  border-radius: 0.75rem;
+  border-radius: 0.625rem;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   text-align: center;
 }
 
 .day {
   display: flex;
   justify-content: center;
-  margin: 0 0 1rem;
+  margin: 0.375rem 0 0.375rem;
+}
+
+.day:first-child {
+  margin-block-start: 0;
 }
 
 .day span {
-  padding: 0.25rem 0.875rem;
+  padding: 0.1875rem 0.9375rem;
   border: 1px solid var(--line);
   border-radius: 99rem;
-  color: var(--muted);
-  background: var(--raised);
-  font-size: 0.875rem;
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1rem;
 }
 
 .messageList {
   display: grid;
-  gap: 1rem;
+  gap: 0.625rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.messageList > li.day + li {
+  margin-block-start: 0;
+}
+
 .message {
   display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
+  align-items: flex-end;
+  gap: 0.5rem;
 }
 
 .message[data-mine] {
   justify-content: flex-end;
 }
 
+/* One person on each side: the header names them, so private bubbles carry no avatar. */
+.conversation[data-kind='private'] .message > .avatar {
+  display: none;
+}
+
 .bubbleColumn {
   display: grid;
   justify-items: start;
-  gap: 0.25rem;
-  max-inline-size: min(30rem, 78%);
+  gap: 0.3125rem;
+  max-inline-size: min(28rem, 78%);
   min-inline-size: 0;
 }
 
@@ -909,29 +762,28 @@
 .sender {
   margin: 0;
   color: var(--accent);
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 700;
 }
 
 .bubble {
   display: grid;
-  gap: 0.375rem;
-  padding: 0.75rem 1rem 0.5rem;
+  gap: 0.1875rem;
+  padding: 0.625rem 0.875rem 0.5rem;
   border: 1px solid var(--bubble-in-line);
-  border-radius: 1.125rem;
-  border-start-start-radius: 0.375rem;
+  border-radius: 0.875rem;
+  border-end-start-radius: 0.25rem;
   background: var(--bubble-in);
-  box-shadow: 0 0.25rem 1rem light-dark(#2b5aa014, #00000033);
+  line-height: 1.25rem;
   overflow-wrap: anywhere;
 }
 
 .message[data-mine] .bubble {
-  border-color: #6ea8ff80;
-  border-radius: 1.125rem;
-  border-start-end-radius: 0.375rem;
+  border-color: transparent;
+  border-end-start-radius: 0.875rem;
+  border-end-end-radius: 0.25rem;
   color: var(--on-accent);
-  background: linear-gradient(135deg, var(--accent-fill), var(--accent-fill-2));
-  box-shadow: 0 0.5rem 1.5rem var(--glow);
+  background: var(--accent-fill);
 }
 
 .text {
@@ -969,24 +821,25 @@
   justify-content: flex-end;
   gap: 0.375rem;
   margin: 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
 }
 
 .message[data-mine] .meta {
-  color: var(--on-accent);
+  color: #e2ecff;
 }
 
 .receipt {
-  inline-size: 1.125rem !important;
-  block-size: 1.125rem !important;
+  inline-size: 1rem !important;
+  block-size: 1rem !important;
 }
 
 .localTag {
   padding: 0 0.375rem;
   border: 1px dashed currentColor;
   border-radius: 0.375rem;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
 }
 
 .aiTools {
@@ -1121,30 +974,30 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  gap: 0.25rem;
-  margin: 0 clamp(0.75rem, 2vw, 1.25rem) 1rem;
-  padding: 0.375rem 0.375rem 0.375rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 1.5rem;
-  background: var(--raised);
+  gap: 0.5rem;
+  margin: 0 1.25rem 1rem 1.3125rem;
+  padding: 0.4375rem 0.5rem 0.4375rem 0.5rem;
+  border: 1px solid var(--edge-soft);
+  border-radius: 0.875rem;
+  background: var(--inset);
 }
 
 .composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--glow);
+  border-color: var(--link);
 }
 
 .composer textarea {
   flex: 1;
   min-inline-size: 0;
-  min-block-size: 2.75rem;
+  min-block-size: 2.5rem;
   max-block-size: 9rem;
-  padding: 0.6875rem 0.5rem;
+  padding: 0.625rem 0.125rem;
   border: 0;
   background: none;
   outline: none;
   resize: none;
   field-sizing: content;
+  line-height: 1.25rem;
 }
 
 .composer textarea::placeholder {
@@ -1153,37 +1006,44 @@
   white-space: nowrap;
 }
 
-.composerTool {
+.app .composerTool {
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  border-radius: 50%;
-  color: var(--muted);
+  inline-size: 2.25rem;
+  block-size: 2.5rem;
+  border-radius: 0.625rem;
+  color: var(--soft);
 }
 
-.composerTool:hover {
-  color: var(--ink);
-  background: var(--panel);
+.app .composerTool:hover {
+  color: var(--strong);
+  background: var(--raised);
 }
 
-.send {
+.composerTool svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.app .send {
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  border-radius: 50%;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 0.625rem;
   color: var(--on-accent);
-  background: linear-gradient(145deg, #2a77f5, #1350d0);
-  box-shadow: 0 0.375rem 1.25rem var(--glow);
+  background: var(--accent-fill);
 }
 
-.send:hover {
-  box-shadow:
-    0 0 0 3px var(--glow),
-    0 0.375rem 1.25rem var(--glow);
+.app .send:hover {
+  background: var(--primary-hover);
+}
+
+.send svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
 }
 
 .emoji {
@@ -1193,16 +1053,16 @@
 .emojiPanel {
   position: absolute;
   z-index: 5;
-  inset-block-end: calc(100% + 0.5rem);
+  inset-block-end: calc(100% + 0.75rem);
   inset-inline-end: 0;
   display: grid;
   grid-template-columns: repeat(4, 2.75rem);
   gap: 0.25rem;
   padding: 0.5rem;
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: 0.875rem;
   background: var(--panel-solid);
-  box-shadow: 0 1rem 2rem light-dark(#1d3d7033, #00000080);
+  box-shadow: 0 1rem 2rem var(--shadow);
 }
 
 .emojiPanel[hidden] {
@@ -1211,7 +1071,7 @@
 
 .emojiPanel button {
   block-size: 2.75rem;
-  border-radius: 0.75rem;
+  border-radius: 0.625rem;
   font-size: 1.25rem;
 }
 
@@ -1223,12 +1083,12 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  margin: 0 clamp(0.75rem, 2vw, 1.25rem) 1rem;
+  margin: 0 1.25rem 1rem;
   padding: 0.5rem 0.5rem 0.5rem 1.25rem;
-  border: 1px solid var(--line);
-  border-radius: 1.25rem;
+  border: 1px solid var(--edge-soft);
+  border-radius: 0.875rem;
   color: var(--muted);
-  background: var(--raised);
+  background: var(--inset);
 }
 
 .subscription p {
@@ -1237,12 +1097,12 @@
   color: var(--ink);
 }
 
-.subscription button {
+.app .subscription button {
   display: flex;
   flex: none;
   align-items: center;
   gap: 0.375rem;
-  min-block-size: 2.75rem;
+  min-block-size: 2.5rem;
   padding-inline: 1.125rem;
   border: 1px solid var(--accent);
   border-radius: 99rem;
@@ -1250,7 +1110,8 @@
   font-weight: 600;
 }
 
-.subscription button[aria-pressed='false'] {
+.app .subscription button[aria-pressed='false'] {
+  border-color: transparent;
   color: var(--on-accent);
   background: var(--accent-fill);
 }
@@ -1325,100 +1186,127 @@
   background: #1b62e4;
 }
 
-/* Laptop and tablet landscape */
+/* Widths: the list narrows first, the rail goes with the header, then one pane at a time. */
 
-@media (max-width: 75rem) {
-  .previewDetail {
-    display: none;
+@media (max-width: 86rem) {
+  .app {
+    --chat-list-default: 20rem;
   }
 }
 
-@media (max-width: 64rem) {
+/* Tablets: the product's phone bars are on screen, list and conversation side by side. */
+@media (max-width: 63.99rem) {
   .app {
-    grid-template-columns: 4rem minmax(15rem, 16.5rem) minmax(0, 1fr);
-    --gap: 0.5rem;
+    --chat-list-default: 19rem;
+    grid-template-columns: var(--chat-list-default) minmax(0, 1fr);
+    grid-template-areas: 'sidebar main';
   }
 
-  .globalSearch kbd,
+  .rail {
+    display: none;
+  }
+
+  /* Group settings and AI history fold away; they stay in the More menu. */
   .actionButton[data-secondary] {
     display: none;
   }
 }
 
-/*
- * Phone and portrait tablet: the list and the open conversation are separate screens.
- * The list shows the header and a bottom navigation bar; a conversation takes the screen.
- */
+/* Phones: the list and the open conversation are separate screens. */
 @media (max-width: 47.99rem) {
   .app {
-    --waves-light: url('/brand/identity/waves-mobile-light.webp');
-    --waves-dark: url('/brand/identity/waves-mobile-dark.webp');
-    --radius: 1.125rem;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'header'
-      'sidebar'
-      'rail';
-    padding-block: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-bottom));
+    grid-template-areas: 'sidebar';
   }
 
   .app[data-view='conversation'] {
-    grid-template-rows: minmax(0, 1fr);
     grid-template-areas: 'main';
   }
 
   .app[data-view='list'] .main,
-  .app[data-view='conversation'] :is(.header, .siteBar, .rail, .sidebar) {
+  .app[data-view='conversation'] .sidebar {
     display: none;
   }
 
-  .header {
+  .sidebar {
+    padding-block-start: 0.625rem;
+    border: 0;
+  }
+
+  /* The bar above already names the screen; "Chats" stays for assistive technology. */
+  .sidebarTop {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .sidebarSearch {
+    min-block-size: 2.75rem;
+    margin: 0 1rem;
+    padding-inline: 0.875rem;
+    font-size: 0.9375rem;
+  }
+
+  /* One row to swipe: the tabs fill the screen, the lists and folders follow. */
+  .lists {
+    align-items: center;
+    gap: 1rem;
+    margin-block-start: 0.625rem;
+    overflow-x: auto;
+    padding-inline: 1rem;
+    scrollbar-width: none;
+  }
+
+  .filters {
+    flex: 0 0 100%;
     gap: 0.5rem;
-    min-block-size: 3.5rem;
-    padding: 0.375rem 0.375rem 0.375rem 0.875rem;
+    margin: 0;
+    border: 0;
   }
 
-  .logo img {
-    block-size: 1.5rem;
+  .app .filters button,
+  .app .filters button[aria-pressed='true'] {
+    min-block-size: 2rem;
+    margin: 0;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 99rem;
+    font-size: 0.8125rem;
   }
 
-  .previewBadge {
-    padding-inline: 0.5rem;
-    font-size: 0.75rem;
+  .app .filters button[aria-pressed='true'] {
+    border-color: var(--edge);
+    background: var(--selected);
   }
 
-  .globalSearch {
-    display: none;
+  .liveNow {
+    min-block-size: 2.875rem;
+    margin: 0.6875rem 0.75rem 0;
+    border-radius: 0.625rem;
+    font-size: 0.875rem;
   }
 
-  .headerActions {
-    margin-inline-start: auto;
+  .listScroll,
+  .listState {
+    margin-block-start: 0.3125rem;
+    padding-inline: 0;
   }
 
-  .rail {
-    padding: 0.25rem 0.5rem;
-    overflow: visible;
+  .app .item {
+    min-block-size: 4rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0;
   }
 
-  .rail,
-  .rail ul {
-    flex-direction: row;
+  .itemName {
+    font-size: 0.9375rem;
   }
 
-  .rail ul {
-    display: flex;
-    flex: 1;
-    justify-content: space-around;
-  }
-
-  .railEnd {
-    flex: 0 1 auto !important;
-    margin: 0 !important;
-  }
-
-  .rail li:not([data-mobile]) {
-    display: none;
+  .itemPreview {
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
   }
 
   .back {
@@ -1427,44 +1315,85 @@
 
   .conversationHeader {
     gap: 0.625rem;
-    padding: 0.625rem 0.625rem 0.625rem 0.75rem;
+    box-sizing: content-box;
+    min-block-size: 3.3125rem;
+    padding: env(safe-area-inset-top) 0.3125rem 0 1rem;
+  }
+
+  .conversationHeader .avatar,
+  .avatar[data-size='large'] {
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+
+  .conversationTitle p[data-online] {
+    color: var(--ok);
+  }
+
+  .conversationTitle p {
+    display: block;
+    overflow: hidden;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .conversationActions {
-    gap: 0.25rem;
+    gap: 0;
   }
 
-  .actionButton {
-    border-color: transparent;
-    background: none;
+  .app .actionButton {
+    inline-size: 2.875rem;
+    block-size: 2.875rem;
+    border-color: transparent !important;
   }
 
-  .avatar[data-size='large'] {
-    inline-size: 2.5rem;
-    block-size: 2.5rem;
+  .actionButton svg {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
   }
 
-  .conversationTitle h2 {
-    font-size: 1.0625rem;
+  /* Four actions leave the name room. */
+  .conversationActions:has(> :nth-child(4)) .actionButton {
+    inline-size: 2.375rem;
   }
 
-  .conversationTitle p {
-    font-size: 0.8125rem;
+  /* The design's phone order: call, video, then translation. */
+  .actionButton[data-action='translate'] {
+    order: 1;
   }
 
-  /* Room for the name: the avatar is in the list already, and the subtitle stays on one line. */
-  .conversationHeader > .avatar {
+  .actionButton[data-action='details'] {
     display: none;
   }
 
-  .conversationTitle p {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .messages {
+    padding: 1.0625rem 0.75rem 0.75rem;
+  }
+
+  .day span {
+    padding: 0;
+    border: 0;
+  }
+
+  .messageList {
+    gap: 0.5rem;
   }
 
   .bubbleColumn {
-    max-inline-size: 86%;
+    max-inline-size: 82%;
+  }
+
+  .bubble,
+  .message[data-mine] .bubble {
+    border-radius: 1.125rem;
+  }
+
+  .bubble {
+    border-color: transparent;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
   }
 
   .message .avatar[data-size='small'] {
@@ -1475,29 +1404,58 @@
     display: none;
   }
 
+  /* The composer is the bottom bar of an open conversation. */
   .composer {
-    margin-block-end: max(0.75rem, env(safe-area-inset-bottom));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.5rem 0.75rem max(calc(env(safe-area-inset-bottom) - 0.5rem), 0.5rem);
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    border-radius: 0;
   }
 
-  .composerTool[data-optional] {
+  .composer:focus-within {
+    border-color: var(--line);
+  }
+
+  .composer textarea {
+    box-sizing: border-box;
+    min-block-size: 2.75rem;
+    padding: 0.6875rem 1rem;
+    border: 1px solid var(--edge);
+    border-radius: 1.375rem;
+  }
+
+  .composer textarea:focus-visible {
+    border-color: var(--link);
+    outline: none;
+  }
+
+  .app .composerTool,
+  .app .send {
+    inline-size: 2.5rem;
+    block-size: 2.75rem;
+  }
+
+  .composerTool svg {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+
+  /* One action beside the field: the microphone while it is empty, then Send. */
+  .composer[data-mode='message']:not([data-ready]) .send,
+  .composer[data-mode='message'][data-ready] [data-hold],
+  .composer[data-mode='message'] .emoji,
+  .composer[data-mode='message'] [data-optional] {
     display: none;
   }
 
   .subscription {
     flex-wrap: wrap;
+    margin: 0;
     padding-inline-start: 1rem;
-  }
-}
-
-/* Narrowest phones (320 px): the preview label stays; the inactive bell and the chevron go. */
-@media (max-width: 24rem) {
-  .logo img {
-    block-size: 1.25rem;
-  }
-
-  .headerActions .iconButton,
-  .chevron {
-    display: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
   }
 }
 
@@ -1527,17 +1485,6 @@
  * Live private chats (MA-DEC-022): real conversations from the Messenger API. Same tokens as
  * the preview; only the states the preview never had are new here.
  */
-
-.previewTag {
-  flex: none;
-  margin-inline-start: auto;
-  padding: 0 0.375rem;
-  border: 1px dashed var(--line-strong);
-  border-radius: 0.375rem;
-  color: var(--muted);
-  font-size: 0.6875rem;
-  font-weight: 500;
-}
 
 .sidebarNotice {
   display: grid;
@@ -1657,6 +1604,7 @@
   align-self: center;
 }
 
+/* Appears with the pointer or keyboard; on touch screens a long press opens the same menu. */
 .messageMenuButton {
   display: grid;
   place-items: center;
@@ -1664,7 +1612,7 @@
   block-size: 2rem;
   border-radius: 50%;
   color: var(--muted);
-  opacity: 0.35;
+  opacity: 0;
 }
 
 .message:hover .messageMenuButton,
@@ -1703,6 +1651,71 @@
 
 .receiptText:empty {
   display: none;
+}
+
+/* Delivered and seen share the double check; seen is the bright one. */
+.receiptState[data-receipt='delivered'] {
+  opacity: 0.6;
+}
+
+/* A voice message in a bubble: play, the waveform and its length on one line. */
+.message .voice {
+  --voice-rest: color-mix(in srgb, var(--strong) 80%, transparent);
+  --voice-played: var(--link);
+  position: relative;
+  inline-size: auto;
+  min-inline-size: 0;
+  gap: 0.5rem;
+}
+
+.message[data-mine] .voice {
+  --voice-rest: color-mix(in srgb, var(--on-accent) 55%, transparent);
+  --voice-played: var(--on-accent);
+}
+
+.message .voice .voicePlay {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  color: inherit;
+  background: none;
+  box-shadow: none;
+}
+
+.message .voice .voicePlay svg {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  fill: none;
+}
+
+.message .voiceBody {
+  grid-template-columns: 5.5rem auto;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.message .voiceWave {
+  block-size: 1.375rem;
+}
+
+.message .voiceMeta {
+  font-size: 0.8125rem;
+  opacity: 1;
+  white-space: nowrap;
+}
+
+/* The speed appears with playback or the pointer, under the waveform. */
+.message .voice .voiceSpeed {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 2rem;
+  opacity: 0;
+}
+
+.message .voice[data-playing] .voiceSpeed,
+.message .voice[data-started] .voiceSpeed,
+.message:hover .voice .voiceSpeed,
+.message .voice .voiceSpeed:focus-visible {
+  opacity: 1;
 }
 
 .failedTools {
@@ -2039,174 +2052,6 @@
 }
 
 /*
- * Light Messenger ambience (MA-DEC-030): white stays dominant, with ice-blue gradients,
- * soft sapphire light in the corners and the brand waves drifting slowly behind glass.
- * Every value lives in a --lux-* property that exists only in Light, so Dark and Midnight
- * read the fallbacks below, which are their unchanged values.
- */
-.app[data-theme='light'],
-:global(html[data-theme='light']) .app[data-theme='system'] {
-  --lux-on: '';
-  --lux-isolation: isolate;
-  --lux-line: #d3e4fb;
-  --lux-rail: linear-gradient(180deg, #ffffffd9 0%, #f5f9ffcc 55%, #eaf3ffcc 100%);
-  --lux-sidebar:
-    radial-gradient(120% 40% at 0% 100%, #dceaff99, transparent 70%),
-    linear-gradient(180deg, #ffffffe6 0%, #f5f9ffd9 55%, #eaf3ffd1 100%);
-  --lux-main:
-    radial-gradient(50% 42% at 100% 100%, #2563eb17, transparent 70%),
-    radial-gradient(60% 50% at 100% 100%, #b6d5ff8c, transparent 72%),
-    radial-gradient(50% 45% at 0% 100%, #dceaffb3, transparent 72%),
-    radial-gradient(60% 28% at 50% 0%, #ffffffb3, transparent 75%),
-    linear-gradient(165deg, #ffffffbf 0%, #f5f9ffa6 48%, #eaf3ff99 100%);
-  --lux-shadow-rail: 0 0.5rem 1.75rem -0.75rem #2563eb1f, inset 0 1px 0 #ffffff;
-  --lux-shadow-sidebar: 0 0.875rem 2.5rem -1rem #2563eb2e, inset 0 1px 0 #ffffff;
-  --lux-shadow-main:
-    0 1.25rem 3.5rem -1.25rem #2563eb33, 0 0 0 1px #ffffff99 inset, inset 0 1px 0 #ffffff;
-  --lux-hover: linear-gradient(90deg, #eaf3ff, #f5f9ff);
-  --lux-hover-shadow: 0 0.375rem 1.25rem -0.5rem #2563eb33, inset 0 0 0 1px #dceaff;
-  --lux-lift: 0 0.375rem 1rem -0.375rem #2563eb40;
-  --lux-light: lux-light 46s ease-in-out infinite alternate;
-  --lux-waves: lux-waves 70s ease-in-out infinite alternate;
-}
-
-/* Before hydration with no saved theme, the OS decides; Light gets the same ambience. */
-@media (prefers-color-scheme: light) {
-  :global(html:not([data-theme])) .app[data-theme='system'] {
-    --lux-on: '';
-    --lux-isolation: isolate;
-    --lux-line: #d3e4fb;
-    --lux-rail: linear-gradient(180deg, #ffffffd9 0%, #f5f9ffcc 55%, #eaf3ffcc 100%);
-    --lux-sidebar:
-      radial-gradient(120% 40% at 0% 100%, #dceaff99, transparent 70%),
-      linear-gradient(180deg, #ffffffe6 0%, #f5f9ffd9 55%, #eaf3ffd1 100%);
-    --lux-main:
-      radial-gradient(50% 42% at 100% 100%, #2563eb17, transparent 70%),
-      radial-gradient(60% 50% at 100% 100%, #b6d5ff8c, transparent 72%),
-      radial-gradient(50% 45% at 0% 100%, #dceaffb3, transparent 72%),
-      radial-gradient(60% 28% at 50% 0%, #ffffffb3, transparent 75%),
-      linear-gradient(165deg, #ffffffbf 0%, #f5f9ffa6 48%, #eaf3ff99 100%);
-    --lux-shadow-rail: 0 0.5rem 1.75rem -0.75rem #2563eb1f, inset 0 1px 0 #ffffff;
-    --lux-shadow-sidebar: 0 0.875rem 2.5rem -1rem #2563eb2e, inset 0 1px 0 #ffffff;
-    --lux-shadow-main:
-      0 1.25rem 3.5rem -1.25rem #2563eb33, 0 0 0 1px #ffffff99 inset, inset 0 1px 0 #ffffff;
-    --lux-hover: linear-gradient(90deg, #eaf3ff, #f5f9ff);
-    --lux-hover-shadow: 0 0.375rem 1.25rem -0.5rem #2563eb33, inset 0 0 0 1px #dceaff;
-    --lux-lift: 0 0.375rem 1rem -0.375rem #2563eb40;
-    --lux-light: lux-light 46s ease-in-out infinite alternate;
-    --lux-waves: lux-waves 70s ease-in-out infinite alternate;
-  }
-}
-
-.app {
-  isolation: var(--lux-isolation, auto);
-}
-
-/* Drifting sapphire light and a second, slower layer of the brand waves. */
-.app::before,
-.app::after {
-  content: var(--lux-on, none);
-  position: fixed;
-  z-index: -1;
-  pointer-events: none;
-  will-change: transform;
-}
-
-.app::before {
-  inset: -12%;
-  background:
-    radial-gradient(32% 30% at 12% 88%, #2563eb1c, transparent 70%),
-    radial-gradient(36% 34% at 92% 92%, #2563eb24, transparent 70%),
-    radial-gradient(30% 28% at 82% 8%, #b6d5ff73, transparent 70%),
-    radial-gradient(28% 26% at 30% 12%, #dceaffa6, transparent 70%);
-  animation: var(--lux-light, none);
-}
-
-.app::after {
-  inset: -4%;
-  background: var(--waves-light) center / cover no-repeat;
-  opacity: 0.5;
-  animation: var(--lux-waves, none);
-}
-
-@keyframes lux-light {
-  from {
-    transform: translate3d(-2%, 1.5%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(2.5%, -2%, 0) scale(1.06);
-  }
-}
-
-@keyframes lux-waves {
-  from {
-    transform: translate3d(-1.5%, 0.5%, 0) scale(1.02);
-  }
-  to {
-    transform: translate3d(1.5%, -1%, 0) scale(1.05);
-  }
-}
-
-.rail {
-  border-color: var(--lux-line, var(--line));
-  background: var(--lux-rail, var(--panel));
-  box-shadow: var(--lux-shadow-rail, 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059));
-}
-
-.sidebar {
-  border-color: var(--lux-line, var(--line));
-  background: var(--lux-sidebar, var(--panel));
-  box-shadow: var(--lux-shadow-sidebar, 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059));
-}
-
-.main {
-  border-color: var(--lux-line, var(--line));
-  background: var(--lux-main, var(--panel));
-  box-shadow: var(--lux-shadow-main, 0 0.75rem 2.5rem light-dark(#2b5aa01a, #00000059));
-}
-
-.item:not([aria-current='page']):hover {
-  background: var(--lux-hover, var(--raised));
-  box-shadow: var(--lux-hover-shadow, none);
-}
-
-.actionButton:hover,
-.newChat:hover {
-  box-shadow: var(--lux-lift, 0 0 0 3px var(--glow));
-}
-
-.railItem:not([aria-current='page']):hover {
-  box-shadow: var(--lux-lift, none);
-}
-
-/* Phones: the waves layer is the costliest part; keep only the drifting light. */
-@media (max-width: 47.99rem) {
-  .app::after {
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app::before,
-  .app::after {
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .app::after {
-    display: none;
-  }
-
-  .rail,
-  .sidebar,
-  .main {
-    background: var(--panel-solid);
-    backdrop-filter: none;
-  }
-}
-
-/*
  * Voice messages (MA-DEC-035): the recorder replaces the message field inside the same
  * composer; stored recordings play inside the existing bubble. Colours come from the theme
  * tokens above, so Light, Dark and Midnight follow automatically.
@@ -2472,11 +2317,10 @@
 .forwarded {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.375rem;
   margin: 0;
   color: var(--muted);
   font-size: 0.8125rem;
-  font-style: italic;
 }
 
 .forwarded svg,
@@ -2918,8 +2762,9 @@
   color: inherit;
 }
 
+/* Pin and mute sit beside the name; the time keeps the far edge. */
 .itemTop .itemName {
-  flex: 1;
+  flex: 0 1 auto;
 }
 
 .itemMenuButton {
@@ -3268,5 +3113,175 @@
 
   .settings input:checked {
     background: Highlight;
+  }
+}
+
+/*
+ * Light Messenger ambience (MA-DEC-030): white stays dominant, with ice-blue gradients,
+ * soft sapphire light in the corners and the brand waves drifting slowly behind glass.
+ * Every value lives in a --lux-* property that exists only in Light, so Dark and Midnight
+ * read the fallbacks below, which are their unchanged values.
+ */
+.app[data-theme='light'],
+:global(html[data-theme='light']) .app[data-theme='system'] {
+  --lux-on: '';
+  --lux-isolation: isolate;
+  --waves-light: url('/brand/identity/waves-desktop-light.webp');
+  --lux-line: #d3e4fb;
+  --lux-rail: linear-gradient(180deg, #ffffffd9 0%, #f5f9ffcc 55%, #eaf3ffcc 100%);
+  --lux-sidebar:
+    radial-gradient(120% 40% at 0% 100%, #dceaff99, transparent 70%),
+    linear-gradient(180deg, #ffffffe6 0%, #f5f9ffd9 55%, #eaf3ffd1 100%);
+  --lux-main:
+    radial-gradient(50% 42% at 100% 100%, #2563eb17, transparent 70%),
+    radial-gradient(60% 50% at 100% 100%, #b6d5ff8c, transparent 72%),
+    radial-gradient(50% 45% at 0% 100%, #dceaffb3, transparent 72%),
+    radial-gradient(60% 28% at 50% 0%, #ffffffb3, transparent 75%),
+    linear-gradient(165deg, #ffffffbf 0%, #f5f9ffa6 48%, #eaf3ff99 100%);
+  --lux-shadow-rail: 0 0.5rem 1.75rem -0.75rem #2563eb1f, inset 0 1px 0 #ffffff;
+  --lux-shadow-sidebar: 0 0.875rem 2.5rem -1rem #2563eb2e, inset 0 1px 0 #ffffff;
+  --lux-shadow-main:
+    0 1.25rem 3.5rem -1.25rem #2563eb33, 0 0 0 1px #ffffff99 inset, inset 0 1px 0 #ffffff;
+  --lux-hover: linear-gradient(90deg, #eaf3ff, #f5f9ff);
+  --lux-hover-shadow: 0 0.375rem 1.25rem -0.5rem #2563eb33, inset 0 0 0 1px #dceaff;
+  --lux-lift: 0 0.375rem 1rem -0.375rem #2563eb40;
+  --lux-light: lux-light 46s ease-in-out infinite alternate;
+  --lux-waves: lux-waves 70s ease-in-out infinite alternate;
+}
+
+/* Before hydration with no saved theme, the OS decides; Light gets the same ambience. */
+@media (prefers-color-scheme: light) {
+  :global(html:not([data-theme])) .app[data-theme='system'] {
+    --lux-on: '';
+    --lux-isolation: isolate;
+    --waves-light: url('/brand/identity/waves-desktop-light.webp');
+    --lux-line: #d3e4fb;
+    --lux-rail: linear-gradient(180deg, #ffffffd9 0%, #f5f9ffcc 55%, #eaf3ffcc 100%);
+    --lux-sidebar:
+      radial-gradient(120% 40% at 0% 100%, #dceaff99, transparent 70%),
+      linear-gradient(180deg, #ffffffe6 0%, #f5f9ffd9 55%, #eaf3ffd1 100%);
+    --lux-main:
+      radial-gradient(50% 42% at 100% 100%, #2563eb17, transparent 70%),
+      radial-gradient(60% 50% at 100% 100%, #b6d5ff8c, transparent 72%),
+      radial-gradient(50% 45% at 0% 100%, #dceaffb3, transparent 72%),
+      radial-gradient(60% 28% at 50% 0%, #ffffffb3, transparent 75%),
+      linear-gradient(165deg, #ffffffbf 0%, #f5f9ffa6 48%, #eaf3ff99 100%);
+    --lux-shadow-rail: 0 0.5rem 1.75rem -0.75rem #2563eb1f, inset 0 1px 0 #ffffff;
+    --lux-shadow-sidebar: 0 0.875rem 2.5rem -1rem #2563eb2e, inset 0 1px 0 #ffffff;
+    --lux-shadow-main:
+      0 1.25rem 3.5rem -1.25rem #2563eb33, 0 0 0 1px #ffffff99 inset, inset 0 1px 0 #ffffff;
+    --lux-hover: linear-gradient(90deg, #eaf3ff, #f5f9ff);
+    --lux-hover-shadow: 0 0.375rem 1.25rem -0.5rem #2563eb33, inset 0 0 0 1px #dceaff;
+    --lux-lift: 0 0.375rem 1rem -0.375rem #2563eb40;
+    --lux-light: lux-light 46s ease-in-out infinite alternate;
+    --lux-waves: lux-waves 70s ease-in-out infinite alternate;
+  }
+}
+
+.app {
+  isolation: var(--lux-isolation, auto);
+}
+
+/* Drifting sapphire light and a second, slower layer of the brand waves. */
+.app::before,
+.app::after {
+  content: var(--lux-on, none);
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.app::before {
+  inset: -12%;
+  background:
+    radial-gradient(32% 30% at 12% 88%, #2563eb1c, transparent 70%),
+    radial-gradient(36% 34% at 92% 92%, #2563eb24, transparent 70%),
+    radial-gradient(30% 28% at 82% 8%, #b6d5ff73, transparent 70%),
+    radial-gradient(28% 26% at 30% 12%, #dceaffa6, transparent 70%);
+  animation: var(--lux-light, none);
+}
+
+.app::after {
+  inset: -4%;
+  background: var(--waves-light) center / cover no-repeat;
+  opacity: 0.5;
+  animation: var(--lux-waves, none);
+}
+
+@keyframes lux-light {
+  from {
+    transform: translate3d(-2%, 1.5%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(2.5%, -2%, 0) scale(1.06);
+  }
+}
+
+@keyframes lux-waves {
+  from {
+    transform: translate3d(-1.5%, 0.5%, 0) scale(1.02);
+  }
+  to {
+    transform: translate3d(1.5%, -1%, 0) scale(1.05);
+  }
+}
+
+/* The panes let the light through; in Dark and Midnight every fallback keeps them as they are. */
+.rail,
+.sidebar {
+  border-color: var(--lux-line, var(--line));
+}
+
+.rail {
+  background: var(--lux-rail, transparent);
+}
+
+.sidebar {
+  background: var(--lux-sidebar, transparent);
+}
+
+.main {
+  background: var(--lux-main, transparent);
+}
+
+.app .item:not([aria-current='page']):hover {
+  background: var(--lux-hover, var(--raised));
+  box-shadow: var(--lux-hover-shadow, none);
+}
+
+.newChat:hover,
+.actionButton:hover {
+  box-shadow: var(--lux-lift, none);
+}
+
+.app .railItem:not([aria-current='page']):hover {
+  box-shadow: var(--lux-lift, none);
+}
+
+/* Phones: the waves layer is the costliest part; keep only the drifting light. */
+@media (max-width: 47.99rem) {
+  .app::after {
+    animation: none;
+  }
+}
+
+@media (max-width: 42rem), (max-width: 64rem) and (orientation: portrait) {
+  .app[data-theme='light'],
+  :global(html[data-theme='light']) .app[data-theme='system'] {
+    --waves-light: url('/brand/identity/waves-mobile-light.webp');
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app::before,
+  .app::after {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app::after {
+    display: none;
   }
 }

@@ -1,0 +1,283 @@
+/*
+ * The page in miniature. Sizes are drawn for a 358 px wide card (PDF 10.1 on phones) and
+ * follow the card's own width, so the two versions compared side by side shrink with it.
+ */
+.mini {
+  --u: calc(100cqw / 358);
+  container: mini / inline-size;
+  min-inline-size: 0;
+}
+
+.page {
+  display: grid;
+  gap: calc(6 * var(--u));
+  padding: calc(8.5 * var(--u)) calc(12 * var(--u)) calc(12 * var(--u));
+  border: 1px solid var(--line);
+  border-radius: calc(12 * var(--u));
+}
+
+.page img {
+  display: block;
+  object-fit: cover;
+  object-position: top;
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  padding-block-start: calc(2 * var(--u));
+}
+
+.top i {
+  inline-size: calc(70 * var(--u));
+  block-size: calc(8 * var(--u));
+  border-radius: 99px;
+  background: var(--soft);
+  opacity: 0.75;
+}
+
+.top i + i {
+  inline-size: calc(90 * var(--u));
+  background: var(--selected);
+  opacity: 1;
+}
+
+.part {
+  position: relative;
+}
+
+/* The titled parts stand a little apart. */
+.part:is(
+  [data-kind='featured'],
+  [data-kind='collections'],
+  [data-kind='gallery'],
+  [data-kind='text']
+) {
+  padding-block-start: calc(5 * var(--u));
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  block-size: calc(124 * var(--u));
+  padding-inline: calc(14 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background: #030817;
+}
+
+.hero img {
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline-end: 0;
+  block-size: 100%;
+  inline-size: 68%;
+  object-position: center;
+  mask-image: linear-gradient(to right, #0000, #000 45%);
+}
+
+.headline {
+  max-inline-size: 58%;
+  color: #fff;
+  font-family: var(--wide);
+  font-size: calc(13.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.button {
+  margin-block-start: calc(10 * var(--u));
+  padding: calc(6 * var(--u)) calc(9 * var(--u));
+  border-radius: 99px;
+  background: var(--primary);
+  color: #fff;
+  font-size: calc(10 * var(--u));
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.label {
+  display: block;
+  margin-block-end: calc(7 * var(--u));
+  color: var(--soft);
+  font-size: calc(10.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.row {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: calc(8 * var(--u));
+}
+
+.row i,
+.bar {
+  display: block;
+  block-size: calc(18 * var(--u));
+  border-radius: calc(5 * var(--u));
+  background: var(--selected);
+}
+
+.row[data-kind='blocks'] i {
+  block-size: calc(30 * var(--u));
+}
+
+.row[data-kind='covers'] img {
+  inline-size: 100%;
+  block-size: calc(45 * var(--u));
+  border-radius: calc(4 * var(--u));
+}
+
+.row[data-kind='shots'] img {
+  inline-size: 100%;
+  block-size: calc(33 * var(--u));
+  border-radius: calc(4 * var(--u));
+}
+
+.lines {
+  display: grid;
+  gap: calc(5 * var(--u));
+}
+
+.lines i {
+  display: block;
+  inline-size: 100%;
+  block-size: calc(7 * var(--u));
+  border-radius: 99px;
+  background: var(--selected);
+}
+
+.lines i + i {
+  inline-size: 80%;
+}
+
+.picture {
+  inline-size: 100%;
+  block-size: calc(70 * var(--u));
+  border-radius: calc(6 * var(--u));
+}
+
+.faq {
+  display: block;
+  block-size: calc(24 * var(--u));
+  border-block: 1px solid var(--line);
+}
+
+.rule {
+  margin: calc(23 * var(--u)) 0 calc(2 * var(--u));
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.part[data-kind='seller'] .bar {
+  block-size: calc(11 * var(--u));
+}
+
+.part[data-mark] {
+  margin: calc(-4 * var(--u));
+  padding: calc(4 * var(--u));
+  border: max(1px, calc(2 * var(--u))) solid var(--warn);
+  border-radius: calc(10 * var(--u));
+}
+
+.badge {
+  position: absolute;
+  inset-block-start: calc(6 * var(--u));
+  inset-inline-end: calc(6 * var(--u));
+  padding-inline: calc(8 * var(--u));
+  border-radius: 99px;
+  background: var(--warn);
+  color: #241a02;
+  font-size: calc(10.5 * var(--u));
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+/* Compared side by side on desktop, the page is drawn wider and a little flatter. */
+@container mini (min-width: 25rem) {
+  .page {
+    gap: calc(4.9 * var(--u));
+    padding-inline: calc(9.8 * var(--u));
+  }
+
+  .part:is(
+    [data-kind='featured'],
+    [data-kind='collections'],
+    [data-kind='gallery'],
+    [data-kind='text']
+  ) {
+    padding-block-start: calc(3.3 * var(--u));
+  }
+
+  .top i {
+    inline-size: calc(57 * var(--u));
+  }
+
+  .top i + i {
+    inline-size: calc(73 * var(--u));
+  }
+
+  .hero {
+    block-size: calc(101 * var(--u));
+    padding-inline: calc(11.4 * var(--u));
+  }
+
+  .headline {
+    font-size: calc(11.1 * var(--u));
+    line-height: 1.4;
+  }
+
+  .button {
+    padding: calc(5 * var(--u)) calc(7.3 * var(--u));
+    font-size: calc(7.8 * var(--u));
+  }
+
+  .label {
+    font-size: calc(9 * var(--u));
+  }
+
+  .row i,
+  .bar {
+    block-size: calc(14.6 * var(--u));
+  }
+
+  .row[data-kind='blocks'] i {
+    block-size: calc(23 * var(--u));
+  }
+
+  .faq {
+    block-size: calc(19.5 * var(--u));
+  }
+
+  .part[data-mark] {
+    margin: calc(-2.5 * var(--u));
+    padding: calc(1 * var(--u));
+  }
+
+  .badge {
+    inset-block-start: calc(2 * var(--u));
+    inset-inline-end: calc(1.5 * var(--u));
+    padding-inline: calc(6.5 * var(--u));
+    font-size: calc(8.6 * var(--u));
+  }
+
+  .row[data-kind='covers'] img {
+    block-size: calc(43 * var(--u));
+  }
+
+  .row[data-kind='shots'] img {
+    block-size: calc(32 * var(--u));
+  }
+
+  .top i {
+    block-size: calc(7 * var(--u));
+  }
+}

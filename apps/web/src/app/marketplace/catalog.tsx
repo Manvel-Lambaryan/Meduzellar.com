@@ -25,7 +25,12 @@ export function Catalog() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0);
+    const timer = window.setTimeout(() => {
+      // A search can be asked for by the address (`?q=`), as the AI Assistant does.
+      const asked = new URLSearchParams(window.location.search).get('q');
+      if (asked) setQuery(asked.slice(0, 80));
+      void load();
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
 

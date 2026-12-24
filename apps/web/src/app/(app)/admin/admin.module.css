@@ -1,0 +1,294 @@
+/* Administration (PDF 12.8): desktop sizes follow the 1440px reference, phones the 390px one. */
+.page {
+  box-sizing: border-box;
+  max-inline-size: 79.5rem;
+  margin-inline: auto;
+  padding: 1.75rem 1rem 4rem;
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block-end: 1.4375rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.head h1 {
+  margin: 0;
+  color: var(--strong);
+  font-family: var(--wide);
+  font-size: 1.875rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 2.5rem;
+}
+
+.head p {
+  max-inline-size: 40rem;
+  margin: 0.3125rem 0 0;
+  color: var(--soft);
+  line-height: 1.25rem;
+}
+
+.head .restricted {
+  gap: 0.4375rem;
+  min-block-size: 1.75rem;
+  padding-inline: 0.75rem;
+  font-size: 0.75rem;
+}
+
+.badgePhone {
+  display: none;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 57rem) minmax(0, 17.5rem);
+  justify-content: space-between;
+  column-gap: 3rem;
+  padding-block-start: 1.75rem;
+}
+
+.columns h2 {
+  margin: 0;
+  color: var(--strong);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.5rem;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.sectionHead .demo {
+  min-block-size: 1.75rem;
+  padding-inline: 0.6875rem;
+}
+
+.queue {
+  inline-size: 100%;
+  margin-block-start: 0.625rem;
+  border-collapse: collapse;
+}
+
+.queue th {
+  padding: 0 0 0.4375rem;
+  border-block-end: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  text-align: start;
+}
+
+.queue th:nth-child(1) {
+  inline-size: 11.5rem;
+}
+
+.queue th:nth-child(3) {
+  inline-size: 9.9375rem;
+}
+
+.queue th:nth-child(4) {
+  inline-size: 9.6875rem;
+  text-align: end;
+}
+
+.queue td {
+  block-size: 3.5625rem;
+  padding: 0;
+  border-block-end: 1px solid var(--line);
+}
+
+.queue tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.queue td:nth-child(2) {
+  color: var(--strong);
+  font-weight: 700;
+}
+
+.queue td:nth-child(3) {
+  color: var(--soft);
+  font-size: 0.8125rem;
+}
+
+.queue td:nth-child(4) {
+  white-space: nowrap;
+  text-align: end;
+}
+
+.queue td:nth-child(4) > * + * {
+  margin-inline-start: 0.5625rem;
+}
+
+.queue td:nth-child(4) > :last-child {
+  border-color: var(--bad);
+}
+
+.queue .type {
+  min-block-size: 1.6875rem;
+  padding-inline: 0.75rem;
+}
+
+.empty {
+  color: var(--soft);
+}
+
+.audit {
+  margin: 1.5625rem 0 0;
+  color: var(--muted);
+  line-height: 1.25rem;
+}
+
+.chart {
+  margin-block-start: 0.4375rem;
+}
+
+@media (max-width: 63.99rem) {
+  .page {
+    padding: 0 1rem 2rem;
+  }
+
+  .head {
+    display: block;
+    padding: 0.75rem 0 0.625rem;
+    border: 0;
+  }
+
+  .badgePhone {
+    display: block;
+    margin-block-end: 0.375rem;
+  }
+
+  .head .restricted {
+    gap: 0.3125rem;
+    min-block-size: 1.4375rem;
+    padding-inline: 0.75rem;
+  }
+
+  .head p {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+
+  .columns {
+    display: block;
+    padding-block-start: 1.125rem;
+  }
+
+  .sectionHead .demo {
+    min-block-size: 1.3125rem;
+    padding: 0 0.6875rem;
+    font-size: 0.6875rem;
+    line-height: 1.125rem;
+  }
+
+  .queue,
+  .queue tbody {
+    display: block;
+    margin-block-start: 0.4375rem;
+  }
+
+  .queue thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .queue tbody {
+    display: grid;
+    gap: 0.625rem;
+    margin: 0;
+  }
+
+  .queue tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'type waiting'
+      'title title'
+      'actions actions';
+    align-items: center;
+    padding: 0.75rem 0.75rem 0.625rem;
+    border: 1px solid var(--line);
+    border-radius: 0.875rem;
+    background: var(--inset);
+  }
+
+  .queue td {
+    display: block;
+    block-size: auto;
+    border: 0;
+  }
+
+  .queue td:nth-child(1) {
+    grid-area: type;
+  }
+
+  .queue td:nth-child(2) {
+    grid-area: title;
+    margin-block: 0.375rem 0.5625rem;
+    font-size: 0.9375rem;
+  }
+
+  .queue td:nth-child(3) {
+    grid-area: waiting;
+    font-size: 0.75rem;
+  }
+
+  .queue .type {
+    min-block-size: 1.3125rem;
+    padding: 0 0.6875rem;
+    font-size: 0.71875rem;
+    line-height: 1.125rem;
+  }
+
+  .queue td:nth-child(4) {
+    display: grid;
+    grid-area: actions;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5625rem;
+    text-align: center;
+  }
+
+  .queue td:nth-child(4) > * + * {
+    margin: 0;
+  }
+
+  .queue td:nth-child(4) > * {
+    justify-content: center;
+    min-block-size: 2.25rem;
+  }
+
+  .queue td:nth-child(4) > :last-child {
+    border-color: var(--edge);
+  }
+
+  .audit {
+    margin-block-start: 0.4375rem;
+    font-size: 0.8125rem;
+  }
+
+  .columns section + section {
+    margin-block-start: 1rem;
+  }
+
+  .chart {
+    margin-block-start: 0.6875rem;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: var(--inset);
+  }
+}

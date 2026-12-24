@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Avatar, toneOf } from '../avatar';
+import { Avatar } from '../avatar';
 import { EmptyState } from '../empty-state';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
@@ -393,7 +393,7 @@ const LiveBubble = memo(function LiveBubble(props: BubbleProps) {
             onChange={() => actions.select(entry)}
           />
         ) : null}
-        {mine ? null : <Avatar name={name} size="small" tone={toneOf(name)} />}
+        {mine ? null : <Avatar name={name} size="small" />}
         <div className={styles.bubbleColumn}>
           <div
             className={styles.bubble}
@@ -470,7 +470,11 @@ const LiveBubble = memo(function LiveBubble(props: BubbleProps) {
               {entry.editedAt && !deleted ? <span>edited</span> : null}
               <time dateTime={entry.createdAt}>{time}</time>
               {receipt ? (
-                <span className={styles.receiptState} data-receipt={receipt}>
+                <span
+                  className={styles.receiptState}
+                  data-receipt={receipt}
+                  title={receiptLabel[receipt]}
+                >
                   <Icon
                     name={
                       receipt === 'delivered' || receipt === 'seen'
@@ -483,13 +487,11 @@ const LiveBubble = memo(function LiveBubble(props: BubbleProps) {
                   />
                   <span className={styles.visuallyHidden}>{receiptLabel[receipt]}</span>
                   <span aria-hidden="true" className={styles.receiptText}>
-                    {receipt === 'seen'
-                      ? 'Seen'
-                      : receipt === 'failed'
-                        ? 'Not sent'
-                        : receipt === 'retrying'
-                          ? 'Trying again'
-                          : ''}
+                    {receipt === 'failed'
+                      ? 'Not sent'
+                      : receipt === 'retrying'
+                        ? 'Trying again'
+                        : ''}
                   </span>
                 </span>
               ) : null}

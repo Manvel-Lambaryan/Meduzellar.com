@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { fixtureConversations } from './fixtures';
+import { fixtureConversations, personSamples, savedMessages } from './fixtures';
 import type { Conversation, Message, Publication } from './model';
 import styles from './chat.module.css';
 
@@ -65,7 +65,7 @@ export function ChatProvider({
   preview?: boolean;
 }) {
   const [conversations, setConversations] = useState<Conversation[]>(() =>
-    preview ? fixtureConversations : [],
+    preview ? [savedMessages, ...fixtureConversations, ...personSamples] : [],
   );
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const noticeTimer = useRef<number | undefined>(undefined);

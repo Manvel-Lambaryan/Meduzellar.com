@@ -430,7 +430,7 @@ export function VoicePlayer({
   const { playing, position, seconds, rate, failed, loading, seek, toggle, nextRate, audioProps } =
     usePlayback(durationMs);
   const progress = seconds ? Math.min(1, position / seconds) : 0;
-  const levels = bars(waveform, 40);
+  const levels = bars(waveform, 22);
 
   function seekFromPointer(event: PointerEvent<HTMLDivElement>) {
     const box = track.current?.getBoundingClientRect();
@@ -456,7 +456,12 @@ export function VoicePlayer({
   }
 
   return (
-    <div className={styles.voice} data-playing={playing || undefined} data-testid="voice-player">
+    <div
+      className={styles.voice}
+      data-playing={playing || undefined}
+      data-started={position > 0 || undefined}
+      data-testid="voice-player"
+    >
       <audio {...audioProps} src={src} preload="metadata" />
       <button
         type="button"

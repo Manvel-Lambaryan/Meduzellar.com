@@ -1,154 +1,197 @@
 'use client';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { SiteHeader } from '../../components/site-header/site-header';
+
+import { useEffect, useRef } from 'react';
+import type { AccountStatus } from '../(auth)/api';
+import { useMe } from '../../components/shell/account';
+import { useAppliedTheme } from '../../components/shell/applied-theme';
+import { AppShell } from '../../components/shell/app-shell';
+import { Icon } from '../../components/shell/icons';
+import { Avatar } from '../../components/shell/ui';
 import { ThemeProvider, useTheme } from '../../components/theme/theme';
-import { NavigationRail } from '../chat/navigation-rail';
-import { ChatProvider } from '../chat/chat-state';
-import { Icon } from '../chat/icons';
-import shell from '../chat/chat.module.css';
-import { office, personal } from './catalog';
-import { SettingsCard, type Draft } from './controls';
+import { organization } from '../../demo/organization';
+import { sampleDevices, settingsStore } from '../../demo/settings';
+import { AccountPanel } from './account';
+import { Appearance, themeCards } from './appearance';
+import { Connected } from './connected';
+import { Help } from './help';
+import { PersonalInfo } from './info';
+import { Language } from './language';
+import { NotificationSettings } from './notifications';
+import { Office, officeTitle } from './office';
+import { SampleOffice } from './office-sample';
+import { Organization } from './organization';
+import { Loading, Problem } from './parts';
+import { Plan } from './plan';
+import { Privacy } from './privacy';
+import { personalPages, useRoute, type PersonalId, type Route } from './routes';
+import { Security } from './security';
+import { Sessions } from './sessions';
+import { useSource, type Account } from './source';
 import s from './settings.module.css';
 
-function subscribe(listener: () => void) {
-  window.addEventListener('hashchange', listener);
-  return () => window.removeEventListener('hashchange', listener);
-}
-function SettingsLayout() {
+const panels: Record<PersonalId, (account: Account) => React.ReactNode> = {
+  info: (account) => <PersonalInfo account={account} />,
+  account: (account) => <AccountPanel account={account} />,
+  privacy: (account) => <Privacy account={account} />,
+  security: (account) => <Security account={account} />,
+  appearance: () => <Appearance />,
+  notifications: (account) => <NotificationSettings account={account} />,
+  connected: (account) => <Connected account={account} />,
+  language: (account) => <Language account={account} />,
+  sessions: (account) => <Sessions account={account} />,
+  organization: (account) => <Organization account={account} />,
+  plan: (account) => <Plan account={account} />,
+  help: () => <Help />,
+};
+
+/** The start page of phones: every screen with a line about it. */
+function Index({ sample }: { sample: boolean }) {
+  const me = useMe();
+  const signedIn = sampleDevices.desk.length - settingsStore.use().signedOut.length;
   const { theme } = useTheme();
-  const hash = useSyncExternalStore(
-    subscribe,
-    () => location.hash.slice(1),
-    () => '',
-  );
-  const [context, id] = hash.split('/');
-  // A fragment selects a mock screen only. The header does not expose workspace entitlements.
-  const work = context === 'office';
-  const group = work ? 'office' : 'personal';
-  const pages = work ? office : personal;
-  const selected = pages.find((p) => p.id === (work && id === 'governance' ? 'capacity' : id));
-  const page = selected ?? pages[0]!;
-  const [drafts, update] = useState<Record<string, Draft>>({});
-  const [queries, search] = useState<Record<string, string>>({});
-  const query = queries[group] ?? '';
-  const draft = drafts[page.id] ?? {};
-  const dirty = Object.keys(draft).length > 0;
-  const visible = pages.filter((p) =>
-    [p.title, p.description, ...p.cards.flatMap((c) => [c.title, ...c.fields.map((f) => f.label)])]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.toLowerCase().trim()),
-  );
-  const main = useRef<HTMLElement>(null);
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const el = selected ? main.current : nav.current;
-    if (el && hash) {
-      el.scrollTop = 0;
-      if (selected)
-        nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
-      el.focus({ preventScroll: true });
-    }
-  }, [hash, selected]);
-  function change(key: string, value: string, initial: string) {
-    const next = { ...draft, [key]: value };
-    if (value === initial) delete next[key];
-    update({ ...drafts, [page.id]: next });
-  }
+  const current = useAppliedTheme(theme);
+  const org = organization.use();
+  const name = me === 'loading' ? '' : (me.name ?? 'Your account');
+  const lines: Record<Exclude<PersonalId, 'info'>, string> = {
+    account: 'Workspaces, export, closure',
+    privacy: 'Who sees your profile and CV',
+    security: 'Two-step sign-in, password',
+    appearance: themeCards.find((card) => card.id === current)?.name ?? '',
+    notifications: 'What reaches you',
+    connected: 'GitHub, LinkedIn',
+    language: 'English',
+    sessions: sample ? `${signedIn} ${signedIn === 1 ? 'device' : 'devices'}` : 'Devices signed in',
+    organization: sample ? `${org.name} members` : 'Members and roles',
+    plan: 'Free plan',
+    help: 'Questions and support tickets',
+  };
   return (
-    <div
-      className={[shell.app, s.layout].join(' ')}
-      data-theme={theme ?? 'system'}
-      data-view="list"
-    >
-      <div className={shell.siteBar}>
-        <SiteHeader />
-      </div>
-      <NavigationRail />
-      <nav ref={nav} aria-label="Settings" tabIndex={-1} className={s.nav} data-open={!!selected}>
-        <h1>
-          <Icon name="settings" />
-          Settings
-        </h1>
-        <p className={s.context}>{work ? 'Office · Development preview' : 'Personal settings'}</p>
-        <label className={s.search}>
-          <Icon name="search" />
-          <input
-            aria-label="Search settings"
-            placeholder="Search settings"
-            type="search"
-            value={query}
-            onChange={(e) => search({ ...queries, [group]: e.target.value })}
+    <ul className={s.index}>
+      <li>
+        <a href="#personal/info" className={s.indexPerson}>
+          <Avatar
+            face={{ initials: me === 'loading' ? '' : me.initials, tone: 'blue' }}
+            size={56}
           />
-        </label>
-        {visible.map((p) => (
-          <a
-            className={s.category}
-            key={p.id}
-            href={'#' + group + '/' + p.id}
-            aria-current={p === page ? 'page' : undefined}
-          >
-            <Icon name={p.icon} />
-            {p.title}
-            {Object.keys(drafts[p.id] ?? {}).length > 0 && (
-              <span title="Unsaved preview" aria-label="Unsaved preview">
-                ●
-              </span>
-            )}
-          </a>
-        ))}
-        {!visible.length && <p>No matching settings</p>}
-        {work ? (
-          <a className={s.previewLink} href="#personal">
-            Exit Office preview
-          </a>
-        ) : process.env.NODE_ENV === 'development' ? (
-          <a className={s.previewLink} href="#office/workspace">
-            Office development preview ↗
-          </a>
-        ) : null}
-      </nav>
-      <main tabIndex={-1} ref={main} className={s.main} data-open={!!selected}>
-        <a className={s.back} href={'#' + group}>
-          <Icon name="back" />
-          All settings
+          <span>
+            <strong>{name}</strong>
+            <span>Personal info and professional profile</span>
+          </span>
+          <Icon name="chevronRight" size={16} />
         </a>
-        <div className={s.heading}>
-          <span className={s.tile}>
-            <Icon name={page.icon} />
-          </span>
-          <div>
-            <small>{work ? 'Office · Development preview' : 'Personal settings'}</small>
-            <h1>{page.title}</h1>
-            <p>{page.description}</p>
-          </div>
-        </div>
-        <div className={s.bar}>
-          <span role="status">
-            <Icon name="info" />
-            {dirty ? 'Unsaved preview' : 'Preview mode'} · Changes reset on reload.
-            {page.cards.some((c) => c.live) && ' Cards marked Live are saved to your account.'}
-          </span>
-          <button disabled={!dirty} onClick={() => update({ ...drafts, [page.id]: {} })}>
-            <Icon name="refresh" />
-            {page.id === 'appearance' ? 'Reset to Default' : 'Reset preview'}
-          </button>
-        </div>
-        <div className={s.cards} data-page={page.id} key={page.id}>
-          {page.cards.map((card) => (
-            <SettingsCard key={card.title} {...{ card, draft, change }} />
-          ))}
-        </div>
-      </main>
-    </div>
+      </li>
+      {personalPages.slice(1).map((page) => (
+        <li key={page.id} data-gap={page.id === 'plan' || undefined}>
+          <a href={`#personal/${page.id}`}>
+            <Icon name={page.icon} size={20} />
+            <span>
+              <strong>{page.label}</strong>
+              <span>{lines[page.id as Exclude<PersonalId, 'info'>]}</span>
+            </span>
+            <Icon name="chevronRight" size={16} />
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
+
+function SideNav({ current }: { current: PersonalId }) {
+  return (
+    <nav className={s.side} aria-label="Settings">
+      <p>Personal settings</p>
+      <ul>
+        {personalPages.map((page) => (
+          <li key={page.id} data-gap={page.id === 'plan' || undefined}>
+            <a
+              href={`#personal/${page.id}`}
+              aria-current={page.id === current ? 'page' : undefined}
+            >
+              <Icon name={page.icon} />
+              {page.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+const keyOf = (route: Route) => (route.kind === 'index' ? '' : `${route.kind}/${route.id}`);
+
+function SettingsScreen() {
+  const route = useRoute();
+  const status = useSource<AccountStatus>('/api/v1/auth/account');
+  const panel = useRef<HTMLDivElement>(null);
+  const key = keyOf(route);
+  const shown = useRef<string | null>(null);
+
+  // A newly chosen screen starts at its top, with focus on it.
+  useEffect(() => {
+    if (shown.current !== null && shown.current !== key) {
+      window.scrollTo(0, 0);
+      (panel.current ?? document.getElementById('content'))?.focus({ preventScroll: true });
+    }
+    shown.current = key;
+  }, [key]);
+
+  const page = route.kind === 'personal' ? route.id : 'info';
+  const wide = route.kind === 'personal' && (route.id === 'plan' || route.id === 'help');
+  const title =
+    route.kind === 'index'
+      ? 'Personal Settings'
+      : route.kind === 'office'
+        ? officeTitle(route.id)
+        : personalPages.find((item) => item.id === route.id)!.label;
+
+  const account: Account | null =
+    status.state.kind === 'live'
+      ? { kind: 'live', status: status.state.data, reload: status.reload }
+      : status.state.kind === 'sample'
+        ? { kind: 'sample' }
+        : null;
+
+  // The organization screens of the preview account bring their own header and bars.
+  if (route.kind === 'office' && account?.kind === 'sample') return <SampleOffice id={route.id} />;
+
+  return (
+    <AppShell
+      title={title}
+      back={route.kind === 'index' ? '/home' : '/settings'}
+      backToLast={route.kind === 'index'}
+      bare
+    >
+      <div
+        className={s.frame}
+        data-view={route.kind}
+        data-wide={wide || route.kind === 'office' || undefined}
+      >
+        {!wide && route.kind !== 'office' && <SideNav current={page} />}
+        {route.kind === 'index' && <Index sample={account?.kind === 'sample'} />}
+        <div key={key} ref={panel} className={s.panel} data-page={page} tabIndex={-1}>
+          {status.state.kind === 'error' ? (
+            <Problem
+              error={status.state.error}
+              status={status.state.status}
+              retry={status.reload}
+            />
+          ) : !account ? (
+            <Loading />
+          ) : route.kind === 'office' ? (
+            <Office id={route.id} />
+          ) : (
+            panels[page](account)
+          )}
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+
 export default function Settings() {
   return (
     <ThemeProvider>
-      <ChatProvider>
-        <SettingsLayout />
-      </ChatProvider>
+      <SettingsScreen />
     </ThemeProvider>
   );
 }

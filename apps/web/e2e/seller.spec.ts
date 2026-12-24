@@ -61,33 +61,54 @@ async function sellerApi(page: Page) {
   return sent;
 }
 
-test('a seller creates a draft, edits it and finds it in the list', async ({ page }) => {
+// The approved seller screens (MA-DEC-041) replace the single form with a four-step wizard.
+test('a seller creates a draft, edits it and finds it in the list', async ({ page }, info) => {
   const sent = await sellerApi(page);
+  const save = () => page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  // Desktop lists the steps in a side rail; phones number short names across the top.
+  const step = (name: string | RegExp) =>
+    page.getByRole('button', { name }).locator('visible=true').click();
+  const phone = info.project.name.includes('mobile');
   await page.goto('/seller');
-  await expect(page.getByText('You have no products yet.')).toBeVisible();
-  await page.getByRole('link', { name: 'Create your first product' }).click();
+  await expect(page.getByText('You have no products yet.').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Create your first product' }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New product' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Save as Draft' }).click();
-  await expect(page.getByRole('status')).toHaveText('Give the product a name (3+ characters).');
+  await save();
+  // The app frame keeps its own, empty status region for toasts.
+  const said = page.getByRole('status').filter({ hasText: /./ });
+  await expect(said).toHaveText('Give the product a name (3+ characters).');
+  await step(phone ? /^2 Files$/ : 'Files and media');
   await expect(page.getByRole('button', { name: 'Save draft to choose files' })).toHaveCount(2);
-  await page.getByLabel('Product Title').fill('Sapphire UI kit');
+  await step(phone ? /^1 Details$/ : 'Details');
+  await page.getByLabel('Product name').fill('Sapphire UI kit');
   await page.getByLabel('Category').selectOption('templates');
-  await page.getByLabel('Price (USD)').fill('49,5');
   await page.getByRole('checkbox', { name: 'Software Development' }).check();
-  await page.getByLabel('License Type').selectOption('commercial');
   await page.getByLabel('Tags (press Enter to add)').fill('ui');
   await page.getByLabel('Tags (press Enter to add)').press('Enter');
-  await page.getByRole('button', { name: 'Save as Draft' }).click();
-  await page.waitForURL('/seller/products/p1');
+  await step(phone ? /^3 Licence$/ : 'Price and licence');
+  await page.getByLabel('Price (USD)').fill('49,5');
+  await page.getByLabel('Licence').selectOption('commercial');
+  await save();
+  await page.waitForURL(/\/seller\/products\/p1(\?step=\d)?$/);
   expect(sent[0]).toMatchObject({ priceMinor: 4950, fields: ['software'], type: 'templates' });
   expect(sent[0]?.details).toMatchObject({ license: 'commercial', tags: ['ui'] });
 
-  await page.getByLabel('Product Title').fill('Sapphire UI kit 2');
-  await page.getByRole('button', { name: 'Save Draft' }).click();
-  await expect(page.getByRole('status')).toHaveText('Draft saved.');
-  await page.getByRole('button', { name: 'Account' }).click();
-  await page.getByRole('link', { name: 'My products', exact: true }).click();
-  await expect(page.getByRole('link', { name: /Sapphire UI kit 2.*\$49\.50/ })).toBeVisible();
+  await step(phone ? /^1 Details$/ : 'Details');
+  await page.getByLabel('Product name').fill('Sapphire UI kit 2');
+  await save();
+  await expect(said).toHaveText('Draft saved.');
+  // The phone editor is a focused screen: it goes back to the list. Desktop keeps the menu.
+  if (phone) await page.getByRole('link', { name: 'Back', exact: true }).click();
+  else {
+    await page.getByRole('button', { name: 'Account' }).click();
+    await page
+      .getByTestId('account-menu')
+      .getByRole('link', { name: /^My Products/ })
+      .click();
+  }
+  const row = page.getByRole('listitem').filter({ hasText: 'Sapphire UI kit 2' });
+  await expect(row).toContainText('$49.50');
 });
 
 test('an account that may not sell is told so and stays on the page', async ({ page }) => {
@@ -103,7 +124,7 @@ for (const scheme of ['light', 'dark', 'midnight'] as const) {
     await sellerApi(page);
     await setColorScheme(page, scheme);
     await page.goto('/seller/products/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'Add Product' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'New product' })).toBeVisible();
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
       .analyze();
@@ -275,7 +296,7 @@ test('a refused archive shows why and stays unstored', async ({ page }) => {
   await page.route('**/api/v1/marketplace/seller/products/p1/uploads', (route) =>
     route.fulfill({ json: { mode: 'inline' } }),
   );
-  await page.goto('/seller/products/p1');
+  await page.goto('/seller/products/p1?step=2');
   await page
     .getByLabel('Code archive (ZIP, up to 50 MB)')
     .setInputFiles({ name: 'kit.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') });
@@ -285,11 +306,19 @@ test('a refused archive shows why and stays unstored', async ({ page }) => {
   expect(axe.violations).toEqual([]);
 });
 
-test('the top bar shows whether this browser is signed in', async ({ page }) => {
+test('the top bar shows whether this browser is signed in', async ({ page }, info) => {
   await sellerApi(page);
   await page.goto('/seller');
-  await page.getByRole('button', { name: 'Account' }).click();
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  if (info.project.name.includes('mobile'))
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .last()
+      .getByRole('button', { name: 'Menu' })
+      .click();
+  else await page.getByRole('button', { name: 'Account' }).click();
+  await expect(
+    page.getByTestId('account-menu').getByRole('button', { name: 'Sign Out' }),
+  ).toBeVisible();
 });
 
 test('a seller opens a shop and visitors see its products', async ({ page }) => {

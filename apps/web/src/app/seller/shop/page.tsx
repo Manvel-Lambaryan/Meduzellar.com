@@ -1,9 +1,15 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { Suspense } from 'react';
 import '../../barev/welcome-theme.css';
-import { ShopEditor } from '../shop-editor';
+import { ShopStudio } from './studio';
 
-export const metadata: Metadata = { title: 'Your shop · Meduzellar' };
+export const metadata: Metadata = { title: 'Shop Studio · Meduzellar' };
+export const viewport: Viewport = { viewportFit: 'cover' };
 
 export default function SellerShopPage() {
-  return <ShopEditor />;
+  return (
+    <Suspense>
+      <ShopStudio />
+    </Suspense>
+  );
 }

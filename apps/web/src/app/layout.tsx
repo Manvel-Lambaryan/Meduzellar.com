@@ -1,7 +1,12 @@
+// The shared looks of the signed-in screens load before any page's own styles: a page class that
+// adjusts one of them then wins in production as it does in development (CSS follows imports).
+import '../components/shell/tokens.module.css';
+import '../components/shell/ui.module.css';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { CallProvider } from '../components/calls/call-provider';
+import { CallLayer } from '../components/calls/stage/call-layer';
 import { realtimeOrigin } from '../server/realtime-origin';
 import { TransitionCoordinator } from './transition-coordinator';
 import './globals.css';
@@ -32,6 +37,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         {/* Voice calls (MA-DEC-036) ring and continue on every signed-in page. */}
         <CallProvider realtimeOrigin={realtimeOrigin()}>
           <TransitionCoordinator>{children}</TransitionCoordinator>
+          {/* The simulated call of the approved screens (PDF section 7). */}
+          <CallLayer />
         </CallProvider>
       </body>
     </html>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Avatar, toneOf } from '../avatar';
+import { Avatar } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import { call, type PersonCard, type PersonView } from './api';
@@ -108,7 +108,6 @@ export function PersonProfileDialog({
           <Avatar
             name={shown.displayName}
             size="large"
-            tone={toneOf(shown.displayName)}
             online={state.kind === 'ready' && state.person.presence?.online}
           />
           <h2 id={titleId}>{shown.displayName}</h2>

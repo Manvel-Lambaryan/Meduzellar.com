@@ -183,6 +183,33 @@
 .trayTools button:hover {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
+/* Inside a message bubble a file is a plain row, as in the approved design. */
+:global([data-kind='media']) .card {
+  inline-size: auto;
+  min-inline-size: min(14.25rem, 60vw);
+  gap: 0.75rem;
+  border: 0;
+  padding: 0.0625rem 0 0.0625rem 0.25rem;
+  background: none;
+}
+:global([data-kind='media']) .fileIcon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  background: none;
+}
+:global([data-kind='media']) .cardTool {
+  inline-size: 2rem;
+  block-size: 2rem;
+}
+:global([data-kind='media']) .facts {
+  margin-block-start: 0.0625rem;
+}
+/* On phones a single file is downloaded from the message menu (long press). */
+@media (max-width: 47.99rem) {
+  :global([data-kind='media']) .media > .fileWrap:only-child .cardTool {
+    display: none;
+  }
+}
 .textPreview {
   max-block-size: 14rem;
   overflow: auto;

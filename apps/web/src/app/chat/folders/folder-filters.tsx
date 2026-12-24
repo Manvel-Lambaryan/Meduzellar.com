@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { usePreview } from '../chat-state';
-import { fixtureConversations } from '../fixtures';
 import { Icon } from '../icons';
 import { FloatingMenu, MenuItem } from '../live/floating-menu';
 import { blank, contains, toggle, type Manager, type Folder } from './folder-state';
@@ -130,13 +129,85 @@ function FolderRow({ m, f, choose }: { m: Manager; f: Folder; choose: (id: strin
   );
 }
 
+/** The chips under the search: unread, the sample folder, the archive and the folders. */
+export function FolderChips({
+  m,
+  reset,
+  archive,
+  onArchive,
+  tools,
+}: {
+  m: Manager;
+  reset: () => void;
+  /** The archive is on screen. */
+  archive: boolean;
+  onArchive: () => void;
+  tools?: React.ReactNode;
+}) {
+  const preview = usePreview();
+  const unread = m.active === 'unread';
+  return (
+    <div
+      className={s.chips}
+      data-chat-arrows
+      data-chat-filters
+      role="group"
+      aria-label="Chat lists"
+      // A mouse wheel reaches the chips past the edge too.
+      onWheel={(event) => {
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX))
+          event.currentTarget.scrollLeft += event.deltaY;
+      }}
+    >
+      <button
+        type="button"
+        aria-pressed={unread}
+        onClick={() => {
+          preview?.select(null);
+          reset();
+          m.select(unread ? '' : 'unread');
+        }}
+      >
+        Unread
+      </button>
+      {preview && (
+        <button
+          type="button"
+          aria-pressed={preview.active}
+          onClick={() => {
+            reset();
+            m.select('');
+            preview.select(preview.active ? null : '');
+          }}
+        >
+          <Icon name="folder" />
+          Meduzellar Preview
+        </button>
+      )}
+      <button type="button" aria-pressed={archive} data-testid="archive-toggle" onClick={onArchive}>
+        <Icon name="archive" />
+        Archived
+      </button>
+      <button
+        type="button"
+        aria-expanded={m.open}
+        onClick={() => {
+          m.patch({ open: !m.open });
+        }}
+      >
+        My Folders
+        <Icon name="chevronDown" />
+      </button>
+      {tools}
+    </div>
+  );
+}
+
+/** The person's own folders, favorites and saved messages, and what is filtered right now. */
 export function FolderFilters({ m, reset }: { m: Manager; reset: () => void }) {
-  const [anchor, set] = useState<HTMLElement | null>(null);
   const preview = usePreview();
   const [q, search] = useState('');
-  const close = () => set(null);
   function choose(id: string) {
-    close();
     preview?.select(null);
     reset();
     m.select(id);
@@ -144,80 +215,30 @@ export function FolderFilters({ m, reset }: { m: Manager; reset: () => void }) {
   const folders = m.folders.filter((f) =>
     f.name.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()),
   );
+  if (!m.open && !m.active) return null;
   return (
     <div className={s.panel}>
-      <div className={s.row}>
-        <button
-          aria-expanded={!!anchor}
-          aria-pressed={!!m.active && !m.selected}
-          onClick={(e) => set(e.currentTarget)}
-        >
-          <Icon name="sliders" />
-          Filters
-          <Icon name="chevronDown" />
-        </button>
-        <button
-          className={s.grow}
-          aria-expanded={m.open}
-          onClick={() => {
-            if (m.open && preview?.active) preview.select(null);
-            m.patch({ open: !m.open });
-            search('');
-          }}
-        >
-          <Glyph icon="Folder" color="Sapphire" />
-          My Folders
-          <Icon name="chevronDown" />
-        </button>
-        <button
-          title="Create Folder"
-          aria-label="Create Folder"
-          onClick={() => {
-            search('');
-            m.patch({ dialog: { kind: 'edit', folder: blank() } });
-          }}
-        >
-          <Icon name="plus" />
-        </button>
-      </div>
-      {anchor && (
-        <FloatingMenu anchor={anchor} label="More filters" onClose={close}>
-          <MenuItem icon="unread" onClick={() => choose('unread')}>
-            Unread · {m.unread.length}
-          </MenuItem>
-          <MenuItem icon="briefcase" onClick={() => choose('favorites')}>
-            ★ Favorites · {m.starred.length}
-          </MenuItem>
-          <MenuItem
-            icon="archive"
-            onClick={() => {
-              close();
-              m.patch({ dialog: { kind: 'saved' } });
-            }}
-          >
-            Saved Messages · Preview
-          </MenuItem>
-        </FloatingMenu>
-      )}
       {m.open && (
         <div className={s.folders}>
-          {preview && 'meduzellar preview'.includes(q.trim().toLowerCase()) && (
-            <div className={s.row}>
-              <button
-                className={s.grow}
-                aria-pressed={preview.active}
-                onClick={() => {
-                  reset();
-                  m.select('');
-                  preview.select(preview.active ? null : '');
-                }}
-              >
-                <Glyph icon="Folder" color="Sapphire" />
-                <span>Meduzellar Preview</span>
-                <small>{fixtureConversations.length}</small>
-              </button>
-            </div>
-          )}
+          <div className={s.row}>
+            <button type="button" onClick={() => choose('favorites')}>
+              ★ Favorites · {m.starred.length}
+            </button>
+            <button type="button" onClick={() => m.patch({ dialog: { kind: 'saved' } })}>
+              Saved Messages · Preview
+            </button>
+            <button
+              type="button"
+              title="Create Folder"
+              aria-label="Create Folder"
+              onClick={() => {
+                search('');
+                m.patch({ dialog: { kind: 'edit', folder: blank() } });
+              }}
+            >
+              <Icon name="plus" />
+            </button>
+          </div>
           <small>Temporary · Not synced</small>
           {m.folders.length > 0 ? (
             <input
@@ -233,9 +254,7 @@ export function FolderFilters({ m, reset }: { m: Manager; reset: () => void }) {
           {folders.map((f) => (
             <FolderRow key={f.id} m={m} f={f} choose={choose} />
           ))}
-          {!folders.length && q && !'meduzellar preview'.includes(q.trim().toLowerCase()) && (
-            <p>No matching folders</p>
-          )}
+          {!folders.length && q && <p>No matching folders</p>}
         </div>
       )}
       {m.active && (

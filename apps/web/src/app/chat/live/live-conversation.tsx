@@ -12,9 +12,12 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useCalls } from '../../../components/calls/call-provider';
-import { Avatar, toneOf } from '../avatar';
+import { contacts } from '../../../demo/call-data';
+import { openCallSetup } from '../../../demo/calls';
+import { Avatar } from '../avatar';
 import { unavailable, useChat } from '../chat-state';
 import { ConversationInformation } from '../information/conversation-information';
+import { detailsPreference, DetailsPanel, useWideScreen } from '../information/details-panel';
 import { EmptyState } from '../empty-state';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
@@ -141,6 +144,12 @@ function OpenConversation({
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [searching, setSearching] = useState(false);
   const [highlight, setHighlight] = useState('');
+  const wide = useWideScreen();
+  const [panelOpen, setPanelOpen] = useState(() => detailsPreference.open);
+  const togglePanel = () => {
+    detailsPreference.open = !panelOpen;
+    setPanelOpen(!panelOpen);
+  };
   const section = useRef<HTMLElement>(null);
   const addFiles = useAddFiles(uploads, id, announce);
   const dropping = useFileDrop(
@@ -239,135 +248,160 @@ function OpenConversation({
       : [];
 
   return (
-    <section
-      ref={section}
-      className={styles.conversation}
-      aria-labelledby={`${id}-title`}
-      data-kind="private"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && selection && !event.defaultPrevented) setSelection(null);
-        if (event.key.toLowerCase() === 'f' && (event.ctrlKey || event.metaKey) && !event.altKey) {
-          // The browser's own search would miss everything that isn't loaded.
-          event.preventDefault();
-          setSearching(true);
-        }
-      }}
-    >
-      <div>
-        <LiveHeader
-          key={messenger.profile?.accountId}
-          onJump={goTo}
-          onMessage={() =>
-            requestAnimationFrame(() =>
-              section.current
-                ?.querySelector<HTMLTextAreaElement>('form[data-mode="message"] textarea')
-                ?.focus(),
-            )
+    <>
+      <section
+        ref={section}
+        className={styles.conversation}
+        aria-labelledby={`${id}-title`}
+        data-kind="private"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && selection && !event.defaultPrevented) setSelection(null);
+          if (
+            event.key.toLowerCase() === 'f' &&
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey
+          ) {
+            // The browser's own search would miss everything that isn't loaded.
+            event.preventDefault();
+            setSearching(true);
           }
+        }}
+      >
+        <div>
+          <LiveHeader
+            key={messenger.profile?.accountId}
+            onJump={goTo}
+            onMessage={() =>
+              requestAnimationFrame(() =>
+                section.current
+                  ?.querySelector<HTMLTextAreaElement>('form[data-mode="message"] textarea')
+                  ?.focus(),
+              )
+            }
+            conversation={conversation}
+            typing={typing}
+            headingRef={headingRef}
+            onSearch={() => setSearching(true)}
+            onGallery={() => setDialog({ kind: 'gallery' })}
+            details={wide ? { open: panelOpen, toggle: togglePanel } : null}
+          />
+          {searching ? (
+            <ConversationSearch
+              conversationId={id}
+              onHighlight={setHighlight}
+              onClose={closeSearch}
+            />
+          ) : null}
+          {pinned.length ? (
+            <PinnedBar
+              pins={pinned}
+              onOpen={(message) => void jumpTo(id, message.id, message.sequence)}
+              onAll={() => setDialog({ kind: 'pins' })}
+            />
+          ) : null}
+        </div>
+        <ConnectionNote />
+        {thread?.status === 'error' ? (
+          <div className={styles.index}>
+            <EmptyState icon="chat" title="Messages didn’t load" text="Try again in a moment.">
+              <button
+                type="button"
+                className={styles.emptyAction}
+                onClick={() => messenger.load(id)}
+              >
+                Try again
+              </button>
+            </EmptyState>
+          </div>
+        ) : (
+          <LiveMessages
+            conversation={conversation}
+            entries={entries}
+            actions={actions}
+            selected={selected}
+            highlight={highlight}
+          />
+        )}
+        {selected ? (
+          <SelectionBar
+            entries={picked}
+            onCancel={() => setSelection(null)}
+            onCopy={() => {
+              copy(picked);
+              setSelection(null);
+            }}
+            onForward={() => setDialog({ kind: 'forward', entries: picked })}
+            onDelete={() => setDialog({ kind: 'delete', entries: picked, scope: 'choose' })}
+          />
+        ) : null}
+        {/* Kept while selecting, so unsent text and a recording survive it. */}
+        <div hidden={selected !== null}>
+          <LiveComposer
+            conversation={conversation}
+            composing={composing}
+            setComposing={setComposing}
+          />
+        </div>
+        {dropping ? (
+          <p className={styles.dropHere} role="status">
+            <Icon name="paperclip" />
+            Drop files to add them
+          </p>
+        ) : null}
+        {dialog?.kind === 'gallery' ? (
+          <GalleryDialog
+            conversation={conversation}
+            onClose={() => setDialog(null)}
+            onGoTo={goTo}
+          />
+        ) : dialog?.kind === 'viewer' ? (
+          <Viewer items={viewable} start={dialog} onClose={closeDialog} onGoTo={goTo} />
+        ) : dialog?.kind === 'delete' ? (
+          <DeleteDialog
+            entries={dialog.entries}
+            scope={dialog.scope}
+            peerName={conversation.peer.displayName}
+            onDelete={(scope) => void deleteEntries(dialog.entries, scope)}
+            onClose={() => setDialog(null)}
+          />
+        ) : dialog?.kind === 'forward' ? (
+          <ForwardDialog
+            entries={dialog.entries}
+            onClose={() => setDialog(null)}
+            onForwarded={() => setSelection(null)}
+          />
+        ) : dialog?.kind === 'report' ? (
+          <ReportDialog
+            conversation={conversation}
+            messageId={dialog.entry.id}
+            onClose={() => setDialog(null)}
+          />
+        ) : dialog?.kind === 'pins' ? (
+          <PinsDialog
+            pins={pinned}
+            peerName={conversation.peer.displayName}
+            onOpen={(message) => {
+              setDialog(null);
+              void jumpTo(id, message.id, message.sequence);
+            }}
+            onUnpin={(message) => void pin(message, false)}
+            onClose={() => setDialog(null)}
+          />
+        ) : info ? (
+          <InfoDialog entry={info} conversation={conversation} onClose={() => setDialog(null)} />
+        ) : null}
+      </section>
+      {wide && panelOpen ? (
+        <DetailsPanel
           conversation={conversation}
-          typing={typing}
-          headingRef={headingRef}
           onSearch={() => setSearching(true)}
           onGallery={() => setDialog({ kind: 'gallery' })}
-        />
-        {searching ? (
-          <ConversationSearch
-            conversationId={id}
-            onHighlight={setHighlight}
-            onClose={closeSearch}
-          />
-        ) : null}
-        {pinned.length ? (
-          <PinnedBar
-            pins={pinned}
-            onOpen={(message) => void jumpTo(id, message.id, message.sequence)}
-            onAll={() => setDialog({ kind: 'pins' })}
-          />
-        ) : null}
-      </div>
-      <ConnectionNote />
-      {thread?.status === 'error' ? (
-        <div className={styles.index}>
-          <EmptyState icon="chat" title="Messages didn’t load" text="Try again in a moment.">
-            <button type="button" className={styles.emptyAction} onClick={() => messenger.load(id)}>
-              Try again
-            </button>
-          </EmptyState>
-        </div>
-      ) : (
-        <LiveMessages
-          conversation={conversation}
-          entries={entries}
-          actions={actions}
-          selected={selected}
-          highlight={highlight}
-        />
-      )}
-      {selected ? (
-        <SelectionBar
-          entries={picked}
-          onCancel={() => setSelection(null)}
-          onCopy={() => {
-            copy(picked);
-            setSelection(null);
-          }}
-          onForward={() => setDialog({ kind: 'forward', entries: picked })}
-          onDelete={() => setDialog({ kind: 'delete', entries: picked, scope: 'choose' })}
+          onView={(messageId, attachmentId) =>
+            setDialog({ kind: 'viewer', messageId, attachmentId })
+          }
         />
       ) : null}
-      {/* Kept while selecting, so unsent text and a recording survive it. */}
-      <div hidden={selected !== null}>
-        <LiveComposer
-          conversation={conversation}
-          composing={composing}
-          setComposing={setComposing}
-        />
-      </div>
-      {dropping ? (
-        <p className={styles.dropHere} role="status">
-          <Icon name="paperclip" />
-          Drop files to add them
-        </p>
-      ) : null}
-      {dialog?.kind === 'gallery' ? (
-        <GalleryDialog conversation={conversation} onClose={() => setDialog(null)} onGoTo={goTo} />
-      ) : dialog?.kind === 'viewer' ? (
-        <Viewer items={viewable} start={dialog} onClose={closeDialog} onGoTo={goTo} />
-      ) : dialog?.kind === 'delete' ? (
-        <DeleteDialog
-          entries={dialog.entries}
-          scope={dialog.scope}
-          peerName={conversation.peer.displayName}
-          onDelete={(scope) => void deleteEntries(dialog.entries, scope)}
-          onClose={() => setDialog(null)}
-        />
-      ) : dialog?.kind === 'forward' ? (
-        <ForwardDialog
-          entries={dialog.entries}
-          onClose={() => setDialog(null)}
-          onForwarded={() => setSelection(null)}
-        />
-      ) : dialog?.kind === 'report' ? (
-        <ReportDialog
-          conversation={conversation}
-          messageId={dialog.entry.id}
-          onClose={() => setDialog(null)}
-        />
-      ) : dialog?.kind === 'pins' ? (
-        <PinsDialog
-          pins={pinned}
-          peerName={conversation.peer.displayName}
-          onOpen={(message) => {
-            setDialog(null);
-            void jumpTo(id, message.id, message.sequence);
-          }}
-          onUnpin={(message) => void pin(message, false)}
-          onClose={() => setDialog(null)}
-        />
-      ) : info ? (
-        <InfoDialog entry={info} conversation={conversation} onClose={() => setDialog(null)} />
-      ) : null}
-    </section>
+    </>
   );
 }
 
@@ -401,6 +435,7 @@ function LiveHeader({
   headingRef,
   onSearch,
   onGallery,
+  details,
 }: {
   conversation: ConversationView;
   typing: boolean;
@@ -409,6 +444,8 @@ function LiveHeader({
   onGallery: () => void;
   onJump: (target: { messageId: string; sequence: number }) => void;
   onMessage: () => void;
+  /** The side panel of wide screens; null where the drawer takes its place. */
+  details: { open: boolean; toggle: () => void } | null;
 }) {
   const { announce } = useChat();
   const calls = useCalls();
@@ -421,6 +458,13 @@ function LiveHeader({
           displayName: peer.displayName,
         })
       : announce(unavailable.call);
+  // The translated call is planned and simulated. It is offered for the sample people only, so
+  // nobody is shown a call to a real account that does not happen.
+  const sample = Object.values(contacts).find((contact) => contact.name === peer.displayName);
+  const translate = () =>
+    sample && (!calls?.view || calls.view.phase === 'ended')
+      ? openCallSetup(sample.id)
+      : announce(unavailable.translate);
   function fromInformation(action: () => void) {
     setInformationOpen(false);
     action();
@@ -428,7 +472,7 @@ function LiveHeader({
   const [informationOpen, setInformationOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const moreButton = useRef<HTMLButtonElement>(null);
+  const nameButton = useRef<HTMLButtonElement>(null);
   const [, tick] = useState(0);
   // "Last seen 3 min ago" stays true while the conversation is open.
   useEffect(() => {
@@ -438,7 +482,7 @@ function LiveHeader({
   return (
     <header className={styles.conversationHeader}>
       <Link href="/chat" className={styles.back} aria-label="Back to chats" scroll={false}>
-        <Icon name="back" />
+        <Icon name="arrowLeft" />
       </Link>
       {/* The avatar repeats the name button below, for pointer users only. */}
       <button
@@ -450,16 +494,12 @@ function LiveHeader({
         data-testid="peer-avatar-button"
         onClick={() => setInformationOpen(true)}
       >
-        <Avatar
-          name={peer.displayName}
-          online={peer.online}
-          size="large"
-          tone={toneOf(peer.displayName)}
-        />
+        <Avatar name={peer.displayName} size="large" />
       </button>
       <div className={styles.conversationTitle}>
         <h2 id={`${conversation.id}-title`} tabIndex={-1} ref={headingRef}>
           <button
+            ref={nameButton}
             type="button"
             className={styles.personTrigger}
             aria-haspopup="dialog"
@@ -470,23 +510,30 @@ function LiveHeader({
             {peer.displayName}
           </button>
         </h2>
-        <p data-testid="peer-status">
-          <span
-            className={styles.statusDot}
-            data-online={(peer.online && !typing) || undefined}
-            aria-hidden="true"
-          />
-          {typing ? (
-            <span className={styles.typing}>typing…</span>
-          ) : (
-            <>
-              <span className={styles.username}>@{peer.username}</span>
-              {` · ${presenceText(peer)}`}
-            </>
-          )}
+        <p data-testid="peer-status" data-online={(peer.online && !typing) || undefined}>
+          {typing ? <span className={styles.typing}>typing…</span> : presenceText(peer)}
         </p>
       </div>
       <div className={styles.conversationActions} role="toolbar" aria-label="Conversation actions">
+        <button
+          type="button"
+          className={styles.actionButton}
+          data-action="translate"
+          aria-label="Translate"
+          title="Translate"
+          onClick={translate}
+        >
+          <Icon name="translate" />
+        </button>
+        <button
+          type="button"
+          className={styles.actionButton}
+          aria-label="Voice call"
+          title="Voice call"
+          onClick={startCall}
+        >
+          <Icon name="phone" />
+        </button>
         <button
           type="button"
           className={styles.actionButton}
@@ -499,28 +546,19 @@ function LiveHeader({
         <button
           type="button"
           className={styles.actionButton}
-          aria-label="Voice call"
-          title="Voice call"
-          onClick={startCall}
+          data-action="details"
+          aria-label="Conversation details"
+          title="Conversation details"
+          aria-pressed={details?.open}
+          aria-haspopup={details ? undefined : 'dialog'}
+          onClick={() => (details ? details.toggle() : setInformationOpen(true))}
         >
-          <Icon name="phone" />
-        </button>
-        <button
-          ref={moreButton}
-          type="button"
-          className={styles.actionButton}
-          aria-label="More options"
-          title="More options"
-          aria-haspopup="true"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((value) => !value)}
-        >
-          <Icon name="more" />
+          <Icon name="panel" />
         </button>
       </div>
       <ConversationMenu
         conversation={conversation}
-        anchor={menuOpen ? moreButton.current : null}
+        anchor={menuOpen ? nameButton.current : null}
         onClose={() => setMenuOpen(false)}
         selected
         onSearch={onSearch}
@@ -535,6 +573,7 @@ function LiveHeader({
           call={() => fromInformation(startCall)}
           mute={() => fromInformation(() => setMenuOpen(true))}
           search={() => fromInformation(onSearch)}
+          more={() => fromInformation(() => setMenuOpen(true))}
           jump={onJump}
         />
       )}
@@ -966,6 +1005,7 @@ function LiveComposer({
         className={styles.composer}
         onSubmit={(event) => void submit(event)}
         data-mode="message"
+        data-ready={text.trim() || files.length || editing ? true : undefined}
       >
         <button
           ref={attachButton}
@@ -999,9 +1039,7 @@ function LiveComposer({
           value={text}
           data-composer-field
           placeholder={
-            (files.length && !editing) || editing?.kind === 'media'
-              ? 'Add a caption…'
-              : 'Type a message…'
+            (files.length && !editing) || editing?.kind === 'media' ? 'Add a caption…' : 'Message'
           }
           onPaste={(event) => {
             const pasted = [...event.clipboardData.files];
@@ -1016,6 +1054,15 @@ function LiveComposer({
           maxLength={4000}
           enterKeyHint="send"
         />
+        <Link
+          href="/ai"
+          className={styles.composerTool}
+          aria-label="AI Assistant"
+          title="AI Assistant"
+          data-optional=""
+        >
+          <Icon name="jellyfish" />
+        </Link>
         <div className={styles.emoji}>
           <button
             ref={emojiButton}

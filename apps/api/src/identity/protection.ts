@@ -38,9 +38,23 @@ export const limits = {
   workspaceWrite: { points: 120, duration: 60 * 60 },
   /** Support requests by one account. */
   supportWrite: { points: 10, duration: 60 * 60 },
+  /** AI Assistant (MA-DEC-043): one account's questions per minute and per calendar month. */
+  aiMinute: { points: 6, duration: 60 },
+  aiMonth: { points: 20, duration: 32 * 24 * 60 * 60 },
+  /** All questions to the model together per day, to stay within its free quota. */
+  aiDay: { points: 100, duration: 24 * 60 * 60 },
+  /** AI Studio (MA-DEC-044): texts embedded per day, all accounts together. */
+  aiEmbedDay: { points: 1000, duration: 24 * 60 * 60 },
+  /** Ratings and reports of answers by one account. */
+  aiFeedback: { points: 30, duration: 60 * 60 },
+  /** Test questions in the AI Studio by one account. */
+  aiStudio: { points: 30, duration: 60 },
 } as const;
 
 export type LimitName = keyof typeof limits;
+
+/** Node timers overflow past about 24.8 days; without Redis (tests only) windows stop here. */
+const longestMemoryWindow = 24 * 24 * 60 * 60;
 
 /**
  * Rate limits on Redis. Any Redis failure is a 503: limits are never skipped (fail closed).
@@ -61,7 +75,7 @@ export class RateLimits {
       const options = {
         keyPrefix: `mz:rl:${name}`,
         points: overrides[name] ?? policy.points,
-        duration: policy.duration,
+        duration: redis ? policy.duration : Math.min(policy.duration, longestMemoryWindow),
       };
       this.limiters.set(
         name,
@@ -76,10 +90,10 @@ export class RateLimits {
     return b64(keyedHash(this.pepper, 'rate', subject));
   }
 
-  /** Consumes one point; throws RATE_LIMITED with the wait time, or DEPENDENCY_UNAVAILABLE. */
-  async consume(name: LimitName, subject: string): Promise<void> {
+  /** Consumes points; throws RATE_LIMITED with the wait time, or DEPENDENCY_UNAVAILABLE. */
+  async consume(name: LimitName, subject: string, points = 1): Promise<void> {
     try {
-      await this.limiters.get(name)!.consume(this.key(subject));
+      await this.limiters.get(name)!.consume(this.key(subject), points);
     } catch (error) {
       if (error instanceof RateLimiterRes) {
         throw new IdentityError('RATE_LIMITED', {
@@ -96,6 +110,16 @@ export class RateLimits {
       const state = await this.limiters.get(name)!.get(this.key(subject));
       if (!state || state.remainingPoints > 0) return 0;
       return Math.ceil(state.msBeforeNext / 1000);
+    } catch {
+      throw new IdentityError('DEPENDENCY_UNAVAILABLE');
+    }
+  }
+
+  /** Points consumed in the current window. */
+  async used(name: LimitName, subject: string): Promise<number> {
+    try {
+      const state = await this.limiters.get(name)!.get(this.key(subject));
+      return state?.consumedPoints ?? 0;
     } catch {
       throw new IdentityError('DEPENDENCY_UNAVAILABLE');
     }

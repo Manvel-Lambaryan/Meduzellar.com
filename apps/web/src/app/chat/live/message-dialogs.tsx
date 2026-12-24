@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { Avatar, toneOf } from '../avatar';
+import { Avatar } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import type { ConversationView, MessageView, PinView } from './api';
@@ -160,7 +160,7 @@ export function ForwardDialog({
                       )
                     }
                   />
-                  <Avatar name={item.peer.displayName} tone={toneOf(item.peer.displayName)} />
+                  <Avatar name={item.peer.displayName} />
                   <span className={styles.personText}>
                     <span className={styles.itemName}>{item.peer.displayName}</span>
                     <span className={styles.username}>@{item.peer.username}</span>

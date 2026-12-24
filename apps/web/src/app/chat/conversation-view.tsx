@@ -12,11 +12,16 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Avatar, ConversationAvatar, toneOf } from './avatar';
+import { Dialog } from '../../components/shell/ui';
+import { openCallSetup } from '../../demo/calls';
+import { Avatar, ConversationAvatar } from './avatar';
 import { unavailable, useChat, usePreview } from './chat-state';
 import { CommunityDialog, CommunityTool, PreviewBar, type Panel } from './community/panel';
 import { fixturePeople } from './fixtures';
 import { Icon, type IconName } from './icons';
+import { detailsPreference, useWideScreen } from './information/details-panel';
+import panel from './information/details-panel.module.css';
+import { SampleDetails } from './information/sample-details';
 import {
   canPublish,
   composerMode,
@@ -38,6 +43,11 @@ export function ConversationView({ id }: { id: string }) {
   const conversation = conversations.find((item) => item.id === id);
   const [attachment, setAttachment] = useState<{ id: string; text: string } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // A sample person's details: beside the chat on wide screens, otherwise in a dialog.
+  const wide = useWideScreen();
+  const [panelOpen, setPanelOpen] = useState(() => detailsPreference.open);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
 
   useEffect(() => {
     markRead(id);
@@ -46,14 +56,27 @@ export function ConversationView({ id }: { id: string }) {
   }, [id, markRead]);
 
   if (!conversation) return null;
+  const person = conversation.kind === 'private' && conversation.sample ? conversation : null;
+  const showPanel = (open: boolean) => {
+    detailsPreference.open = open;
+    setPanelOpen(open);
+  };
+  const toggle: DetailsToggle = {
+    open: wide ? panelOpen : undefined,
+    toggle: () => (wide ? showPanel(!panelOpen) : setDialogOpen(true)),
+    show: () => (wide ? showPanel(true) : setDialogOpen(true)),
+  };
+  const details = person ? (
+    <SampleDetails id={person.id} name={person.name} muted={muted} onMute={setMuted} />
+  ) : null;
 
-  return (
+  const view = (
     <section
       className={styles.conversation}
       aria-labelledby={`${id}-title`}
       data-kind={conversation.kind}
     >
-      <ConversationHeader conversation={conversation} headingRef={heading} />
+      <ConversationHeader conversation={conversation} headingRef={heading} details={toggle} />
       {communityPreview && (conversation.kind === 'group' || conversation.kind === 'channel') ? (
         <PreviewBar space={conversation}>
           <SampleNote />
@@ -91,14 +114,41 @@ export function ConversationView({ id }: { id: string }) {
         )}
     </section>
   );
+  if (!person) return view;
+  return (
+    <>
+      {view}
+      {wide && panelOpen ? (
+        <aside
+          className={panel.panel}
+          aria-label="Conversation details"
+          data-testid="details-panel"
+        >
+          {details}
+        </aside>
+      ) : null}
+      <Dialog
+        open={!wide && dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        title="Conversation details"
+      >
+        <div className={`${panel.panel} ${panel.inDialog}`}>{details}</div>
+      </Dialog>
+    </>
+  );
 }
+
+/** `open` is undefined where the details are a dialog. */
+type DetailsToggle = { open: boolean | undefined; toggle: () => void; show: () => void };
 
 export function ConversationHeader({
   conversation,
   headingRef,
+  details,
 }: {
   conversation: Conversation;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
+  details?: DetailsToggle;
 }) {
   const preview = usePreview();
   const line = subtitle(conversation);
@@ -111,17 +161,30 @@ export function ConversationHeader({
           aria-label="Back to chats"
           onClick={() => preview.select('')}
         >
-          <Icon name="back" />
+          <Icon name="arrowLeft" />
         </button>
       ) : (
         <Link href="/chat" className={styles.back} aria-label="Back to chats" scroll={false}>
-          <Icon name="back" />
+          <Icon name="arrowLeft" />
         </Link>
       )}
       <ConversationAvatar conversation={conversation} size="large" />
       <div className={styles.conversationTitle}>
         <h2 id={`${conversation.id}-title`} tabIndex={-1} ref={headingRef}>
-          {conversation.name}
+          {conversation.kind === 'private' && conversation.sample && details ? (
+            // On phones the name is the way to the details, as in a private chat.
+            <button
+              type="button"
+              className={styles.personTrigger}
+              aria-haspopup={details.open === undefined ? 'dialog' : undefined}
+              aria-label={`${conversation.name}, conversation information`}
+              onClick={details.show}
+            >
+              {conversation.name}
+            </button>
+          ) : (
+            conversation.name
+          )}
         </h2>
         <p>
           {line.online !== undefined ? (
@@ -134,7 +197,11 @@ export function ConversationHeader({
           {line.text}
         </p>
       </div>
-      <ConversationActions conversation={conversation} />
+      {conversation.kind === 'private' && conversation.sample && details ? (
+        <PersonActions id={conversation.id} details={details} />
+      ) : (
+        <ConversationActions conversation={conversation} />
+      )}
     </header>
   );
 }
@@ -176,6 +243,10 @@ export function ConversationActions({ conversation }: { conversation: Conversati
     communityPreview && (conversation.kind === 'group' || conversation.kind === 'channel')
       ? conversation
       : null;
+  const label = (action: HeaderAction) =>
+    conversation.kind === 'saved' && action === 'search'
+      ? 'Search in chat'
+      : actionSpec[action].label;
   function act(action: HeaderAction) {
     if (space) {
       if (action === 'more') return openPanel('Information');
@@ -198,13 +269,62 @@ export function ConversationActions({ conversation }: { conversation: Conversati
           className={styles.actionButton}
           data-action={action}
           data-secondary={secondaryActions.has(action) || undefined}
-          aria-label={actionSpec[action].label}
-          title={actionSpec[action].label}
+          aria-label={label(action)}
+          title={label(action)}
           onClick={() => act(action)}
         >
           <Icon name={actionSpec[action].icon} />
         </button>
       ))}
+    </div>
+  );
+}
+
+/** A sample person's actions, as in a private chat: calls go to the simulated call. */
+function PersonActions({ id, details }: { id: string; details: DetailsToggle }) {
+  const { announce } = useChat();
+  return (
+    <div className={styles.conversationActions} role="toolbar" aria-label="Conversation actions">
+      <button
+        type="button"
+        className={styles.actionButton}
+        data-action="translate"
+        aria-label="Translate"
+        title="Translate"
+        onClick={() => openCallSetup(id)}
+      >
+        <Icon name="translate" />
+      </button>
+      <button
+        type="button"
+        className={styles.actionButton}
+        aria-label="Voice call"
+        title="Voice call"
+        onClick={() => openCallSetup(id)}
+      >
+        <Icon name="phone" />
+      </button>
+      <button
+        type="button"
+        className={styles.actionButton}
+        aria-label="Video call"
+        title="Video call"
+        onClick={() => announce(unavailable.video)}
+      >
+        <Icon name="video" />
+      </button>
+      <button
+        type="button"
+        className={styles.actionButton}
+        data-action="details"
+        aria-label="Conversation details"
+        title="Conversation details"
+        aria-pressed={details.open}
+        aria-haspopup={details.open === undefined ? 'dialog' : undefined}
+        onClick={details.toggle}
+      >
+        <Icon name="panel" />
+      </button>
     </div>
   );
 }
@@ -222,7 +342,7 @@ function useStickToBottom(dependency: unknown) {
 export function MessageList({
   conversation,
 }: {
-  conversation: Extract<Conversation, { kind: 'private' | 'group' }>;
+  conversation: Extract<Conversation, { kind: 'private' | 'group' | 'saved' }>;
 }) {
   const scroller = useStickToBottom(conversation.messages.length + conversation.id);
   const [unreadFrom] = useState(() =>
@@ -310,9 +430,9 @@ export function MessageBubble({
   return (
     <li className={styles.message} data-mine={mine || undefined}>
       {mine ? null : message.from === 'assistant' ? (
-        <Avatar name={name} icon="robot" size="small" tone={3} />
+        <Avatar name={name} icon="robot" size="small" tone="violet" />
       ) : (
-        <Avatar name={name} size="small" tone={toneOf(name)} />
+        <Avatar name={name} size="small" />
       )}
       <div className={styles.bubbleColumn}>
         {showSender && !mine ? <p className={styles.sender}>{name}</p> : null}
@@ -590,7 +710,13 @@ export function MessageComposer({
           : 'Message';
 
   return (
-    <form className={styles.composer} onSubmit={send} data-mode={mode.kind}>
+    <form
+      className={styles.composer}
+      onSubmit={send}
+      data-mode={mode.kind}
+      // As in a private chat: on phones Send takes the microphone's place once there is text.
+      data-ready={text.trim() ? true : undefined}
+    >
       <button
         type="button"
         className={styles.composerTool}
@@ -662,6 +788,7 @@ export function MessageComposer({
           type="button"
           className={styles.composerTool}
           aria-label={mode.kind === 'ai' ? 'Voice input' : 'Voice message'}
+          data-hold
           onClick={() => announce(unavailable.voice)}
         >
           <Icon name="mic" />

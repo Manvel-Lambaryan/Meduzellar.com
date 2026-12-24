@@ -6,7 +6,15 @@
 
 **Home prototype (2026-12-09):** [MA-DEC-023](../architecture/HOME_PAGE_PROTOTYPE_AUTHORIZATION_2026-12-09.md) adds an authenticated `/home` as the destination after sign-in and verification, in development only. It is a **visual prototype**: the supplied animation (`apps/web/public/videos/home-animation.mp4`, with a WebP final-frame poster) and two working links, Messages and Communication, both to `/chat`. It does not implement the DSG-06 Platform home row below, which stays a planning target at `/`.
 
-The [Sapphire Debugging Universe V2](pages/404-not-found/SPECIFICATION.md) is the owner-authorized local Platform 404 design.
+The [Sapphire Debugging Universe V2](pages/404-not-found/SPECIFICATION.md) is the owner-authorized local Platform 404 design. Since 2026-12-24 it is what signed-out visitors see; signed-in people get the in-app "This page drifted away" page.
+
+**Approved screens (2026-12-24):** [MA-DEC-041](../architecture/DECISION_REGISTER_HY.md) implements the owner's "Meduzellar UI UX desktop and phone" PDF in `apps/web` (87 desktop/phone pairs; the PDF is not stored in this repository): the account menu, `/search`, `/notifications`, `/network`, `/chat`, `/calls`, `/ai`, `/jobs`, the seller pages (`/seller`, `/shop/[slug]`), `/settings` with Office workspaces, `/admin` and the system pages. Every page before `/home` and the buyer Marketplace are unchanged; `/home` only opens the new account menu from its existing button. Features without a service run on sample data. The rows below remain planning targets and were not validated against these screens.
+
+**AI Assistant (2026-12-24):** [MA-DEC-043](../architecture/AI_ASSISTANT_GEMINI_2026-12-24.md) connects the `/ai` screen to Google Gemini through `apps/api`, for development only: the sample conversations are gone, and answers, limits and errors come from the service. It does not implement the DSG-14 planning target below.
+
+**AI Studio (2026-12-25):** [MA-DEC-044](../architecture/DECISION_REGISTER_HY.md) adds `/ai-studio` (sections `identity`, `instructions`, `behavior`, `knowledge`, `retrieval`, `answers`, `playground`, `feedback`, `analytics`, `tools`, `model`, `versions`, `security`), opened from `/ai` by accounts with a Studio role, and action cards in `/ai` answers, for development only. They use the existing signed-in shell, components and Light, Dark and Midnight themes; no design reference exists for them. Checked at 1440, 820 and 390 px in all three themes ([test report](../ai-studio/AI_STUDIO_TEST_REPORT.md)); not reviewed by the owner.
+
+**Home videos (2026-12-25):** [MA-DEC-045](../architecture/DECISION_REGISTER_HY.md) replaces the `/home` videos with the owner's three approved full-preview versions (one per Light, Dark and Midnight), shown under the product's real header with links over the six painted destinations and the round AI button. The videos are the only design reference; this is not the DSG-06 row below.
 
 The routes and files in this registry are Phase A planning targets outside the scoped previews. The imported reference crops are low resolution. Each variant cell records its file status. The first 18 rows preserve the requested inventory. Rows 19–27 fill P0 journeys in the [architecture UX inventory](../architecture/ROADMAP_AND_VALIDATION_HY.md). Calls and meetings remain P1.
 

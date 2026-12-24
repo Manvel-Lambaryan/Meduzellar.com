@@ -16,7 +16,7 @@ import {
   type Storefront,
   type Term,
 } from './seller';
-import { SellerShell, useRefusal } from './seller-shell';
+import { useRefusal } from './seller-shell';
 import editor from './shop-editor.module.css';
 import styles from './seller.module.css';
 
@@ -159,7 +159,8 @@ function Pick({
   );
 }
 
-function Editor() {
+/** The live editor of a Shop Basic shop; the Shop Studio frame draws the page around it. */
+export function ShopEditor({ onShop }: { onShop: (shop: Shop | null) => void }) {
   const refusal = useRefusal();
   const [options, setOptions] = useState<Options | null>(null);
   const [shop, setShop] = useState<Shop | null>(null);
@@ -192,12 +193,13 @@ function Editor() {
       return setProblem('Shops are not open yet. If you just updated, restart the API.');
     setOptions(config.data);
     setShop(mine.data.shop);
+    onShop(mine.data.shop);
     if (mine.data.shop) setForm(toForm(mine.data.shop));
     // What visitors will see: the published products. The preview works without them.
     if (list.ok)
       setProducts(list.data.items.filter((item) => item.status === 'PUBLISHED').map(listing));
     setLoaded(true);
-  }, [refusal]);
+  }, [refusal, onShop]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -285,6 +287,7 @@ function Editor() {
     setRemoved(false);
     setBusy(false);
     setShop(saved);
+    onShop(saved);
     setForm(toForm(saved));
     setMessage(note);
   }
@@ -730,13 +733,5 @@ function Editor() {
         </section>
       </div>
     </>
-  );
-}
-
-export function ShopEditor() {
-  return (
-    <SellerShell>
-      <Editor />
-    </SellerShell>
   );
 }

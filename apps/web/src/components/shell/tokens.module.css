@@ -1,0 +1,76 @@
+/*
+ * Colors and type of the signed-in screens. Everything hangs on `.app` (and on the layers that
+ * open over other pages), so no other page can pick these values up.
+ * Light is white and blue-grey, Dark is graphite, Midnight is the signature navy.
+ */
+.app {
+  --canvas: light-dark(#f6f8fc, #111317);
+  --inset: light-dark(#ffffff, #191c21);
+  --raised: light-dark(#ffffff, #22262d);
+  --selected: light-dark(#dfe9fb, #2c323c);
+  --deep: light-dark(#e9eef7, #0b0c0f);
+  --line: light-dark(#0b1f441f, #ffffff1a);
+  --line-soft: light-dark(#0b1f4414, #ffffff12);
+  --edge: light-dark(#8496b5, #6b7585);
+  --edge-soft: light-dark(#c3cede, #3a414c);
+  --strong: light-dark(#0b1630, #ffffff);
+  --body: light-dark(#17243f, #f3f5f8);
+  --soft: light-dark(#4a5c7e, #b0b8c5);
+  --muted: light-dark(#5d6d8c, #98a2b2);
+  --link: light-dark(#1d53c4, #a9ccff);
+  --primary: light-dark(#2b62d7, #2b62d7);
+  --primary-hover: light-dark(#2456c2, #3a70e4);
+  --on-primary: #ffffff;
+  --ok: light-dark(#0c7a55, #7fdcb4);
+  --warn: light-dark(#8a5a00, #f0c674);
+  --bad: light-dark(#b3261e, #ff9d9d);
+  --shade: light-dark(#0b163066, #000000b3);
+  --shadow: light-dark(#0b163033, #00000080);
+  --focus: light-dark(#1d53c4, #a9d1ff);
+  --font:
+    var(--font-text), var(--font-text-extended), system-ui, -apple-system, 'Segoe UI',
+    'Noto Sans Armenian', sans-serif;
+  --wide: var(--font-display), var(--font-text), system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--body);
+  font-family: var(--font);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-size-adjust: 100%;
+}
+
+:global(html[data-theme='midnight']) .app {
+  --canvas: #060d1d;
+  --inset: #0c1631;
+  --raised: #102041;
+  --selected: #142550;
+  --deep: #040612;
+  --edge: #53617b;
+  --edge-soft: #2a3753;
+  --body: #f7faff;
+  --soft: #a7b8d6;
+  --muted: #8597b8;
+  --link: #a9d1ff;
+}
+
+/* "Reduce motion" in Settings; the device setting is honoured by each component as well. */
+:global(html[data-reduce-motion]) .app,
+:global(html[data-reduce-motion]) .app *,
+:global(html[data-reduce-motion]) .app *::before,
+:global(html[data-reduce-motion]) .app *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* For assistive technology only. */
+.unseen {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

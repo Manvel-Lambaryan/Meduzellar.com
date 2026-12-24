@@ -7,9 +7,22 @@ import { membership, contains, type Manager } from '../folders/folder-state';
 import { orders, defaults, switches, type ListState } from './list';
 import s from './sidebar.module.css';
 
-export function Controls({ state, resetWidth }: { state: ListState; resetWidth: () => void }) {
+export function Controls({
+  state,
+  manager,
+  resetWidth,
+}: {
+  state: ListState;
+  manager: Manager;
+  resetWidth: () => void;
+}) {
   const [anchor, set] = useState<HTMLElement | null>(null);
-  const [dialog, show] = useState<'Sort Chats' | 'Chat List Appearance' | null>(null);
+  const [dialog, show] = useState<'Sort Chats' | 'Chat List Appearance' | 'Recently Opened' | null>(
+    null,
+  );
+  const recent = state.recent.flatMap((id) =>
+    manager.entries.filter((e) => e.chat.id === id && !e.archived),
+  );
   const close = () => show(null);
   const { appearance: a, patch } = state;
   function change(value: Partial<typeof a>) {
@@ -57,6 +70,17 @@ export function Controls({ state, resetWidth }: { state: ListState; resetWidth: 
           >
             Chat List Appearance
           </MenuItem>
+          {recent.length ? (
+            <MenuItem
+              icon="history"
+              onClick={() => {
+                set(null);
+                show('Recently Opened');
+              }}
+            >
+              Recently Opened
+            </MenuItem>
+          ) : null}
           <MenuItem
             icon="refresh"
             onClick={() => {
@@ -69,7 +93,26 @@ export function Controls({ state, resetWidth }: { state: ListState; resetWidth: 
           </MenuItem>
         </FloatingMenu>
       )}
-      {dialog && (
+      {dialog === 'Recently Opened' ? (
+        <Modal title={dialog} onClose={close}>
+          <div className={s.recent}>
+            {recent.map(({ chat }) => (
+              <Link
+                key={chat.id}
+                prefetch={false}
+                href={'/chat/' + chat.id}
+                scroll={false}
+                onClick={close}
+              >
+                {chat.name}
+              </Link>
+            ))}
+            <button type="button" onClick={() => state.patch({ recent: [] })}>
+              Clear recent history
+            </button>
+          </div>
+        </Modal>
+      ) : dialog ? (
         <Modal title={dialog} onClose={close}>
           <div className={s.options}>
             {dialog === 'Sort Chats' ? (
@@ -136,26 +179,8 @@ export function Controls({ state, resetWidth }: { state: ListState; resetWidth: 
             </footer>
           </div>
         </Modal>
-      )}
+      ) : null}
     </>
-  );
-}
-
-export function Recent({ state, manager }: { state: ListState; manager: Manager }) {
-  const items = state.recent.flatMap((id) =>
-    manager.entries.filter((e) => e.chat.id === id && !e.archived),
-  );
-  if (!items.length) return null;
-  return (
-    <details className={s.recent}>
-      <summary>Recently Opened</summary>
-      {items.map(({ chat }) => (
-        <Link key={chat.id} prefetch={false} href={'/chat/' + chat.id} scroll={false}>
-          {chat.name}
-        </Link>
-      ))}
-      <button onClick={() => state.patch({ recent: [] })}>Clear recent history</button>
-    </details>
   );
 }
 

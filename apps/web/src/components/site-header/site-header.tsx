@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { forgetAssistant } from '../../app/(app)/ai/conversations';
 import { api } from '../../app/(auth)/api';
 import { Icon, type IconName } from '../../app/chat/icons';
 import { forgetHomeAnimation } from '../../app/home/animation-session';
@@ -29,7 +30,7 @@ export const entries: Entry[] = [
   },
   { label: 'Messages', icon: 'chat', href: '/chat' },
   { label: 'Calls & Meetings', icon: 'phone', pending: 'Calls & Meetings aren’t available yet.' },
-  { label: 'AI Assistant', icon: 'sparkle', href: '/chat/meduzellar-ai' },
+  { label: 'AI Assistant', icon: 'sparkle', href: '/ai' },
 ];
 
 /** Which entry is the page the person is on. Marketplace covers its product pages and shops. */
@@ -42,8 +43,7 @@ function current(pathname: string, href: string) {
       pathname.startsWith('/shop')
     );
   }
-  if (href === '/chat/meduzellar-ai') return pathname === href;
-  if (href === '/chat') return pathname.startsWith('/chat') && pathname !== '/chat/meduzellar-ai';
+  if (href === '/chat') return pathname.startsWith('/chat');
   return pathname === href;
 }
 
@@ -217,7 +217,7 @@ type OwnProfile = {
 const accountTypes = { PERSONAL: 'Personal account', ORGANIZATION: 'Organization account' };
 
 /** "Ani Hakobyan" → "AH", "Տիգրան" → "Տ"; the first letters of the first two words. */
-export function initialsOf(name: string | null): string {
+function initialsOf(name: string | null): string {
   return (name ?? '')
     .split(/\s+/)
     .filter(Boolean)
@@ -265,7 +265,7 @@ function useMe(): Me | 'loading' {
 // The rail is a sibling of the header. Share only the destination while the menu is mounted.
 let settingsHref = '/settings';
 
-export function useOpenSettings() {
+function useOpenSettings() {
   const router = useRouter();
   return () => {
     // Settings listens for native hash changes when already on the page.
@@ -341,6 +341,7 @@ function AccountMenu({ announce }: { announce: (message: string) => void }) {
     // 401: the session had already ended, which is what signing out wants.
     if (result.ok || result.status === 401) {
       forgetHomeAnimation();
+      forgetAssistant();
       router.replace('/login');
       return;
     }

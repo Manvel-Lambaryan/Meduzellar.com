@@ -1,101 +1,89 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { homeAnimationPlayed, rememberHomeAnimation } from './animation-session';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { api } from '../(auth)/api';
+import type { ConversationView } from '../chat/live/api';
+import { totalUnread } from '../chat/live/thread';
+import { AppShell } from '../../components/shell/app-shell';
 import { ThemeProvider, useTheme, type Theme } from '../../components/theme/theme';
-import { SiteHeader } from '../../components/site-header/site-header';
+import { homeAnimationPlayed, rememberHomeAnimation } from './animation-session';
 import styles from './home.module.css';
 
 /**
- * The Home Page is the supplied animation itself (`public/videos/home-animation.mp4`,
- * 1920×1080, 17 s): it plays once per browser session, muted and without controls, and keeps
- * its last frame. The picture's own header is cropped away: the page has a real navigation
- * bar (logo, links, search, theme, account). The section cards are still part of the picture,
- * with clickable areas placed over them.
+ * The Home Page is the supplied video of the theme (`public/videos/meduzellar-home-full-
+ * preview-*.mp4`, 2048×1272, 17 s, MA-DEC-045), muted and without controls; it keeps its last
+ * frame. The videos show a whole page: their top rows paint a header, which is hidden here
+ * behind the product's real one (`AppShell`). Everything below is shown whole, never
+ * stretched, with real links over the painted points, their names and the round AI button.
+ * Where the picture does not fill the space, a still made from its last frame
+ * (`*-backdrop.webp`) carries its edge colors outwards, so no edge shows.
  *
- * The final frame (`public/videos/home-final.webp`) is always underneath as the stage's
- * background and is the video's poster, so the page is never blank: before playback starts,
- * and whenever the video cannot play (network error, unsupported codec, autoplay refused,
- * reduced motion, or already played in this session), that frame is what people see.
+ * The last frame of each video (`*-final.webp`) is always underneath and is the video's
+ * poster, so the page is never blank: before playback starts, and whenever the video cannot
+ * play (network error, unsupported codec, autoplay refused) or should not (reduced motion,
+ * or already played in this browser session). The links work in every state.
  *
- * The five cards are transparent links (or buttons, for modules that are not built yet)
- * placed exactly over the drawn cards, in the frame's own coordinates; they work in every
- * state.
- *
- * Each theme has its own version of the animation and final frame (MA-DEC-031), with the
- * same 17 s timeline and the same composition, so the clickable areas fit all three. Only
- * the active theme's video is loaded. The final frame under the video follows <html
- * data-theme> in CSS, so it is right before any script runs. Changing the theme while the
- * animation plays loads the other version hidden, seeks it a moment ahead, and swaps the two
- * on the frame where they meet: the animation continues from the same point. After the
- * animation has ended, a theme change shows that theme's final frame.
+ * Choosing a theme plays that theme's video. While one is playing, the other version is
+ * loaded out of sight, placed a moment ahead and swapped in on the frame where they meet, so
+ * the animation continues from the same point; after the end it starts again. Only the
+ * active theme's video is loaded. The surroundings change together with the picture.
  */
 type Stage = 'poster' | 'video' | 'final';
 
-const media: Record<Theme, { video: string; poster: string }> = {
-  dark: { video: '/videos/home-animation.mp4', poster: '/videos/home-final.webp' },
-  light: { video: '/videos/home-animation-light.mp4', poster: '/videos/home-final-light.webp' },
-  midnight: {
-    video: '/videos/home-animation-midnight.mp4',
-    poster: '/videos/home-final-midnight.webp',
-  },
+const version = (theme: Theme) => `/videos/meduzellar-home-full-preview-${theme}`;
+
+/** One set of files per theme; the stylesheet names the same stills for the first paint. */
+const media = Object.fromEntries(
+  (['light', 'dark', 'midnight'] as const).map((theme) => [
+    theme,
+    {
+      video: `${version(theme)}.mp4`,
+      poster: `${version(theme)}-final.webp`,
+      backdrop: `${version(theme)}-backdrop.webp`,
+    },
+  ]),
+) as Record<Theme, { video: string; poster: string; backdrop: string }>;
+
+/** The videos' frame, and the height of the header painted at its top (the same in all three). */
+const frame = { width: 2048, height: 1272, header: 84 };
+const shownHeight = frame.height - frame.header;
+
+type Spot = {
+  id: string;
+  name: string;
+  href: string;
+  /** Left, top, right and bottom of the painted point with its name, in the video's pixels. */
+  box: [number, number, number, number];
 };
+
+const spots: Spot[] = [
+  { id: 'network', name: 'Network', href: '/network', box: [147, 1081, 278, 1169] },
+  { id: 'marketplace', name: 'Marketplace', href: '/marketplace', box: [445, 1119, 629, 1210] },
+  { id: 'jobs', name: 'Jobs & Recruitment', href: '/jobs', box: [723, 1072, 998, 1160] },
+  { id: 'messages', name: 'Messages', href: '/chat', box: [1110, 1113, 1262, 1205] },
+  { id: 'calls', name: 'Calls & Meetings', href: '/calls', box: [1393, 1064, 1626, 1156] },
+  { id: 'ai', name: 'AI Assistant', href: '/ai', box: [1746, 1104, 1923, 1192] },
+  // The round jellyfish button in the corner.
+  { id: 'helper', name: 'Open the AI Assistant', href: '/ai', box: [1933, 1159, 2019, 1245] },
+];
+
+/** The spot's centre and size, as shares of the part of the frame that is shown. */
+function place({ box: [left, top, right, bottom] }: Spot): CSSProperties {
+  return {
+    '--x': `${((left + right) / 2 / frame.width) * 100}%`,
+    '--y': `${(((top + bottom) / 2 - frame.header) / shownHeight) * 100}%`,
+    '--w': `${((right - left) / frame.width) * 100}%`,
+    '--h': `${((bottom - top) / shownHeight) * 100}%`,
+  } as CSSProperties;
+}
+
+const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** How far ahead the incoming version is placed, so its seek finishes before the swap. */
 const lead = 0.5;
 
 type Layer = { id: number; theme: Theme; ready: boolean };
-
-type Spot = {
-  id: string;
-  label: string;
-  /** Pages that exist are links; the others say they are coming. */
-  href?: string;
-  pending?: string;
-  /** Centre and size, as percentages of the 1920×1080 frame. */
-  x: number;
-  y: number;
-};
-
-const spots: Spot[] = [
-  {
-    id: 'marketplace',
-    label: 'Marketplace: discover, buy and sell digital products',
-    href: '/marketplace',
-    x: 13.542,
-    y: 79.81,
-  },
-  {
-    id: 'jobs',
-    label: 'Jobs & Recruitment: find opportunities and qualified talent',
-    pending: 'Jobs & Recruitment isn’t available yet.',
-    x: 31.771,
-    y: 80.09,
-  },
-  {
-    id: 'communication',
-    label: 'Communication: private messages, groups and channels',
-    href: '/chat',
-    x: 50,
-    y: 77.315,
-  },
-  {
-    id: 'calls',
-    label: 'Calls & Meetings: voice, video and real-time collaboration',
-    pending: 'Calls & Meetings aren’t available yet.',
-    x: 68.229,
-    y: 76.667,
-  },
-  {
-    id: 'assistant',
-    label: 'AI Assistant: your intelligent personal assistant',
-    href: '/chat/meduzellar-ai',
-    x: 86.458,
-    y: 79.444,
-  },
-  { id: 'helper', label: 'Open the AI Assistant', href: '/chat/meduzellar-ai', x: 96.77, y: 94.44 },
-];
 
 export function HomeStage() {
   return (
@@ -105,39 +93,58 @@ export function HomeStage() {
   );
 }
 
+/** The unread private chats, for the Messages tab on phones; none if Messenger can't say. */
+function useUnreadChats() {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void api<{ items: ConversationView[] }>('/api/v1/conversations').then((result) => {
+      if (live && result.ok) setCount(totalUnread(result.data.items));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return count;
+}
+
 function Home() {
   const { theme } = useTheme();
+  const unread = useUnreadChats();
   // Server render and first paint: the final frame only. The browser then decides.
   const [stage, setStage] = useState<Stage>('poster');
   const [layers, setLayers] = useState<Layer[]>([]);
-  const [message, setMessage] = useState('');
   const videos = useRef(new Map<number, HTMLVideoElement>());
   const nextId = useRef(1);
-  const timer = useRef<number | undefined>(undefined);
-
-  const announce = useCallback((text: string) => {
-    window.clearTimeout(timer.current);
-    setMessage(text);
-    timer.current = window.setTimeout(() => setMessage(''), 4000);
-  }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const lastTheme = useRef<Theme | null>(null);
 
   useEffect(() => {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    setStage(reduced || homeAnimationPlayed() ? 'final' : 'video');
+    setStage(still() || homeAnimationPlayed() ? 'final' : 'video');
   }, []);
 
-  // Follow the theme: start with its version, or bring it in beside the playing one.
+  // Follow the theme: start with its video, or bring it in when another one is chosen.
   useEffect(() => {
-    if (stage !== 'video' || !theme) return;
+    if (stage === 'poster' || !theme) return;
+    const chosen = lastTheme.current !== null && lastTheme.current !== theme;
+    lastTheme.current = theme;
+    if (stage === 'final') {
+      if (chosen && !still()) {
+        setLayers([]);
+        setStage('video');
+      }
+      return;
+    }
     setLayers((current) => {
       const [active, incoming] = current;
-      if (!active) return [{ id: nextId.current++, theme, ready: true }];
+      const fresh = () => [{ id: nextId.current++, theme, ready: true }];
+      if (!active) return fresh();
       if (active.theme === theme) return incoming ? [active] : current;
       if (incoming?.theme === theme) return current;
       const playing = videos.current.get(active.id);
-      // Finished (or about to): that theme's final frame is the same picture, shown at once.
-      if (playing && (playing.ended || playing.duration - playing.currentTime < lead + 0.1)) {
+      // Over: the chosen theme's video plays from the start in its place.
+      if (playing?.ended) return fresh();
+      // About to end: the chosen theme's final frame is the same picture, shown at once.
+      if (playing && playing.duration - playing.currentTime < lead + 0.1) {
         setStage('final');
         return current;
       }
@@ -153,13 +160,15 @@ function Home() {
     element.play()?.catch(() => setStage('final'));
   }, [stage, layers]);
 
-  // Once the page has settled, fetch the other final frames so a theme change never waits.
+  // Once the page has settled, fetch the other stills so a theme change never waits.
   useEffect(() => {
     if (stage === 'poster' || !theme) return;
     const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1500));
     const handle = idle(() => {
       for (const other of Object.keys(media) as Theme[]) {
-        if (other !== theme) new Image().src = media[other].poster;
+        if (other === theme) continue;
+        new Image().src = media[other].poster;
+        new Image().src = media[other].backdrop;
       }
     });
     return () => (window.cancelIdleCallback ?? window.clearTimeout)(handle);
@@ -185,10 +194,13 @@ function Home() {
             return;
           }
           void element.play().then(
-            () =>
+            () => {
+              // Never two playing at once: the outgoing one stops as the new one takes over.
+              active.pause();
               setLayers((current) =>
                 current[1]?.id === layer.id ? [{ ...layer, ready: true }] : current,
-              ),
+              );
+            },
             () => setStage('final'),
           );
         };
@@ -199,76 +211,59 @@ function Home() {
   }
 
   return (
-    <div className={styles.home}>
-      <SiteHeader signedIn />
-      <main className={styles.viewport}>
-        <h1 className={styles.visuallyHidden}>Meduzellar Home</h1>
-        <div className={styles.stage}>
-          <div className={styles.frame} data-stage={stage} data-testid="home-stage">
-            {stage === 'video' &&
-              layers.map((layer, index) => (
-                <video
-                  key={layer.id}
-                  ref={(element) => {
-                    if (element) videos.current.set(layer.id, element);
-                    else videos.current.delete(layer.id);
-                  }}
-                  className={styles.video}
-                  src={media[layer.theme].video}
-                  poster={index === 0 ? media[layer.theme].poster : undefined}
-                  muted
-                  playsInline
-                  preload="auto"
-                  disablePictureInPicture
-                  disableRemotePlayback
-                  controlsList="nodownload nofullscreen noremoteplayback"
-                  aria-hidden="true"
-                  tabIndex={-1}
-                  data-testid={index === 0 ? 'home-animation' : 'home-animation-next'}
-                  data-theme-version={layer.theme}
-                  data-ready={layer.ready ? 'true' : undefined}
-                  // Once it starts, later visits in this session show the final frame at once.
-                  onPlaying={rememberHomeAnimation}
-                  onLoadedMetadata={
-                    layer.ready ? undefined : (event) => prepare(layer, event.currentTarget)
-                  }
-                  // Network failure or an unsupported codec: the final frame stays.
-                  onError={() => setStage('final')}
-                />
-              ))}
-            <nav aria-label="Meduzellar sections">
-              {spots.map((spot) => {
-                const style = { '--x': `${spot.x}%`, '--y': `${spot.y}%` } as CSSProperties;
-                return spot.href ? (
-                  <Link
-                    key={spot.id}
-                    href={spot.href}
-                    className={styles.hotspot}
-                    data-spot={spot.id}
-                    style={style}
-                  >
-                    <span className={styles.visuallyHidden}>{spot.label}</span>
-                  </Link>
-                ) : (
-                  <button
-                    key={spot.id}
-                    type="button"
-                    className={styles.hotspot}
-                    data-spot={spot.id}
-                    style={style}
-                    onClick={() => announce(spot.pending ?? '')}
-                  >
-                    <span className={styles.visuallyHidden}>{spot.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+    <AppShell active="home" title="Home" ownHeading fit unreadChats={unread}>
+      <h1 className={styles.visuallyHidden}>Meduzellar Home</h1>
+      {/* While a video plays, the space around it follows that version, not yet the choice. */}
+      <div
+        className={styles.viewport}
+        data-shown={stage === 'video' ? layers[0]?.theme : undefined}
+      >
+        <div className={styles.frame} data-stage={stage} data-testid="home-stage">
+          {stage === 'video' &&
+            layers.map((layer, index) => (
+              <video
+                key={layer.id}
+                ref={(element) => {
+                  if (element) videos.current.set(layer.id, element);
+                  else videos.current.delete(layer.id);
+                }}
+                className={styles.video}
+                src={media[layer.theme].video}
+                poster={index === 0 ? media[layer.theme].poster : undefined}
+                muted
+                playsInline
+                preload="auto"
+                disablePictureInPicture
+                disableRemotePlayback
+                controlsList="nodownload nofullscreen noremoteplayback"
+                aria-hidden="true"
+                tabIndex={-1}
+                data-testid={index === 0 ? 'home-animation' : 'home-animation-next'}
+                data-theme-version={layer.theme}
+                data-ready={layer.ready ? 'true' : undefined}
+                // Once it starts, later visits in this session show the final frame at once.
+                onPlaying={rememberHomeAnimation}
+                onLoadedMetadata={
+                  layer.ready ? undefined : (event) => prepare(layer, event.currentTarget)
+                }
+                // Network failure or an unsupported codec: the final frame stays.
+                onError={() => setStage('final')}
+              />
+            ))}
+          <nav aria-label="Meduzellar sections">
+            {spots.map((spot) => (
+              <Link
+                key={spot.id}
+                href={spot.href}
+                className={styles.hotspot}
+                data-spot={spot.id}
+                aria-label={spot.name}
+                style={place(spot)}
+              />
+            ))}
+          </nav>
         </div>
-      </main>
-      <p role="status" className={styles.toast} data-visible={message ? 'true' : undefined}>
-        {message}
-      </p>
-    </div>
+      </div>
+    </AppShell>
   );
 }

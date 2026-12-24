@@ -1,0 +1,44 @@
+.form {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.thread {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.thread p {
+  color: var(--body);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--soft);
+  font-size: 0.8125rem;
+}
+
+.id {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  letter-spacing: 0.04em;
+}
+
+.reply {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.reply strong {
+  color: var(--strong);
+}

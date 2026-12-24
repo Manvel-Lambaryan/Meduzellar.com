@@ -44,6 +44,11 @@ const menuOf = async (page: Page, text: string) => {
   await row(page, text).getByRole('button', { name: 'Message options' }).click();
   return row(page, text).getByRole('group', { name: 'Message options' });
 };
+/** The whole chat menu: behind the person's name, in their conversation information. */
+const openOptions = async (page: Page) => {
+  await page.getByTestId('peer-profile-button').click();
+  await page.getByRole('button', { name: 'More options' }).click();
+};
 const writesTo = (writes: Seen[], path: string) => writes.filter((item) => item.path === path);
 const violations = async (page: Page) =>
   (
@@ -238,7 +243,7 @@ test.describe('private messaging (MA-DEC-037)', () => {
     const writes = await open(page, {
       'POST messenger/search': { items: [messages[2], own], nextCursor: null, scanned: 3 },
     });
-    await page.getByRole('button', { name: 'More options' }).click();
+    await openOptions(page);
     await page.getByRole('button', { name: 'Search messages' }).click();
     await page.getByPlaceholder('Search in this chat').fill('new');
     await expect(page.getByTestId('search-status')).toHaveText('1 of 2');
@@ -277,21 +282,21 @@ test.describe('private messaging (MA-DEC-037)', () => {
         conversation: { ...liveConversation, muted: true },
       },
     });
-    const options = page.getByRole('button', { name: 'More options' });
-    await options.click();
+    await openOptions(page);
     await page.getByRole('button', { name: 'Mute', exact: true }).click();
     await page.getByRole('button', { name: 'For 8 hours' }).click();
     await expect
       .poll(() => writesTo(writes, `conversations/${liveChat.id}/preferences`)[0])
       .toMatchObject({ method: 'PATCH', body: { mute: '8h' } });
 
-    await options.click();
+    await openOptions(page);
     await page.getByRole('button', { name: 'Privacy settings' }).click();
-    await expect(page.getByRole('switch')).toHaveCount(5);
+    // Inside the dialog: the details panel behind it has its own Notifications switch.
+    await expect(page.getByRole('dialog').getByRole('switch')).toHaveCount(5);
     expect(await violations(page)).toEqual([]);
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
-    await options.click();
+    await openOptions(page);
     await page.getByRole('button', { name: 'Clear history' }).click();
     await expect(page.getByTestId('confirm-dialog')).toContainText('still has them');
     await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Cancel' }).click();

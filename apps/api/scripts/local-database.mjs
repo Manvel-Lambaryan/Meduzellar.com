@@ -14,6 +14,9 @@ import pg from 'pg';
  *   node scripts/local-database.mjs migrate meduzellar_dev|meduzellar_test
  *   node scripts/local-database.mjs reset meduzellar_test      (drop and recreate; test only)
  *
+ * `setup` also creates the `vector` extension (pgvector, part of Postgres.app), which only a
+ * superuser may do; `migrate` runs `setup` first, so one command keeps a database current.
+ *
  * Refuses production, non-loopback hosts and any other database name. Local roles have no
  * password: Homebrew's cluster trusts loopback connections from this machine only.
  */
@@ -58,6 +61,8 @@ const runtimeRoles = [
   // MA-DEC-040 workspaces and MA-DEC-039/040 support requests.
   'mdz_api_organizations',
   'mdz_api_support',
+  // MA-DEC-044 AI Studio.
+  'mdz_api_custom_ai',
   'mdz_web_early_access',
 ];
 
@@ -110,11 +115,19 @@ async function setup() {
   await withClient(target, async (client) => {
     await client.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
     await client.query('GRANT USAGE, CREATE ON SCHEMA public TO mdz_migrator');
+    const vector = await client.query(
+      "SELECT 1 FROM pg_available_extensions WHERE name = 'vector'",
+    );
+    if (vector.rowCount !== 1) {
+      fail('PostgreSQL has no `vector` extension (pgvector). Postgres.app 17 includes it.');
+    }
+    await client.query('CREATE EXTENSION IF NOT EXISTS vector');
   });
   console.log(`Local database ${database} and roles are ready.`);
 }
 
-function migrate() {
+async function migrate() {
+  await setup();
   const target = new URL(`postgresql://mdz_migrator@${admin.host}/${database}`);
   const prisma = fileURLToPath(new URL('../node_modules/prisma/build/index.js', import.meta.url));
   const env = { ...process.env, MDZ_PRISMA_LOCAL_TARGET: target.href };
@@ -136,10 +149,9 @@ async function reset() {
   await withClient(admin, async (client) => {
     await client.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
   });
-  await setup();
-  migrate();
+  await migrate();
 }
 
 if (command === 'setup') await setup();
-else if (command === 'migrate') migrate();
+else if (command === 'migrate') await migrate();
 else await reset();

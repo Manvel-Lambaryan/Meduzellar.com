@@ -23,6 +23,7 @@ export function ConversationMenu({
   onSearch,
   onGallery,
   organization,
+  only,
 }: {
   conversation: ConversationView;
   /** Null while the menu is closed. */
@@ -33,6 +34,8 @@ export function ConversationMenu({
   onSearch?: () => void;
   onGallery?: () => void;
   organization?: React.ReactNode;
+  /** Just the mute choices, or just blocking and reporting. */
+  only?: 'mute' | 'safety' | undefined;
 }) {
   const router = useRouter();
   const { setPreferences, clearHistory, setBlocked } = useMessenger();
@@ -51,12 +54,28 @@ export function ConversationMenu({
   };
   const prefer = (change: Preferences) =>
     choose(() => void setPreferences(conversation.id, change));
+  const block = (
+    <MenuItem
+      icon="close"
+      danger={!conversation.blockedByMe}
+      onClick={choose(() =>
+        conversation.blockedByMe ? void setBlocked(conversation, false) : setQuestion('block'),
+      )}
+    >
+      {conversation.blockedByMe ? `Unblock ${name}` : `Block ${name}`}
+    </MenuItem>
+  );
+  const reportItem = (
+    <MenuItem icon="flag" danger onClick={choose(() => setQuestion('report'))}>
+      Report {name}
+    </MenuItem>
+  );
 
   return (
     <>
       {anchor ? (
         <FloatingMenu anchor={anchor} label={`Options for ${name}`} onClose={close}>
-          {muting ? (
+          {muting || only === 'mute' ? (
             <>
               <p className={styles.popoverTitle}>Mute {name}</p>
               <MenuItem icon="bellOff" onClick={prefer({ mute: '8h' })}>
@@ -68,6 +87,11 @@ export function ConversationMenu({
               <MenuItem icon="bellOff" onClick={prefer({ mute: 'always' })}>
                 Until I turn it back on
               </MenuItem>
+            </>
+          ) : only === 'safety' ? (
+            <>
+              {block}
+              {reportItem}
             </>
           ) : (
             <>
@@ -117,20 +141,8 @@ export function ConversationMenu({
               <MenuItem icon="eraser" danger onClick={choose(() => setQuestion('clear'))}>
                 Clear history
               </MenuItem>
-              <MenuItem
-                icon="close"
-                danger={!conversation.blockedByMe}
-                onClick={choose(() =>
-                  conversation.blockedByMe
-                    ? void setBlocked(conversation, false)
-                    : setQuestion('block'),
-                )}
-              >
-                {conversation.blockedByMe ? `Unblock ${name}` : `Block ${name}`}
-              </MenuItem>
-              <MenuItem icon="flag" danger onClick={choose(() => setQuestion('report'))}>
-                Report {name}
-              </MenuItem>
+              {block}
+              {reportItem}
             </>
           )}
         </FloatingMenu>

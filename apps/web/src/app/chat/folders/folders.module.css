@@ -226,3 +226,78 @@ dialog.modal {
     overflow-y: auto;
   }
 }
+
+/* The chips under the search: one row that scrolls sideways. */
+.chips {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  padding-inline: 0.9375rem;
+  margin-block-start: 0.375rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chips button:not([data-list-menu]) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4375rem;
+  min-height: 1.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 99rem;
+  color: var(--soft);
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chips button:not([data-list-menu]):hover {
+  color: var(--strong);
+}
+
+.chips button[aria-pressed='true'],
+.chips button[aria-expanded='true']:not([data-list-menu]) {
+  border-color: var(--edge-soft);
+  color: var(--strong);
+  background: var(--selected);
+}
+
+.chips button svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.chips button[data-list-menu] {
+  flex: none;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+  border-radius: 99rem;
+}
+
+/* The taller touch target doesn't make the row taller. */
+@media (pointer: coarse) {
+  .chips button[data-list-menu] {
+    margin-block: -0.5rem;
+  }
+}
+
+/* On phones the chips share the tabs' swipe row instead of scrolling on their own. */
+@media (max-width: 47.99rem) {
+  .chips {
+    flex: none;
+    gap: 0.5rem;
+    padding: 0;
+    margin: 0;
+    overflow: visible;
+  }
+
+  .chips button:not([data-list-menu]) {
+    min-height: 2rem;
+  }
+}

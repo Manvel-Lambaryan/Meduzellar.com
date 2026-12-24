@@ -27,7 +27,8 @@ const systemQuery = '(prefers-color-scheme: dark)';
 const ThemeContext = createContext<{
   /** The resolved theme, or null before the client has read the saved preference. */
   theme: Theme | null;
-  selectTheme: (theme: Theme, button: HTMLButtonElement) => void;
+  /** Without a button there is no reveal animation (a theme the assistant was asked for). */
+  selectTheme: (theme: Theme, button?: HTMLButtonElement) => void;
 }>({
   theme: null,
   selectTheme: () => {},
@@ -81,7 +82,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  function selectTheme(nextTheme: Theme, button: HTMLButtonElement) {
+  function selectTheme(nextTheme: Theme, button?: HTMLButtonElement) {
     const previousTransition = themeTransition.current;
     previousTransition?.skipTransition();
 
@@ -107,7 +108,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (!canAnimate) {
+    if (!button || !canAnimate) {
       setTemporaryTheme(nextTheme);
       saveTheme();
       return;

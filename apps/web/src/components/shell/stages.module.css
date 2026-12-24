@@ -1,0 +1,122 @@
+.stages {
+  --rise: 0.625rem;
+  --dot: 0.875rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+}
+
+.stages svg {
+  position: absolute;
+  inset-block-start: calc(var(--dot) / 2);
+  inset-inline-start: calc(50% / var(--n));
+  inline-size: calc(100% - 100% / var(--n));
+  block-size: var(--rise);
+  overflow: visible;
+}
+
+.stages path {
+  fill: none;
+  stroke: var(--link);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.stages path[data-state='next'],
+.stages[data-kind='counts'] path {
+  stroke: var(--edge);
+  stroke-width: 1;
+}
+
+.stages li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+}
+
+.stages i {
+  inline-size: var(--dot);
+  block-size: var(--dot);
+  margin-block-end: calc(var(--rise) + 0.4375rem);
+  border: 1.5px solid var(--link);
+  border-radius: 50%;
+  background: var(--link);
+}
+
+.stages li:nth-of-type(odd) i {
+  margin-block: var(--rise) 0.4375rem;
+}
+
+.stages li:not([data-state='done']) i {
+  background: var(--canvas);
+}
+
+.stages li[data-state='next'] i {
+  border-color: var(--edge);
+}
+
+.stages span {
+  color: var(--body);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.stages li[data-state='now'] span {
+  color: var(--strong);
+  font-weight: 700;
+}
+
+.stages li[data-state='next'] span {
+  color: var(--muted);
+}
+
+.stages[data-kind='counts'] {
+  --rise: 1.125rem;
+  --dot: 1rem;
+}
+
+.stages strong {
+  color: var(--strong);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.625rem;
+}
+
+.stages[data-kind='counts'] li[data-state] span {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+.stages[data-kind='counts'] li[data-state='next'] i {
+  border-color: var(--link);
+}
+
+@media (max-width: 63.99rem) {
+  .stages[data-kind='steps'] {
+    --rise: 0.375rem;
+    --dot: 0.625rem;
+  }
+
+  .stages[data-kind='steps'] path {
+    stroke: var(--edge);
+    stroke-width: 1;
+  }
+
+  .stages[data-kind='steps'] li[data-state='now'] i {
+    background: var(--link);
+  }
+
+  .stages[data-kind='steps'] span {
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+  }
+
+  .stages[data-kind='steps'] li:not([data-state='now']) span {
+    color: var(--soft);
+  }
+
+  .stages[data-kind='steps'] li[data-state='now'] span {
+    font-weight: 500;
+  }
+}

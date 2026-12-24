@@ -1,4 +1,4 @@
-import { fixtureConversations, findConversation } from './fixtures';
+import { fixtureConversations, findConversation, listedSamples } from './fixtures';
 import {
   composerMode,
   formatViews,
@@ -101,7 +101,7 @@ describe('list and header helpers', () => {
 
   it('searches names and previews, ignoring case', () => {
     const team = get('meduzellar-team', 'group');
-    expect(matchesQuery(team, 'DEPLOY')).toBe(true);
+    expect(matchesQuery(team, 'DESIGN')).toBe(true);
     expect(matchesQuery(team, '  ')).toBe(true);
     expect(matchesQuery(team, 'zzz')).toBe(false);
   });
@@ -123,5 +123,16 @@ describe('list and header helpers', () => {
     const ids = fixtureConversations.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[a-z0-9-]+$/);
+  });
+});
+
+describe('sample people', () => {
+  it('a direct chat opens for a sample person, outside the lists, and claims no presence', () => {
+    const chat = findConversation('david-chen');
+    expect(chat).toMatchObject({ kind: 'private', sample: true, messages: [] });
+    expect(subtitle(chat!)).toEqual({ text: 'Sample contact' });
+    for (const list of [fixtureConversations, listedSamples])
+      expect(list.some((c) => c.id === 'david-chen')).toBe(false);
+    expect(findConversation('mira')).toBeUndefined();
   });
 });

@@ -2,6 +2,9 @@ import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
+import { SystemState } from '../components/shell/system-state';
+import { ThemeProvider } from '../components/theme/theme';
+import { checkSession } from '../server/session';
 import { NotFoundShell } from './not-found-shell';
 import styles from './not-found.module.css';
 
@@ -60,7 +63,18 @@ function MeduzaFigure({ className, sizes }: { className: string | undefined; siz
   );
 }
 
-export default function NotFound() {
+/**
+ * An address that leads nowhere. Signed-in people get the in-app page with their navigation and
+ * Search; a visitor keeps the public page.
+ */
+export default async function NotFound() {
+  const session = await checkSession();
+  if (session.kind === 'active')
+    return (
+      <ThemeProvider>
+        <SystemState kind="missing" />
+      </ThemeProvider>
+    );
   return (
     <NotFoundShell>
       <main className={styles.hero} aria-labelledby="not-found-title">

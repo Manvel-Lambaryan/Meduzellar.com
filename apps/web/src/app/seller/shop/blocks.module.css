@@ -1,0 +1,425 @@
+/* Block pictures (PDF 10.2): 105 by 46 px in the desktop list, larger tiles on phones. */
+.sketch {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.sketch i {
+  position: absolute;
+  display: block;
+  border-radius: 2px;
+  background: #3f5680;
+}
+
+.sketch[data-kind='hero'] i:nth-child(1) {
+  inset: 27% auto auto 8%;
+  inline-size: 40%;
+  block-size: 6px;
+  background: #a9ccff;
+}
+
+.sketch[data-kind='hero'] i:nth-child(2) {
+  inset: 46% auto auto 8%;
+  inline-size: 56%;
+  block-size: 5px;
+}
+
+.sketch[data-kind='hero'] i:nth-child(3) {
+  inset: 68% auto auto 8%;
+  inline-size: 19%;
+  block-size: 8px;
+  border-radius: 99px;
+  background: var(--primary);
+}
+
+.sketch[data-kind='featured'] i:nth-child(1) {
+  inset: 18% auto auto 8%;
+  inline-size: 33%;
+  block-size: 5px;
+}
+
+.sketch[data-kind='featured'] i:nth-child(n + 2) {
+  inset-block-start: 37%;
+  inline-size: 25%;
+  block-size: 46%;
+  background: #1b2c56;
+}
+
+.sketch[data-kind='featured'] i:nth-child(2) {
+  inset-inline-start: 8%;
+}
+
+.sketch[data-kind='featured'] i:nth-child(3) {
+  inset-inline-start: 37.5%;
+}
+
+.sketch[data-kind='featured'] i:nth-child(4) {
+  inset-inline-start: 67%;
+}
+
+.sketch[data-kind='grid'] i {
+  inline-size: 18%;
+  block-size: 24%;
+  background: #1b2c56;
+}
+
+.sketch[data-kind='grid'] i:nth-child(-n + 4) {
+  inset-block-start: 22%;
+}
+
+.sketch[data-kind='grid'] i:nth-child(n + 5) {
+  inset-block-start: 55%;
+}
+
+.sketch[data-kind='grid'] i:nth-child(4n + 1) {
+  inset-inline-start: 8%;
+}
+
+.sketch[data-kind='grid'] i:nth-child(4n + 2) {
+  inset-inline-start: 30%;
+}
+
+.sketch[data-kind='grid'] i:nth-child(4n + 3) {
+  inset-inline-start: 52%;
+}
+
+.sketch[data-kind='grid'] i:nth-child(4n) {
+  inset-inline-start: 74%;
+}
+
+.sketch[data-kind='collections'] i {
+  inset-block: 26% 24%;
+  inline-size: 26%;
+  background: #1b2c56;
+}
+
+.sketch[data-kind='collections'] i:nth-child(1) {
+  inset-inline-start: 8%;
+}
+
+.sketch[data-kind='collections'] i:nth-child(2) {
+  inset-inline-start: 37%;
+}
+
+.sketch[data-kind='collections'] i:nth-child(3) {
+  inset-inline-start: 66%;
+}
+
+.sketch[data-kind='gallery'] i {
+  inset-block: 32% 30%;
+  inline-size: 18.5%;
+  background: #1b2c56;
+}
+
+.sketch[data-kind='gallery'] i:nth-child(1) {
+  inset-inline-start: 8%;
+}
+
+.sketch[data-kind='gallery'] i:nth-child(2) {
+  inset-inline-start: 29.5%;
+}
+
+.sketch[data-kind='gallery'] i:nth-child(3) {
+  inset-inline-start: 51%;
+}
+
+.sketch[data-kind='gallery'] i:nth-child(4) {
+  inset-inline-start: 72.5%;
+}
+
+.sketch[data-kind='highlights'] i {
+  inset-block-start: 45%;
+  block-size: 5px;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(odd) {
+  inline-size: 5px;
+  block-size: 8px;
+  margin-block-start: -1.5px;
+  background: #a9ccff;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(even) {
+  inline-size: 17%;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(1) {
+  inset-inline-start: 8%;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(2) {
+  inset-inline-start: 15%;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(3) {
+  inset-inline-start: 37%;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(4) {
+  inset-inline-start: 44%;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(5) {
+  inset-inline-start: 66%;
+}
+
+.sketch[data-kind='highlights'] i:nth-child(6) {
+  inset-inline-start: 73%;
+}
+
+.sketch[data-kind='text'] i {
+  inset-inline-start: 8%;
+  block-size: 5px;
+}
+
+.sketch[data-kind='text'] i:nth-child(1) {
+  inset-block-start: 20%;
+  inline-size: 42%;
+  background: #a9ccff;
+}
+
+.sketch[data-kind='text'] i:nth-child(2) {
+  inset-block-start: 39%;
+  inline-size: 84%;
+}
+
+.sketch[data-kind='text'] i:nth-child(3) {
+  inset-block-start: 57%;
+  inline-size: 72%;
+}
+
+.sketch[data-kind='text'] i:nth-child(4) {
+  inset-block-start: 75%;
+  inline-size: 50%;
+}
+
+.sketch[data-kind='image'] i {
+  inset: 16% 8%;
+  background: #1b2c56;
+}
+
+/* A small picture mark in the middle of the image block. */
+.sketch[data-kind='image'] i::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(50% - 5px);
+  inset-inline-start: calc(50% - 6px);
+  inline-size: 12px;
+  block-size: 10px;
+  border: 1px solid var(--soft);
+  border-radius: 2px;
+}
+
+.sketch[data-kind='button'] i {
+  inset: 37% 31% 37%;
+  border-radius: 99px;
+  background: var(--primary);
+}
+
+.sketch[data-kind='faq'] i {
+  block-size: 4px;
+}
+
+.sketch[data-kind='faq'] i:nth-child(odd) {
+  inset-inline-start: 8%;
+  inline-size: 66%;
+}
+
+.sketch[data-kind='faq'] i:nth-child(even) {
+  inset-inline-end: 8%;
+  inline-size: 8%;
+}
+
+.sketch[data-kind='faq'] i:nth-child(-n + 2) {
+  inset-block-start: 22%;
+}
+
+.sketch[data-kind='faq'] i:nth-child(3),
+.sketch[data-kind='faq'] i:nth-child(4) {
+  inset-block-start: 48%;
+}
+
+.sketch[data-kind='faq'] i:nth-child(n + 5) {
+  inset-block-start: 74%;
+}
+
+.sketch[data-kind='seller'] i:nth-child(1) {
+  inset: 32% auto auto 9%;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 50%;
+  background: #1b2c56;
+}
+
+.sketch[data-kind='seller'] i:nth-child(2) {
+  inset: 34% auto auto 32%;
+  inline-size: 42%;
+  block-size: 5px;
+}
+
+.sketch[data-kind='seller'] i:nth-child(3) {
+  inset: 54% auto auto 32%;
+  inline-size: 28%;
+  block-size: 5px;
+}
+
+.sketch[data-kind='divider'] i {
+  inset: 50% 8% auto;
+  block-size: 1px;
+}
+
+/* Phone tiles draw some parts centred. */
+@media (max-width: 63.99rem) {
+  .sketch i {
+    background: #485b7c;
+  }
+
+  .sketch[data-kind='hero'] i:nth-child(1) {
+    inset-inline-start: 22%;
+    inline-size: 56%;
+    background: #fff;
+  }
+
+  .sketch[data-kind='hero'] i:nth-child(2) {
+    inset-inline-start: 30%;
+    inline-size: 40%;
+  }
+
+  .sketch[data-kind='hero'] i:nth-child(3) {
+    inset-inline-start: 38%;
+    inline-size: 24%;
+    background: var(--primary);
+  }
+
+  .sketch[data-kind='featured'] i:nth-child(1) {
+    inset-inline-start: 32%;
+    inline-size: 36%;
+  }
+
+  .sketch[data-kind='featured'] i:nth-child(n + 2),
+  .sketch[data-kind='grid'] i,
+  .sketch[data-kind='collections'] i,
+  .sketch[data-kind='gallery'] i,
+  .sketch[data-kind='image'] i {
+    background: #485b7c;
+  }
+
+  .sketch[data-kind='grid'] i:nth-child(4n) {
+    display: none;
+  }
+
+  .sketch[data-kind='grid'] i {
+    inline-size: 25%;
+  }
+
+  .sketch[data-kind='grid'] i:nth-child(4n + 1) {
+    inset-inline-start: 8%;
+  }
+
+  .sketch[data-kind='grid'] i:nth-child(4n + 2) {
+    inset-inline-start: 37.5%;
+  }
+
+  .sketch[data-kind='grid'] i:nth-child(4n + 3) {
+    inset-inline-start: 67%;
+  }
+
+  .sketch[data-kind='collections'] i {
+    inline-size: 40%;
+  }
+
+  .sketch[data-kind='collections'] i:nth-child(1) {
+    inset-inline-start: 8%;
+  }
+
+  .sketch[data-kind='collections'] i:nth-child(2) {
+    inset-inline-start: 52%;
+  }
+
+  .sketch[data-kind='collections'] i:nth-child(3) {
+    display: none;
+  }
+
+  .sketch[data-kind='highlights'] i:nth-child(odd) {
+    inset-block-start: 26%;
+    inline-size: 25%;
+    block-size: 5px;
+    margin: 0;
+    background: #a9ccff;
+  }
+
+  .sketch[data-kind='highlights'] i:nth-child(even) {
+    inset-block-start: 45%;
+    inline-size: 25%;
+    block-size: 30%;
+    background: #485b7c;
+  }
+
+  .sketch[data-kind='highlights'] i:nth-child(1),
+  .sketch[data-kind='highlights'] i:nth-child(2) {
+    inset-inline-start: 8%;
+  }
+
+  .sketch[data-kind='highlights'] i:nth-child(3),
+  .sketch[data-kind='highlights'] i:nth-child(4) {
+    inset-inline-start: 37.5%;
+  }
+
+  .sketch[data-kind='highlights'] i:nth-child(5),
+  .sketch[data-kind='highlights'] i:nth-child(6) {
+    inset-inline-start: 67%;
+  }
+
+  .sketch[data-kind='text'] i:nth-child(1) {
+    inset-inline-start: 18%;
+    inline-size: 64%;
+    background: #fff;
+  }
+
+  .sketch[data-kind='text'] i:nth-child(2) {
+    inset-inline-start: 11%;
+    inline-size: 78%;
+  }
+
+  .sketch[data-kind='text'] i:nth-child(3) {
+    inset-inline-start: 15%;
+    inline-size: 70%;
+  }
+
+  .sketch[data-kind='text'] i:nth-child(4) {
+    display: none;
+  }
+
+  .sketch[data-kind='faq'] i:nth-child(odd) {
+    inline-size: 84%;
+  }
+
+  .sketch[data-kind='faq'] i:nth-child(even) {
+    display: none;
+  }
+
+  .sketch[data-kind='seller'] i:nth-child(1) {
+    inset-block-start: 34%;
+    inset-inline-start: 17%;
+    inline-size: 17px;
+    block-size: 17px;
+    background: #485b7c;
+  }
+
+  .sketch[data-kind='seller'] i:nth-child(2) {
+    inset-block-start: 47%;
+    inset-inline-start: 39%;
+  }
+
+  .sketch[data-kind='seller'] i:nth-child(3) {
+    display: none;
+  }
+
+  .sketch[data-kind='divider'] i {
+    block-size: 2px;
+    background: #fff;
+  }
+}

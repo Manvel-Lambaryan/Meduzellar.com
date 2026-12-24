@@ -3,6 +3,8 @@
   "compilerOptions": {
     "module": "CommonJS",
     "moduleResolution": "Node",
+    // Node10 resolution cannot read the `exports` of this ESM-only package.
+    "paths": { "unpdf": ["./apps/api/node_modules/unpdf/dist/index.d.mts"] },
     "types": ["node", "jest"],
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true

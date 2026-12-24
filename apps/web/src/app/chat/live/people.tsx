@@ -10,7 +10,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import { Avatar, toneOf } from '../avatar';
+import { Avatar } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import { usernamePattern, type PersonView, type Result } from './api';
@@ -333,11 +333,7 @@ export function PeopleResults({
                   data-testid="person-result"
                   onClick={() => void open(person)}
                 >
-                  <Avatar
-                    name={person.displayName}
-                    tone={toneOf(person.displayName)}
-                    online={online}
-                  />
+                  <Avatar name={person.displayName} online={online} />
                   <span className={styles.itemBody}>
                     <span className={styles.itemName}>{person.displayName}</span>
                     <span className={`${styles.itemPreview} ${styles.username}`}>
@@ -414,7 +410,7 @@ function PeopleSearch({ onOpened }: { onOpened: () => void }) {
                 data-testid="person-profile-open"
                 onClick={() => setViewing(person)}
               >
-                <Avatar name={person.displayName} tone={toneOf(person.displayName)} />
+                <Avatar name={person.displayName} />
                 <span className={styles.personText}>
                   <span className={styles.itemName}>{person.displayName}</span>
                   <span className={styles.username}>@{person.username}</span>

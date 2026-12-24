@@ -725,3 +725,333 @@ model SupportRequest {
   @@map("support_request")
   @@schema("support")
 }
+
+// ─── AI Studio (MA-DEC-044). Written only by the AI module (custom_ai owner). ───
+
+/// The one working configuration that is being edited. Publishing copies it into a release.
+model AiDraft {
+  id        Int      @id
+  config    Json
+  revision  Int      @default(1)
+  status    String   @default("editing") @db.VarChar(8)
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("draft")
+  @@schema("custom_ai")
+}
+
+/// Published configurations, numbered and never changed. The highest number is in use.
+model AiRelease {
+  number       Int      @id
+  config       Json
+  note         String   @db.VarChar(500)
+  restoredFrom Int?     @map("restored_from")
+  createdBy    String   @map("created_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("release")
+  @@schema("custom_ai")
+}
+
+model AiMember {
+  accountId String   @id @map("account_id") @db.Uuid
+  role      String   @db.VarChar(8)
+  addedBy   String   @map("added_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("member")
+  @@schema("custom_ai")
+}
+
+model AiAuditEvent {
+  id        String   @id @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  action    String   @db.VarChar(48)
+  entity    String   @db.VarChar(24)
+  entityId  String?  @map("entity_id") @db.VarChar(64)
+  details   Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_event")
+  @@schema("custom_ai")
+}
+
+model AiDocument {
+  id               String    @id @db.Uuid
+  status           String    @db.VarChar(9)
+  latestVersion    Int       @map("latest_version")
+  publishedVersion Int?      @map("published_version")
+  title            String    @db.VarChar(200)
+  category         String    @db.VarChar(40)
+  tags             String[]
+  language         String    @db.VarChar(8)
+  visibility       String    @db.VarChar(8)
+  featureStatus    String?   @map("feature_status") @db.VarChar(12)
+  sourceType       String    @map("source_type") @db.VarChar(16)
+  contentHash      String    @map("content_hash") @db.VarChar(64)
+  indexState       String    @default("none") @map("index_state") @db.VarChar(8)
+  indexError       String?   @map("index_error") @db.VarChar(48)
+  indexedAt        DateTime? @map("indexed_at") @db.Timestamptz(3)
+  seedKey          String?   @unique @map("seed_key") @db.VarChar(64)
+  createdBy        String    @map("created_by") @db.Uuid
+  updatedBy        String    @map("updated_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  versions AiDocumentVersion[]
+  chunks   AiChunk[]
+
+  @@index([status, updatedAt])
+  @@index([contentHash])
+  @@map("document")
+  @@schema("custom_ai")
+}
+
+model AiDocumentVersion {
+  documentId  String    @map("document_id") @db.Uuid
+  version     Int
+  data        Json
+  contentHash String    @map("content_hash") @db.VarChar(64)
+  fileName    String?   @map("file_name") @db.VarChar(200)
+  fileMime    String?   @map("file_mime") @db.VarChar(100)
+  fileSize    Int?      @map("file_size")
+  fileHash    String?   @map("file_hash") @db.VarChar(64)
+  fileData    Bytes?    @map("file_data")
+  note        String    @db.VarChar(500)
+  createdBy   String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+
+  document AiDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([documentId, version])
+  @@index([fileHash])
+  @@map("document_version")
+  @@schema("custom_ai")
+}
+
+/// Passages of published documents only. `embedding` and `search` are read and written in SQL.
+model AiChunk {
+  id             String                      @id @db.Uuid
+  documentId     String                      @map("document_id") @db.Uuid
+  version        Int
+  ordinal        Int
+  heading        String                      @db.VarChar(200)
+  content        String
+  hash           String                      @db.VarChar(64)
+  embedding      Unsupported("vector(768)")?
+  embeddingModel String?                     @map("embedding_model") @db.VarChar(64)
+  pipeline       String                      @db.VarChar(16)
+  search         Unsupported("tsvector")?
+  createdAt      DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  document AiDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version, ordinal])
+  @@map("chunk")
+  @@schema("custom_ai")
+}
+
+model AiAnswer {
+  id               String   @id @db.Uuid
+  status           String   @db.VarChar(9)
+  latestVersion    Int      @map("latest_version")
+  publishedVersion Int?     @map("published_version")
+  intent           String   @db.VarChar(64)
+  question         String   @db.VarChar(500)
+  category         String   @db.VarChar(40)
+  priority         Int
+  mode             String   @db.VarChar(9)
+  kind             String   @db.VarChar(6)
+  seedKey          String?  @unique @map("seed_key") @db.VarChar(64)
+  createdBy        String   @map("created_by") @db.Uuid
+  updatedBy        String   @map("updated_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  versions  AiAnswerVersion[]
+  questions AiAnswerQuestion[]
+
+  @@index([status, updatedAt])
+  @@map("answer")
+  @@schema("custom_ai")
+}
+
+model AiAnswerVersion {
+  answerId    String    @map("answer_id") @db.Uuid
+  version     Int
+  data        Json
+  note        String    @db.VarChar(500)
+  createdBy   String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+
+  answer AiAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  @@id([answerId, version])
+  @@map("answer_version")
+  @@schema("custom_ai")
+}
+
+/// Question wordings of published answers, for matching.
+model AiAnswerQuestion {
+  id             String                      @id @db.Uuid
+  answerId       String                      @map("answer_id") @db.Uuid
+  version        Int
+  language       String                      @db.VarChar(8)
+  text           String                      @db.VarChar(500)
+  normalized     String                      @db.VarChar(500)
+  embedding      Unsupported("vector(768)")?
+  embeddingModel String?                     @map("embedding_model") @db.VarChar(64)
+
+  answer AiAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  @@index([normalized])
+  @@index([answerId])
+  @@map("answer_question")
+  @@schema("custom_ai")
+}
+
+model AiToolSetting {
+  toolId    String   @id @map("tool_id") @db.VarChar(48)
+  enabled   Boolean
+  audience  String   @db.VarChar(8)
+  confirm   Boolean
+  updatedBy String   @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("tool_setting")
+  @@schema("custom_ai")
+}
+
+/// Proposed and performed actions. No message text, names or search words are stored.
+model AiToolAction {
+  id        String   @id @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  tool      String   @db.VarChar(48)
+  risk      String   @db.VarChar(13)
+  status    String   @db.VarChar(10)
+  source    String   @db.VarChar(10)
+  summary   Json
+  errorCode String?  @map("error_code") @db.VarChar(48)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([accountId, createdAt])
+  @@map("tool_action")
+  @@schema("custom_ai")
+}
+
+/// Sent only when a person asks for it; holds the question and answer they chose to report.
+model AiFeedback {
+  id         String    @id @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  kind       String    @db.VarChar(9)
+  status     String    @default("new") @db.VarChar(9)
+  question   String
+  answer     String
+  comment    String    @db.VarChar(1000)
+  language   String    @db.VarChar(8)
+  release    Int?
+  sources    Json
+  correction String?
+  note       String    @default("") @db.VarChar(1000)
+  answerId   String?   @map("answer_id") @db.Uuid
+  reviewedBy String?   @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("feedback")
+  @@schema("custom_ai")
+}
+
+model AiTestCase {
+  id        String   @id @db.Uuid
+  name      String   @db.VarChar(120)
+  category  String   @db.VarChar(24)
+  language  String   @db.VarChar(8)
+  messages  Json
+  expect    Json
+  mandatory Boolean
+  active    Boolean  @default(true)
+  seedKey   String?  @unique @map("seed_key") @db.VarChar(64)
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("test_case")
+  @@schema("custom_ai")
+}
+
+model AiEvaluationRun {
+  id              String   @id @db.Uuid
+  release         Int?
+  draftRevision   Int?     @map("draft_revision")
+  mode            String   @db.VarChar(6)
+  total           Int
+  passed          Int
+  failed          Int
+  mandatoryFailed Int      @map("mandatory_failed")
+  startedBy       String   @map("started_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Null while the run is still going.
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  results AiEvaluationResult[]
+
+  @@index([createdAt(sort: Desc)])
+  @@map("evaluation_run")
+  @@schema("custom_ai")
+}
+
+model AiEvaluationResult {
+  runId        String  @map("run_id") @db.Uuid
+  caseId       String  @map("case_id") @db.Uuid
+  name         String  @db.VarChar(120)
+  category     String  @db.VarChar(24)
+  mandatory    Boolean
+  status       String  @db.VarChar(7)
+  checks       Json
+  answer       String?
+  latencyMs    Int?    @map("latency_ms")
+  inputTokens  Int?    @map("input_tokens")
+  outputTokens Int?    @map("output_tokens")
+
+  run AiEvaluationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, caseId])
+  @@map("evaluation_result")
+  @@schema("custom_ai")
+}
+
+/// One row per request, without any text. `userRef` is a keyed hash, not the account id.
+model AiUsage {
+  id           String   @id @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  userRef      String   @map("user_ref") @db.VarChar(64)
+  outcome      String   @db.VarChar(12)
+  errorCode    String?  @map("error_code") @db.VarChar(48)
+  source       String   @db.VarChar(10)
+  provider     String?  @db.VarChar(16)
+  model        String?  @db.VarChar(64)
+  release      Int?
+  language     String   @db.VarChar(8)
+  latencyMs    Int      @map("latency_ms")
+  firstTokenMs Int?     @map("first_token_ms")
+  inputTokens  Int?     @map("input_tokens")
+  outputTokens Int?     @map("output_tokens")
+  retrieved    Int      @default(0)
+  answerId     String?  @map("answer_id") @db.Uuid
+  tool         String?  @db.VarChar(48)
+  playground   Boolean  @default(false)
+
+  @@index([createdAt])
+  @@map("usage_record")
+  @@schema("custom_ai")
+}

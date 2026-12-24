@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useId } from 'react';
-import { Avatar, toneOf } from '../avatar';
+import { Avatar } from '../avatar';
 import styles from '../chat.module.css';
 import { Highlight } from './highlight';
 import { useMessenger } from './messenger-state';
@@ -52,7 +52,7 @@ export function MessageResults({ query }: { query: string }) {
                     router.push(`/chat/${message.conversationId}`);
                   }}
                 >
-                  <Avatar name={name} tone={toneOf(name)} />
+                  <Avatar name={name} />
                   <span className={styles.itemBody}>
                     <span className={styles.itemTop}>
                       <span className={styles.itemName}>{name}</span>

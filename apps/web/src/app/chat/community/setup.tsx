@@ -153,7 +153,7 @@ export function Details({ value, update, kind }: Editor) {
   return (
     <>
       <div className={s.identity}>
-        <Avatar name={value.name} icon={value.icon} size="large" tone={3} />
+        <Avatar name={value.name} icon={value.icon} size="large" tone="violet" />
         <div>
           <strong>Choose a {kind} icon</strong>
           <div className={s.tools}>

@@ -2,10 +2,9 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { SiteHeader } from '../../components/site-header/site-header';
+import { AppShell } from '../../components/shell/app-shell';
 import { ThemeProvider, useTheme } from '../../components/theme/theme';
-import { findConversation } from './fixtures';
-import { ChatIndex } from './live/chat-index';
+import { findConversation, listedSamples } from './fixtures';
 import { ConversationView } from './conversation-view';
 import { ChatProvider, PreviewContext } from './chat-state';
 import { ConversationSidebar } from './conversation-sidebar';
@@ -15,8 +14,8 @@ import { useSidebarWidth } from './personalization/resize';
 import styles from './chat.module.css';
 
 /**
- * The authenticated Chat shell: header, navigation rail, conversation sidebar and the main
- * conversation area. On phones the list and the open conversation are separate screens.
+ * Messaging: the product header, the section rail, the chat list and the open conversation
+ * with its details. On phones the list and the open conversation are separate screens.
  */
 export function ChatLayout({
   realtimeOrigin,
@@ -42,84 +41,96 @@ function ChatFrame({ children }: { children: ReactNode }) {
   const routeId = pathname.startsWith('/chat/')
     ? decodeURIComponent(pathname.slice('/chat/'.length))
     : null;
-  // A sample address opens that sample inside the preview folder (owner directive 2026-12-16):
-  // it stays labeled as a preview and its composer never sends anything.
+  // A sample address opens that sample. It stays labeled as a sample and its composer never
+  // sends anything (owner directive 2026-12-16).
   const sample = !!routeId && !!findConversation(routeId);
   const router = useRouter();
-  const { phase, profile } = useMessenger();
+  const { phase, profile, conversations } = useMessenger();
   const owner = phase === 'ready' ? profile?.accountId : undefined;
   const sidebar = useSidebarWidth(owner);
-  // null closes the folder, an empty id opens its list without selecting a chat.
-  const [preview, setPreview] = useState<{
-    owner: string;
-    path: string;
-    id: string;
-    query: string;
-  } | null>(null);
+  // Sample chats read on this screen stay read while the page is open.
+  const [readSamples, setReadSamples] = useState<ReadonlySet<string>>(new Set());
+  if (sample && !readSamples.has(routeId!)) setReadSamples(new Set(readSamples).add(routeId!));
+  // The Meduzellar Preview folder: the sample chats on their own.
+  const [folder, setFolder] = useState<{ owner: string; open: boolean; query: string }>({
+    owner: '',
+    open: false,
+    query: '',
+  });
   const key = owner ?? '';
-  if (preview && (preview.owner !== key || preview.path !== pathname)) setPreview(null);
-  const opened = !!preview && preview.owner === key && preview.path === pathname;
-  const active = opened || sample;
-  const selectedId = sample ? routeId : opened ? preview.id || null : routeId;
-  function select(id: string | null) {
-    if (id === null) {
-      setPreview(null);
-      // Closing the folder on a sample address goes back to the real chats.
-      if (sample) router.push('/chat');
-      return;
-    }
-    if (id && !findConversation(id)) return;
-    // A sample gets its own address, so a refresh or a shared link opens it again.
-    if (id) router.push(`/chat/${encodeURIComponent(id)}`);
-    else if (sample) {
-      // Back from a sample: the folder's list stays open at /chat.
-      setPreview({ owner: key, path: '/chat', id: '', query: preview?.query ?? '' });
-      router.push('/chat');
-    } else setPreview({ owner: key, path: pathname, id, query: preview?.query ?? '' });
+  if (folder.owner !== key) setFolder({ owner: key, open: false, query: '' });
+  const opened = folder.open && folder.owner === key;
+  const selectedId = routeId;
+  function open(id: string) {
+    if (findConversation(id)) router.push(`/chat/${encodeURIComponent(id)}`);
   }
+  const search = (query: string) => setFolder((current) => ({ ...current, query }));
+  // The list's chip and folder rows: they open, search and close the preview folder.
+  const listFolder = {
+    active: opened,
+    query: folder.query,
+    search,
+    select(id: string | null) {
+      if (id) return open(id);
+      if (id === '') return setFolder({ owner: key, open: true, query: folder.query });
+      setFolder({ owner: key, open: false, query: '' });
+      // Closing the folder on a sample address goes back to the chats.
+      if (opened && sample) router.push('/chat');
+    },
+  };
+  // An open sample conversation: its "Back" returns to the chat list.
+  const sampleView = {
+    active: true,
+    query: folder.query,
+    search,
+    select(id: string | null) {
+      if (id) return open(id);
+      if (id === null) setFolder({ owner: key, open: false, query: '' });
+      router.push('/chat');
+    },
+  };
+  const unreadChats =
+    conversations.filter((item) => !item.archived && (item.unread > 0 || item.markedUnread))
+      .length + listedSamples.filter((item) => item.unread > 0 && !readSamples.has(item.id)).length;
   return (
-    <div
-      className={[styles.app, sidebar.className].join(' ')}
-      style={sidebar.style}
-      data-theme={theme ?? 'system'}
-      data-view={selectedId ? 'conversation' : 'list'}
+    <AppShell
+      active="messages"
+      title="Messages"
+      fit
+      frame
+      quietPhone={!!selectedId}
+      unreadChats={unreadChats}
     >
-      <a href="#chat-main" className={styles.skipLink}>
-        Skip to conversation
-      </a>
-      <div className={styles.siteBar}>
-        {/* Groups, channels and AI stay samples (MA-DEC-022); the label says so on every screen. */}
-        <SiteHeader
-          signedIn
-          badge={{ label: 'Preview', detail: 'groups, channels and AI are samples' }}
-        />
-      </div>
-      <NavigationRail />
-      <PreviewContext.Provider
-        value={{
-          active,
-          select,
-          query: opened ? preview.query : '',
-          search: (query) =>
-            setPreview((current) =>
-              current
-                ? { ...current, query }
-                : { owner: key, path: pathname, id: routeId ?? '', query },
-            ),
-        }}
+      <div
+        className={[styles.app, sidebar.className].join(' ')}
+        style={sidebar.style}
+        data-theme={theme ?? 'system'}
+        data-view={selectedId ? 'conversation' : 'list'}
       >
-        <ConversationSidebar selectedId={selectedId} resetWidth={sidebar.reset} />
+        <a href="#chat-main" className={styles.skipLink}>
+          Skip to conversation
+        </a>
+        <NavigationRail />
+        <PreviewContext.Provider value={listFolder}>
+          <ConversationSidebar
+            selectedId={selectedId}
+            resetWidth={sidebar.reset}
+            readSamples={readSamples}
+          />
+        </PreviewContext.Provider>
         {sidebar.handle}
         <main id="chat-main" className={styles.main} tabIndex={-1}>
-          {active ? (
-            <ChatProvider preview>
-              {selectedId ? <ConversationView key={selectedId} id={selectedId} /> : <ChatIndex />}
-            </ChatProvider>
+          {sample ? (
+            <PreviewContext.Provider value={sampleView}>
+              <ChatProvider preview>
+                <ConversationView key={routeId} id={routeId!} />
+              </ChatProvider>
+            </PreviewContext.Provider>
           ) : (
             children
           )}
         </main>
-      </PreviewContext.Provider>
-    </div>
+      </div>
+    </AppShell>
   );
 }

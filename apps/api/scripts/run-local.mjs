@@ -10,6 +10,12 @@ function readConfig(path) {
   return existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
 }
 
+// The Gemini key may be kept in api.env (MA-DEC-043). Only GEMINI_ names are taken from it,
+// and only when nothing else set them.
+const geminiFile = Object.fromEntries(
+  Object.entries(readConfig('../../../api.env')).filter(([key]) => key.startsWith('GEMINI_')),
+);
+
 const configuration = {
   ...readConfig('../../../.env'),
   ...readConfig('../../../.env.local'),
@@ -88,10 +94,69 @@ const exact = new Set([
   'MESSENGER_MEDIA_DIR',
   'MESSENGER_MEDIA_MAX_FILE_MB',
   'MESSENGER_MEDIA_QUOTA_MB',
+  // AI Assistant, Google Gemini (MA-DEC-043, development only)
+  'AI_ASSISTANT_ENABLED',
+  'GEMINI_API_KEY',
+  'GEMINI_MODEL',
+  'AI_MONTHLY_MESSAGES',
+  'AI_DAILY_REQUESTS',
+  'AI_MAX_OUTPUT_TOKENS',
+  // AI Studio (MA-DEC-044, development only)
+  'AI_STUDIO_ENABLED',
+  'AI_STUDIO_OWNER_IDS',
+  'AI_DAILY_EMBEDDINGS',
+  'GEMINI_EMBEDDING_MODEL',
 ]);
 const env = Object.fromEntries(
   Object.entries(configuration).filter(([key]) => exact.has(key.toUpperCase())),
 );
+for (const [key, value] of Object.entries(geminiFile)) {
+  if (exact.has(key) && !env[key]) env[key] = value;
+}
+// The assistant is part of local development with Identity; AI_ASSISTANT_ENABLED=0 turns it off.
+// Without a key it says it is not configured, and nothing is sent anywhere.
+if (
+  env.AI_ASSISTANT_ENABLED === undefined &&
+  env.IDENTITY_ENABLED === '1' &&
+  env.NODE_ENV !== 'production'
+) {
+  env.AI_ASSISTANT_ENABLED = '1';
+}
+// AI Studio comes with the assistant on a local database. It has its own database role
+// (`db:local migrate` creates it); the URL is derived from the Identity one, and the pool
+// budget grows by that one owner, so existing local settings keep working.
+if (
+  env.AI_ASSISTANT_ENABLED === '1' &&
+  env.MDZ_DATABASE_LOCAL === '1' &&
+  env.NODE_ENV !== 'production'
+) {
+  env.AI_STUDIO_ENABLED ??= '1';
+  if (env.AI_STUDIO_ENABLED === '1' && !env.MDZ_DATABASE_CUSTOM_AI_URL) {
+    let url;
+    try {
+      url = new URL(env.MDZ_DATABASE_IDENTITY_URL);
+    } catch {
+      url = undefined;
+    }
+    if (url) {
+      url.username = 'mdz_api_custom_ai';
+      url.password = '';
+      env.MDZ_DATABASE_CUSTOM_AI_URL = url.href;
+      const number = (name, fallback) =>
+        /^\d+$/.test(env[name] ?? '') ? Number(env[name]) : fallback;
+      const pools = Math.min(number('MDZ_DATABASE_API_OWNER_POOLS', 1) + 1, databaseOwners.length);
+      const required =
+        number('MDZ_DATABASE_API_REPLICAS', 1) *
+          (pools * number('MDZ_DATABASE_OWNER_POOL_MAX', 1) + 2) +
+        number('MDZ_DATABASE_WORKER_CONNECTIONS', 0) +
+        number('MDZ_DATABASE_RESERVED_CONNECTIONS', 1);
+      env.MDZ_DATABASE_API_OWNER_POOLS = String(pools);
+      env.MDZ_DATABASE_CONNECTION_LIMIT = String(
+        Math.max(required, number('MDZ_DATABASE_CONNECTION_LIMIT', required)),
+      );
+    }
+  }
+}
 // On Windows the local Redis runs in WSL, whose VM stops once no WSL session is open.
 // Hold one open session while the API runs; it ends with the API.
 const keepWsl =

@@ -93,6 +93,10 @@ export const test = base.extend<{
             },
           });
 
+        // The assistant is off unless a test turns it on (MA-DEC-043), as in production.
+        if (url.includes('/api/v1/ai/'))
+          return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } });
+
         // The account menu's own-account header (MA-DEC-028): no name by
         // default, so the menu falls back to the Messenger profile.
         if (url.endsWith('/api/v1/auth/account/profile'))

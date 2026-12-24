@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Avatar, toneOf } from '../avatar';
+import { Avatar } from '../avatar';
 import { Icon, type IconName } from '../icons';
 import { Modal } from '../live/modal';
 import { useMessenger } from '../live/messenger-state';
@@ -32,10 +32,11 @@ type Props = {
   call: () => void;
   mute: () => void;
   search: () => void;
+  more: () => void;
   jump: (target: { messageId: string; sequence: number }) => void;
 };
 
-function links(text: string) {
+export function links(text: string) {
   const result = new Set<string>();
   for (const token of text.match(/https?:\/\/[^\s<>"']+/gi) ?? []) {
     try {
@@ -57,6 +58,7 @@ export function ConversationInformation({
   call,
   mute,
   search,
+  more,
   jump,
 }: Props) {
   const { threads, pins } = useMessenger();
@@ -129,6 +131,8 @@ export function ConversationInformation({
     ['Voice Call', 'phone', call],
     [conversation.muted ? 'Unmute' : 'Mute', conversation.muted ? 'bell' : 'bellOff', mute],
     ['Search', 'search', search],
+    // Mark as unread, privacy, clearing and blocking: the whole chat menu.
+    ['More options', 'more', more],
   ] as const;
   return (
     <Modal
@@ -154,12 +158,7 @@ export function ConversationInformation({
         {!category ? (
           <>
             <div className={s.person}>
-              <Avatar
-                size="large"
-                name={peer.displayName}
-                tone={toneOf(peer.displayName)}
-                online={peer.online}
-              />
+              <Avatar size="large" name={peer.displayName} online={peer.online} />
               <strong>{peer.displayName}</strong>
               <span>
                 {peer.username ? '@' + peer.username + ' · ' : ''}

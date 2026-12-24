@@ -37,7 +37,8 @@ import { ringback, ringtone } from './tones';
 
 const socketPath = '/api/v1/messenger/socket';
 /** Pages that belong to the signed-in app; the call socket starts on the first of them. */
-const appPaths = /^\/(home|chat|marketplace|seller|shop|onboarding)(\/|$)/;
+const appPaths =
+  /^\/(home|chat|marketplace|seller|shop|onboarding|calls|network|jobs|notifications|search|ai|ai-studio|settings)(\/|$)/;
 
 export type Phase =
   | 'starting'

@@ -13,6 +13,8 @@ allowBuilds:
   '@parcel/watcher': false
   '@prisma/engines@7.10.1': true
   'prisma@7.10.1': true
+  # Its postinstall only prints a version notice; @google/genai does not need it.
+  protobufjs: false
 overrides:
   '@prisma/config@7.10.1>effect': 3.22.1
   # GHSA-37g9-w4hg-h9qr: engine.io-client 6.6.8 (latest) pins ws ~8.21.0; the fix is 8.23.0.

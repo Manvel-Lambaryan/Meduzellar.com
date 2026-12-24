@@ -1,0 +1,130 @@
+/* Layers (PDF 10.2): 30 px rows on desktop, 45 px with a grip on phones (PDF 10.3). */
+.layers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  user-select: none;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-block-size: 1.875rem;
+  padding-inline: 0.4375rem 0.0625rem;
+  border-radius: 0.5rem;
+}
+
+.row[data-selected] {
+  background: var(--selected);
+}
+
+.row[data-dragging] {
+  opacity: 0.55;
+}
+
+.row[data-drop]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0.5rem;
+  block-size: 2px;
+  background: var(--link);
+}
+
+.row[data-drop='before']::after {
+  inset-block-start: -1px;
+}
+
+.row[data-drop='after']::after {
+  inset-block-end: -1px;
+}
+
+.row[data-child] {
+  padding-inline-start: 1.875rem;
+}
+
+.grip {
+  display: none;
+}
+
+.name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  min-block-size: 1.875rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--body);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.row[data-selected] .name {
+  color: var(--strong);
+}
+
+.row[data-hidden] .name {
+  opacity: 0.55;
+}
+
+.name svg {
+  flex: none;
+  color: var(--soft);
+}
+
+.eye {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.eye[aria-pressed='false'] {
+  color: var(--muted);
+  opacity: 0.5;
+}
+
+@media (max-width: 63.99rem) {
+  .row {
+    min-block-size: 2.25rem;
+    padding-inline: 0 0.125rem;
+    border-radius: 0.625rem;
+  }
+
+  .row[data-child] {
+    padding-inline-start: 1.5rem;
+  }
+
+  .grip {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 2.125rem;
+    block-size: 2.25rem;
+    color: var(--muted);
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .name {
+    min-block-size: 2.25rem;
+    font-size: 0.9375rem;
+  }
+
+  .eye {
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+  }
+}

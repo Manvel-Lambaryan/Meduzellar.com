@@ -1,14 +1,22 @@
 'use client';
 
 import Link from 'next/link';
-import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { ConversationAvatar } from './avatar';
 import { usePreview } from './chat-state';
-import { fixtureConversations } from './fixtures';
+import { fixtureConversations, listedSamples } from './fixtures';
 import { CreationEntry } from './community/setup';
 import { EmptyState } from './empty-state';
 import { Dialogs } from './folders/folder-dialog';
-import { FolderFilters, OrganizationActions } from './folders/folder-filters';
+import { FolderChips, FolderFilters, OrganizationActions } from './folders/folder-filters';
 import { Organization, useFolders } from './folders/folder-state';
 import { FloatingMenu } from './live/floating-menu';
 import { Icon } from './icons';
@@ -18,7 +26,7 @@ import { useContextMenu, type MenuAnchor } from './live/floating-menu';
 import { MessageResults } from './live/message-results';
 import { useMessenger } from './live/messenger-state';
 import { NewChatDialog, PeopleResults, searchTerm } from './live/people';
-import { previewOf, timeOf, totalUnread } from './live/thread';
+import { isMissedCall, previewOf, timeOf, totalUnread } from './live/thread';
 import {
   matchesFilter,
   matchesQuery,
@@ -34,7 +42,7 @@ import {
   PreviewText,
   moveFocus,
 } from './personalization/list';
-import { Controls, Recent, Bulk } from './personalization/controls';
+import { Controls, Bulk } from './personalization/controls';
 import personal from './personalization/sidebar.module.css';
 import styles from './chat.module.css';
 
@@ -64,6 +72,38 @@ function listItem(
   };
 }
 
+/** Where a chat sits in "Default order": pinned first, then by last activity. */
+function placeOf(conversation: Conversation, live: ReadonlyMap<string, ConversationView>) {
+  const item = live.get(conversation.id);
+  if (item) return { pinned: !!item.pinnedAt, at: Date.parse(item.lastMessageAt ?? '') || 0 };
+  // Sample times are clock times of today; a weekday means earlier.
+  const clock = /^(\d\d):(\d\d)$/.exec(conversation.time);
+  const at = clock ? new Date().setHours(Number(clock[1]), Number(clock[2]), 0, 0) : 0;
+  return { pinned: !!conversation.pinned, at };
+}
+
+function byDefaultOrder(rows: Conversation[], live: ReadonlyMap<string, ConversationView>) {
+  return rows
+    .map((chat) => ({ chat, ...placeOf(chat, live) }))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.pinned ? 0 : b.at - a.at))
+    .map((item) => item.chat);
+}
+
+/** The screen on which the list and the open conversation take turns. */
+const narrowQuery = '(max-width: 47.99rem)';
+
+function useNarrow() {
+  return useSyncExternalStore(
+    (listener) => {
+      const query = window.matchMedia(narrowQuery);
+      query.addEventListener('change', listener);
+      return () => query.removeEventListener('change', listener);
+    },
+    () => window.matchMedia(narrowQuery).matches,
+    () => false,
+  );
+}
+
 /** "Design Team" starts a word with "te"; case-insensitive, hyphens and dots split words. */
 function nameWordStarts(name: string, term: string): boolean {
   return ` ${name.toLocaleLowerCase().replace(/[-_.]/g, ' ')}`.includes(
@@ -81,9 +121,12 @@ const filters: Array<{ value: Filter; label: string }> = [
 export function ConversationSidebar({
   selectedId,
   resetWidth,
+  readSamples,
 }: {
   selectedId: string | null;
   resetWidth: () => void;
+  /** Sample chats that have been opened. */
+  readSamples: ReadonlySet<string>;
 }) {
   const preview = usePreview();
   const messenger = useMessenger();
@@ -116,16 +159,24 @@ export function ConversationSidebar({
     }
   }, [selecting]);
   const archived = items.filter((item) => item.archived);
-  const inArchive = archive && archived.length > 0;
+  const inArchive = archive;
   const searching = query.trim() !== '';
+  const narrow = useNarrow();
   const entries = useMemo(
-    () =>
-      items.map((item) => ({
+    () => [
+      ...items.map((item) => ({
         chat: listItem(item, Boolean(messenger.typing[item.id]), item.id === selectedId),
         archived: item.archived,
         unread: item.unread > 0 || item.markedUnread,
       })),
-    [items, messenger.typing, selectedId],
+      // Sample groups and channels sit beside the real chats, as in the approved design.
+      ...listedSamples.map((sample) => ({
+        chat: readSamples.has(sample.id) ? { ...sample, unread: 0 } : sample,
+        archived: false,
+        unread: sample.unread > 0 && !readSamples.has(sample.id),
+      })),
+    ],
+    [items, messenger.typing, selectedId, readSamples],
   );
   // Global search includes archived chats. Folders apply their own archive rules.
   const conversations: Conversation[] = entries
@@ -146,7 +197,15 @@ export function ConversationSidebar({
       matchesFilter(conversation, filter) &&
       (findPeople ? nameWordStarts(conversation.name, term) : matchesQuery(conversation, query)),
   );
-  const rows = ordered(organized ? folders.results : visible, live, list.sort);
+  const chosen = organized ? folders.results : visible;
+  const rows =
+    list.sort === 'Default order' ? byDefaultOrder(chosen, live) : ordered(chosen, live, list.sort);
+  function chooseFilter(value: Filter) {
+    preview?.select(null);
+    folders.select('');
+    setArchive(false);
+    setFilter(value);
+  }
   const contacts = useMemo(
     () => new Map(items.map((item) => [item.peer.accountId, item.peer.online])),
     [items],
@@ -157,6 +216,21 @@ export function ConversationSidebar({
         visible.flatMap((item) => (item.kind === 'private' && item.live ? [item.peer.id] : [])),
       ),
     [visible],
+  );
+
+  const creation = (
+    <>
+      <CreationEntry />
+      <button
+        type="button"
+        className={styles.newChat}
+        aria-label="New chat"
+        aria-haspopup="dialog"
+        onClick={() => setNewChat(true)}
+      >
+        <Icon name="plus" />
+      </button>
+    </>
   );
 
   return (
@@ -181,39 +255,18 @@ export function ConversationSidebar({
             <h1 id={headingId} className={styles.sidebarTitle}>
               Chats
               {unread && list.appearance.unread ? (
-                <span
-                  className={`${styles.unread} ${styles.totalUnread}`}
-                  data-testid="total-unread"
-                >
-                  {unread > 999 ? '999+' : unread}
-                  <span className={styles.visuallyHidden}> unread in all chats</span>
+                <span className={styles.visuallyHidden} data-testid="total-unread">
+                  {`, ${unread > 999 ? '999+' : unread} unread in all chats`}
                 </span>
               ) : null}
             </h1>
-            {owner && !preview?.active && !selecting && (
-              <Controls key={owner} state={list} resetWidth={resetWidth} />
-            )}
-            <CreationEntry />
-            <button
-              type="button"
-              className={styles.newChat}
-              aria-label="New chat"
-              aria-haspopup="dialog"
-              onClick={() => setNewChat(true)}
-            >
-              <Icon name="plus" />
-            </button>
+            {narrow ? null : creation}
           </div>
           <NewChatDialog open={newChat} onClose={() => setNewChat(false)} />
           <MessengerNotice onSetUp={() => setNewChat(true)} />
-          <ConversationFilters
-            value={preview?.active ? null : filter}
-            onChange={(value) => {
-              preview?.select(null);
-              folders.select('');
-              setFilter(value);
-            }}
-          />
+          {narrow ? null : (
+            <ConversationFilters value={preview?.active ? null : filter} onChange={chooseFilter} />
+          )}
           <div className={styles.sidebarSearch}>
             <label htmlFor={searchId} className={styles.visuallyHidden}>
               {preview?.active ? 'Search preview' : 'Search conversations'}
@@ -231,6 +284,37 @@ export function ConversationSidebar({
             />
           </div>
           {folders.owner && <Dialogs key={'dialogs-' + folders.owner} m={folders} />}
+          {/* One swipeable row on phones: the tabs, then the lists and folders. */}
+          <div className={styles.lists}>
+            {narrow ? (
+              <ConversationFilters
+                value={preview?.active ? null : filter}
+                onChange={chooseFilter}
+              />
+            ) : null}
+            {folders.owner && !searching && (
+              <FolderChips
+                m={folders}
+                reset={() => {
+                  setFilter('all');
+                  setArchive(false);
+                }}
+                archive={inArchive}
+                onArchive={() => {
+                  preview?.select(null);
+                  folders.select('');
+                  setArchive(!inArchive);
+                }}
+                tools={
+                  owner && !preview?.active && !selecting ? (
+                    <Controls key={owner} state={list} manager={folders} resetWidth={resetWidth} />
+                  ) : null
+                }
+              />
+            )}
+            {/* On phones the header is the product bar, so these end the swipe row. */}
+            {narrow ? <div className={styles.rowCreation}>{creation}</div> : null}
+          </div>
           {folders.owner && !searching && (
             <FolderFilters
               key={folders.owner}
@@ -241,31 +325,37 @@ export function ConversationSidebar({
               }}
             />
           )}
-          {owner &&
-            !preview?.active &&
-            (selecting ? (
-              <Bulk
-                key={'bulk-' + owner}
-                manager={folders}
-                state={list}
-                visible={rows.map((c) => c.id)}
-              />
-            ) : (
-              !searching &&
-              !organized &&
-              !inArchive &&
-              filter === 'all' && <Recent key={'recent-' + owner} manager={folders} state={list} />
-            ))}
+          {!searching && !preview?.active && !organized && !inArchive && !selecting ? (
+            <p className={styles.liveNow}>
+              <span aria-hidden="true" className={styles.bars}>
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>Weekly product sync is happening now</span>
+              <Link href="/calls/join">Join</Link>
+            </p>
+          ) : null}
+          {owner && !preview?.active && selecting ? (
+            <Bulk
+              key={'bulk-' + owner}
+              manager={folders}
+              state={list}
+              visible={rows.map((c) => c.id)}
+            />
+          ) : null}
           {preview?.active ? (
             <ConversationList
               status="ready"
-              conversations={fixtureConversations.filter((c) =>
-                c.name.toLocaleLowerCase().includes(preview.query.trim().toLocaleLowerCase()),
-              )}
+              conversations={fixtureConversations
+                .filter((c) =>
+                  c.name.toLocaleLowerCase().includes(preview.query.trim().toLocaleLowerCase()),
+                )
+                .map((c) => (readSamples.has(c.id) ? { ...c, unread: 0 } : c))}
               selectedId={selectedId}
               filtered
             />
-          ) : !owner && status !== 'loading' ? null : findPeople ? (
+          ) : findPeople ? (
             <div className={styles.listScroll} data-testid="search-results">
               <section aria-labelledby={`${searchId}-chats`} className={styles.searchSection}>
                 <h2 id={`${searchId}-chats`} className={styles.searchHeading}>
@@ -297,11 +387,11 @@ export function ConversationSidebar({
             </div>
           ) : (
             <>
-              {archived.length && !searching && !organized ? (
+              {narrow && archived.length && !searching && !organized ? (
                 <button
                   type="button"
                   className={styles.archiveRow}
-                  data-testid="archive-toggle"
+                  data-testid="archive-row"
                   onClick={() => setArchive(!inArchive)}
                 >
                   <Icon name={inArchive ? 'back' : 'archive'} />
@@ -507,6 +597,7 @@ const kindNames = {
   group: 'Group',
   channel: 'Channel',
   ai: 'AI assistant',
+  saved: 'Saved messages',
 } as const;
 
 export function ConversationItem({
@@ -550,22 +641,34 @@ export function ConversationItem({
             </span>
           )}
           <span className={styles.itemName}>{conversation.name}</span>
-          {conversation.kind === 'private' && conversation.live ? null : (
-            <span className={styles.previewTag}>Sample</span>
-          )}
           {folders?.favorites.includes(conversation.id) && (
             <span title="Favorite" aria-label="Favorite">
               ★
             </span>
           )}
-          {live?.pinnedAt ? <StateIcon name="pin" label="Pinned" /> : null}
-          {live?.muted ? <StateIcon name="bellOff" label="Muted" /> : null}
+          {live?.pinnedAt || conversation.pinned ? (
+            <StateIcon name="marker" label="Pinned" />
+          ) : null}
+          {live?.muted || conversation.muted ? <StateIcon name="bellOff" label="Muted" /> : null}
           {prefs.time && <time className={styles.itemTime}>{conversation.time}</time>}
         </span>
         <span className={styles.itemBottom}>
           {prefs.previews && (
-            <span className={styles.itemPreview}>
-              <PreviewText live={live} text={conversation.preview} selected={selected} />
+            <span
+              className={styles.itemPreview}
+              data-missed={
+                (live?.lastMessage?.kind === 'call' &&
+                  live.lastMessage.call &&
+                  isMissedCall(live.lastMessage.call, live.lastMessage.mine)) ||
+                undefined
+              }
+            >
+              <PreviewText
+                live={live}
+                text={conversation.preview}
+                selected={selected}
+                icons={prefs.types}
+              />
             </span>
           )}
           {!prefs.unread ? null : conversation.unread ? (
@@ -581,7 +684,9 @@ export function ConversationItem({
         </span>
       </span>
       <span className={styles.visuallyHidden}>
-        {`, ${kindNames[conversation.kind]}${online ? ', online' : ''}`}
+        {`, ${kindNames[conversation.kind]}${online ? ', online' : ''}${
+          conversation.kind === 'private' && conversation.live ? '' : ', Sample'
+        }`}
       </span>
     </>
   );
@@ -661,7 +766,7 @@ export function ConversationItem({
   );
 }
 
-function StateIcon({ name, label }: { name: 'pin' | 'bellOff'; label: string }) {
+function StateIcon({ name, label }: { name: 'marker' | 'bellOff'; label: string }) {
   return (
     <span className={styles.itemState} title={label}>
       <Icon name={name} />

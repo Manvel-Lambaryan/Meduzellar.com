@@ -2,9 +2,13 @@ import type { BrowserContext } from '@playwright/test';
 import { expect, mockApi, test } from './fixtures';
 
 /**
- * /settings: the session guard and the cards backed by existing APIs (Identity account and
+ * /settings: the session guard and the screens backed by existing APIs (Identity account and
  * sessions, Messenger privacy settings). Answers are mocked here; the real endpoints are
  * covered by apps/api's integration tests.
+ *
+ * Updated 2026-12-24 with the approved Settings screens: the same requests and checks, at the
+ * screens and labels of the new design (sessions are a list, the password form is on
+ * Security, support requests are "tickets" on Help & support).
  */
 async function signIn(context: BrowserContext) {
   await context.addCookies([
@@ -42,7 +46,7 @@ test.describe('signed in', () => {
     await page.route('**/api/v1/auth/account/preferences', (route) => route.fulfill(off));
   });
 
-  test('Account Management shows the real account states', async ({ page }) => {
+  test('Account shows the real account states', async ({ page }) => {
     await mockApi(page, {
       'GET account': { json: account },
       'GET account/profile': {
@@ -56,7 +60,6 @@ test.describe('signed in', () => {
     });
     await page.goto('/settings#personal/account');
     const card = page.locator('section', { hasText: 'Account overview' });
-    await expect(card.getByText('Live')).toBeVisible();
     await expect(card).toContainText('Ani Hakobyan');
     await expect(card).toContainText('Individual');
     await expect(card).toContainText('Active');
@@ -64,7 +67,7 @@ test.describe('signed in', () => {
     await expect(card.getByText('Not verified')).toBeVisible();
   });
 
-  test('Devices & Sessions lists sessions and signs another one out', async ({ page }) => {
+  test('Sessions lists sessions and signs another one out', async ({ page }) => {
     let revoked = false;
     const revokedIds: string[] = [];
     await mockApi(page, {
@@ -100,17 +103,18 @@ test.describe('signed in', () => {
       },
     });
     await page.goto('/settings#personal/devices');
-    const table = page.getByRole('table', { name: 'Active sessions' });
-    await expect(table).toContainText('Chrome on macOS');
-    await expect(table).toContainText('This device');
-    await expect(table).toContainText('Firefox on Linux');
-    await table.getByRole('button', { name: 'Sign out' }).click();
-    await expect(table).not.toContainText('Firefox on Linux');
+    const list = page.getByRole('list', { name: 'Active sessions' });
+    await expect(list).toContainText('Chrome on macOS');
+    await expect(list).toContainText('This device');
+    await expect(list).toContainText('Current');
+    await expect(list).toContainText('Firefox on Linux');
+    await list.getByRole('button', { name: 'Sign out' }).click();
+    await expect(list).not.toContainText('Firefox on Linux');
     expect(revokedIds).toEqual([other]);
-    await expect(page.getByRole('button', { name: 'End other sessions' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Sign out all other devices' })).toBeDisabled();
   });
 
-  test('Privacy & Security saves Messenger privacy to the account', async ({ page }) => {
+  test('Privacy saves Messenger privacy to the account', async ({ page }) => {
     const profile = {
       accountId: account.accountId,
       username: 'you',
@@ -160,10 +164,35 @@ test.describe('signed in', () => {
       route.fulfill({ status: 429, json: { error: { code: 'RATE_LIMITED', retryAfter: 30 } } }),
     );
     await page.goto('/settings#personal/privacy');
-    const online = page.getByRole('switch', { name: 'Online status' });
+    const online = page.getByRole('switch', { name: 'Show when you are online' });
     await online.click();
     await expect(page.getByRole('alert').filter({ hasText: 'Not saved' })).toBeVisible();
     await expect(online).toBeChecked();
+  });
+
+  test('a real account sees none of the sample person’s details', async ({ page }) => {
+    await mockApi(page, {
+      'GET account/profile': {
+        json: {
+          givenName: 'Ani',
+          familyName: 'Hakobyan',
+          displayName: 'Ani Hakobyan',
+          accountType: 'PERSONAL',
+        },
+      },
+      'GET sessions': { json: { items: [], nextCursor: null } },
+    });
+    const screens = ['info', 'account', 'privacy', 'security', 'sessions', 'organization', 'plan'];
+    for (const screen of screens) {
+      await page.goto(`/settings#personal/${screen}`);
+      await expect(page.getByRole('heading', { level: 1 }).locator('visible=true')).toBeVisible();
+      await expect(page.locator('body')).not.toContainText(/mira@example\.test|Kestrel|Nora Bell/);
+    }
+    // The private professional profile is never shown as public.
+    await page.goto('/settings#personal/privacy');
+    const open = page.getByRole('switch', { name: 'Public professional profile' });
+    await expect(open).not.toBeChecked();
+    await expect(open).toBeDisabled();
   });
 
   // ─── MA-DEC-039 personal settings and MA-DEC-040 Office (added 2026-12-16) ─────────
@@ -200,7 +229,7 @@ test.describe('signed in', () => {
             };
       },
     });
-    await page.goto('/settings#personal/privacy');
+    await page.goto('/settings#personal/security');
     const form = page.getByRole('form', { name: 'Change password' });
     await form.getByLabel('Current password').fill('wrong one here');
     await form.getByLabel('New password', { exact: true }).fill('a brand new password');
@@ -225,7 +254,7 @@ test.describe('signed in', () => {
         return { status: 201, json: { revokedSessions: 0 } };
       },
     });
-    await page.goto('/settings#personal/privacy');
+    await page.goto('/settings#personal/security');
     const form = page.getByRole('form', { name: 'Change password' });
     await form.getByLabel('Current password').fill('whatever it is');
     await form.getByLabel('New password', { exact: true }).fill('a brand new password');
@@ -322,11 +351,11 @@ test.describe('signed in', () => {
     expect(sent).toEqual([{ allowCalls: 'CONTACTS' }, { allowNewChats: 'NOBODY' }]);
     const blocked = page.locator('section', { hasText: 'Blocked people' });
     await blocked.getByRole('button', { name: 'Unblock Pesky Person' }).click();
-    await expect(blocked).toContainText('You have not blocked anyone.');
+    await expect(blocked).toContainText('You haven’t blocked anyone.');
     expect(unblocked).toEqual([other]);
   });
 
-  test('a support request is sent and listed', async ({ page }) => {
+  test('a support ticket is sent and listed', async ({ page }) => {
     const items: unknown[] = [];
     await page.route('**/api/v1/support/requests', (route) => {
       if (route.request().method() === 'POST') {
@@ -344,18 +373,17 @@ test.describe('signed in', () => {
       return route.fulfill({ json: { items } });
     });
     await page.goto('/settings#personal/help');
-    const card = page.locator('section', { hasText: 'Support requests' });
-    await expect(card).toContainText('You have no support requests.');
-    await card.getByLabel('Topic').selectOption('BUG');
-    await card.getByLabel('Subject').fill('Upload stops');
-    await card.getByLabel('What happened').fill('The upload stops at half way every time.');
-    await card.getByRole('button', { name: 'Send request' }).click();
-    await expect(card.getByRole('list', { name: 'Your support requests' })).toContainText(
-      'Upload stops',
-    );
-    await expect(card.getByRole('list', { name: 'Your support requests' })).toContainText(
-      'Something is broken',
-    );
+    const card = page.locator('section', { hasText: 'Your tickets' });
+    await expect(card).toContainText('You have no support tickets.');
+    await page.getByRole('button', { name: 'New ticket' }).locator('visible=true').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New ticket' });
+    await dialog.getByLabel('Topic').selectOption({ label: 'Something is broken' });
+    await dialog.getByLabel('Subject').fill('Upload stops');
+    await dialog.getByLabel('What happened').fill('The upload stops at half way every time.');
+    await dialog.getByRole('button', { name: 'Send ticket' }).click();
+    const tickets = card.getByRole('list', { name: 'Your support tickets' });
+    await expect(tickets).toContainText('Upload stops');
+    await expect(tickets).toContainText('Something is broken');
   });
 
   test('Office: a member sees the members but no invitation form; edits are disabled', async ({
@@ -463,5 +491,39 @@ test.describe('signed in', () => {
     ).toHaveValue('New Office');
     await expect(page.getByText('Owner', { exact: true })).toBeVisible();
     await expect(page.getByRole('form', { name: 'Create workspace' })).toHaveCount(0);
+  });
+});
+
+/** With no account service every screen is a preview: each action is simulated. */
+test.describe('preview account', () => {
+  test.beforeEach(async ({ context, page }) => {
+    await signIn(context);
+    const off = { status: 404, json: { error: { code: 'NOT_FOUND' } } };
+    await page.route('**/api/v1/auth/account', (route) => route.fulfill(off));
+    await page.route('**/api/v1/support/**', (route) => route.fulfill(off));
+  });
+
+  test('closing the account needs the exact word and removes nothing', async ({ page }) => {
+    await page.goto('/settings#personal/account');
+    await page.getByRole('button', { name: 'Delete account…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete account' });
+    const confirm = dialog.getByRole('button', { name: 'Delete my account' });
+    await dialog.getByLabel('Type DELETE to confirm').fill('delete');
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel('Type DELETE to confirm').fill('DELETE');
+    await confirm.click();
+    await expect(page.getByText('This preview does not delete anything.')).toBeVisible();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('other devices are signed out after a confirmation', async ({ page }) => {
+    await page.goto('/settings#personal/sessions');
+    const list = page.getByRole('list', { name: 'Active sessions' });
+    await expect(list.getByRole('listitem')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Sign out all other devices' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Sign out other devices?' });
+    await dialog.getByRole('button', { name: 'Sign out 2 devices' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Sign out all other devices' })).toBeDisabled();
   });
 });

@@ -3,6 +3,9 @@ import { RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import express from 'express';
+import { readAiConfig } from './ai/ai.config.js';
+import { uploadLimits } from './ai/rag/extract.js';
+import { aiLimits } from './ai/rules.js';
 import { AppModule } from './app.module.js';
 import { readApiConfig, type ApiConfig } from './config.js';
 import { readIdentityConfig } from './identity/identity.config.js';
@@ -29,6 +32,9 @@ import {
 } from './security.js';
 import { readIngress, requireWebProxy, trustVercelEdge } from './web-proxy.js';
 
+/** Knowledge files (MA-DEC-044) post their raw bytes; only this route accepts them. */
+const studioUploadPath = /^\/api\/v1\/ai\/studio\/knowledge\/upload\/?$/i;
+
 /**
  * Builds and initializes the API without listening: `main.ts` listens on loopback locally,
  * and the Vercel Function (`api/index.mjs`) hands each request to the Express instance.
@@ -44,8 +50,9 @@ export async function createApi(
   const profiles = professionalProfileEnabled(env, identity !== undefined);
   const marketplace = marketplaceEnabled(env, identity !== undefined);
   const workspaces = workspacesEnabled(env, identity !== undefined);
+  const ai = readAiConfig(env, identity !== undefined);
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.create(identity, messenger, profiles, marketplace, workspaces),
+    AppModule.create(identity, messenger, profiles, marketplace, workspaces, ai),
     {
       logger: new SafeLogger(),
       bodyParser: false,
@@ -68,13 +75,23 @@ export async function createApi(
   if (identity) {
     // Voice messages (MA-DEC-035) post raw audio; only that route accepts audio bodies.
     // Media (MA-DEC-038) posts raw parts of 4 MB; no larger body is ever read.
-    const binary = messenger
-      ? [
-          { path: voiceUploadPath, types: voiceMimeTypes },
-          { path: mediaUploadPath, types: [mediaUploadType] },
-        ]
-      : [];
+    const binary = [
+      ...(messenger
+        ? [
+            { path: voiceUploadPath, types: voiceMimeTypes },
+            { path: mediaUploadPath, types: [mediaUploadType] },
+          ]
+        : []),
+      ...(ai?.studio ? [{ path: studioUploadPath, types: ['application/octet-stream'] }] : []),
+    ];
     app.use(guardUnsafeMethods(identity.trustedOrigins, binary));
+    if (ai?.studio) {
+      // Somewhat above the file limit, so an oversized file gets the studio's own answer.
+      app.use(
+        studioUploadPath,
+        express.raw({ limit: uploadLimits.bytes + 1024 * 1024, type: 'application/octet-stream' }),
+      );
+    }
     if (messenger) {
       app.use(
         voiceUploadPath,
@@ -99,6 +116,24 @@ export async function createApi(
       );
       if (!env.BLOB_READ_WRITE_TOKEN) {
         app.use(route('package'), express.json({ limit: '9mb', type: 'application/json' }));
+      }
+    }
+    if (ai) {
+      // A question carries the conversation so far, so this one route takes a larger body.
+      app.use(
+        '/api/v1/ai/chat',
+        express.json({ limit: aiLimits.bodyBytes, type: 'application/json', strict: true }),
+      );
+      if (ai.studio) {
+        // A rating carries the answer; studio editors send documents and conversations.
+        app.use(
+          '/api/v1/ai/feedback',
+          express.json({ limit: aiLimits.bodyBytes, type: 'application/json', strict: true }),
+        );
+        app.use(
+          '/api/v1/ai/studio',
+          express.json({ limit: '2mb', type: 'application/json', strict: true }),
+        );
       }
     }
     app.use('/api/v1', express.json({ limit: '16kb', type: 'application/json', strict: true }));

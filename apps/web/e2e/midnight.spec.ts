@@ -30,9 +30,14 @@ for (const { path, signedIn } of switchers) {
   test(`${path}: the switcher offers Light, Dark and Midnight in one group`, async ({
     page,
     context,
+    isMobile,
   }) => {
     if (signedIn) await signIn(context);
     await page.goto(path);
+    // 2026-12-24 (MA-DEC-041): the approved phone Messages header has no switcher (PDF p. 93);
+    // it is in the Menu sheet (PDF p. 31). `/home` shares that shell (MA-DEC-045).
+    if ((path === '/chat' || path === '/home') && isMobile)
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
     const group = page.getByRole('group', { name: 'Color theme' });
     const buttons = group.getByRole('button');
     await expect(buttons).toHaveCount(3);
@@ -117,10 +122,12 @@ test('a saved Midnight applies before the page scripts run (no flash)', async ({
 
 test('Light and Dark keep their own colours; Midnight is black', async ({ page, context }) => {
   await signIn(context);
+  // 2026-12-24 (MA-DEC-041): the chat now uses the signed-in palette of the approved screens
+  // (PDF p. 187: Light white and blue-grey, Dark graphite, Midnight navy). Sign in is unchanged.
   const expected = {
-    light: { login: 'rgb(230, 243, 255)', chat: 'rgb(233, 242, 254)' },
-    dark: { login: 'rgb(2, 11, 34)', chat: 'rgb(3, 10, 29)' },
-    midnight: { login: 'rgb(0, 0, 0)', chat: 'rgb(3, 7, 17)' },
+    light: { login: 'rgb(230, 243, 255)', chat: 'rgb(246, 248, 252)' },
+    dark: { login: 'rgb(2, 11, 34)', chat: 'rgb(17, 19, 23)' },
+    midnight: { login: 'rgb(0, 0, 0)', chat: 'rgb(6, 13, 29)' },
   } as const;
   for (const scheme of ['light', 'dark', 'midnight'] as const) {
     await setColorScheme(page, scheme);

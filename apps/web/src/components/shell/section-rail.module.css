@@ -1,0 +1,46 @@
+/* Sizes of the messaging screen's rail, so moving between them does not shift it. */
+.rail {
+  flex: none;
+  inline-size: 4.7rem;
+  min-block-size: 0;
+  padding: 1rem 0.5rem;
+  border-inline-end: 1px solid var(--line);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.rail ul {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.rail a {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.25rem;
+  min-block-size: 3.5625rem;
+  padding: 0.375rem 0.125rem;
+  border-radius: 0.625rem;
+  color: var(--soft);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 0.8125rem;
+  text-align: center;
+}
+
+.rail a:hover {
+  background: var(--raised);
+  color: var(--strong);
+}
+
+.rail a[aria-current] {
+  background: var(--selected);
+  color: var(--strong);
+}
+
+@media (max-width: 63.99rem) {
+  .rail {
+    display: none;
+  }
+}

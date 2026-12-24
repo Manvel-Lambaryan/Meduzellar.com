@@ -1,74 +1,59 @@
 /*
- * Home Page: the supplied animation, full screen, never stretched.
- * - Landscape (desktop, laptop, tablet, phone on its side): the whole 1920×1080 frame is
- *   shown, as large as fits; any spare edge takes the video's own edge colour.
- * - Portrait (phones): the frame fills the height and the outer columns fall outside, so the
- *   content stays readable; the middle, with Messages and Communication, stays in view.
+ * Home Page: the theme's video under the product's real header (MA-DEC-045). The video is
+ * 2048×1272; its top 84 rows paint a header of their own and are kept out of sight, so the
+ * box below is 2048×1188. It is shown whole and as large as fits, never stretched; spare
+ * space around it continues the video's edge colours, so no edge shows.
  */
 
-.home {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  /* Sampled from the video's edges (top, middle, bottom) so the sides blend in. */
-  background: linear-gradient(180deg, #001232 0%, #001337 50%, #000d27 100%);
-}
-
-/* What is left under the navigation bar; the frame is fitted into it. */
+/* What is left under the header (and above the bottom bar on phones). */
 .viewport {
   position: relative;
+  display: grid;
   flex: 1;
+  place-items: center;
   min-block-size: 0;
-  container-type: size;
   overflow: hidden;
+  container-type: size;
+  background: var(--ground);
 }
 
 /*
- * The picture's own header (the top 70 px of the 1920×1080 frame) is cropped away, so this
- * box is 1920×1010. The frame inside is shifted up by the cropped part.
+ * The video's edge colours carried outwards and fading into the colours behind: a still made
+ * from the last frame, 1124×802, whose middle 768×446 lies exactly under the video's box.
  */
-.stage {
-  /* The frame's point that sits at the centre of the area. */
-  --focus-x: 50%;
+.viewport::before {
+  content: '';
   position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
-  inline-size: min(100cqw, calc(100cqh * 1920 / 1010));
-  aspect-ratio: 1920 / 1010;
-  overflow: hidden;
-  transform: translate(calc(-1 * var(--focus-x)), -50%);
+  top: 50%;
+  left: 50%;
+  inline-size: calc(min(100cqw, 100cqh * 2048 / 1188) * 1124 / 768);
+  block-size: calc(min(100cqw * 1188 / 2048, 100cqh) * 802 / 446);
+  translate: -50% -50%;
+  background: var(--spill) center / 100% 100% no-repeat;
+  pointer-events: none;
 }
 
 .frame {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: calc(-70 / 1010 * 100%);
-  aspect-ratio: 16 / 9;
+  position: relative;
+  inline-size: min(100cqw, calc(100cqh * 2048 / 1188));
+  aspect-ratio: 2048 / 1188;
+  overflow: hidden;
+  container-type: inline-size;
   /* The final frame is always underneath: shown before playback and whenever the video
      cannot play, so the page is never blank. */
-  background: url('/videos/home-final.webp') center / 100% 100% no-repeat;
+  background: url('/videos/meduzellar-home-full-preview-dark-final.webp') bottom / 100%
+    calc(100% * 1272 / 1188) no-repeat;
 }
 
-/*
- * Portrait screens show only the middle of the frame. Centre on the column that holds the
- * middle cards (middle x 960), so Communication stays in view.
- */
-@media (max-aspect-ratio: 1 / 1) {
-  .stage {
-    --focus-x: 50%;
-    inline-size: auto;
-    block-size: 100cqh;
-  }
-}
-
+/* The whole frame at its own proportions, bottom edges together: the painted header sticks
+   out above and is clipped. */
 .video {
   position: absolute;
-  inset: 0;
+  inset-inline: 0;
+  inset-block-end: 0;
   display: block;
   inline-size: 100%;
-  block-size: 100%;
+  block-size: calc(100% * 1272 / 1188);
   object-fit: fill;
   pointer-events: none;
 }
@@ -79,64 +64,86 @@
 }
 
 /*
- * One version per theme (MA-DEC-031). The final frame follows <html data-theme>, which the
- * root layout sets before first paint, so the right picture is there before any script.
- * The page edge takes each version's own edge colours.
+ * One version per theme. The final frame and its surroundings follow <html data-theme>, which
+ * the root layout sets before first paint, so the right picture is there before any script.
+ * While a video plays, its surroundings (the colours behind, sampled from its edges, and the
+ * still over them) are those of the version on screen: data-shown outweighs the theme.
  */
-:global(html[data-theme='light']) .home {
-  background: linear-gradient(180deg, #f4fafc 0%, #cfe6fb 55%, #7dbcf5 100%);
+.viewport,
+:global(html) .viewport.viewport[data-shown='dark'] {
+  --ground: linear-gradient(180deg, #00143d 0%, #001b57 45%, #001956 70%, #021c55 100%);
+  --spill: url('/videos/meduzellar-home-full-preview-dark-backdrop.webp');
+}
+
+:global(html[data-theme='light']) .viewport,
+:global(html) .viewport.viewport[data-shown='light'] {
+  --ground: linear-gradient(180deg, #c9dff8 0%, #bee0fb 45%, #ddeefc 70%, #c8e1fd 100%);
+  --spill: url('/videos/meduzellar-home-full-preview-light-backdrop.webp');
+}
+
+:global(html[data-theme='midnight']) .viewport,
+:global(html) .viewport.viewport[data-shown='midnight'] {
+  --ground: linear-gradient(180deg, #000006 0%, #01081f 45%, #020615 70%, #000000 100%);
+  --spill: url('/videos/meduzellar-home-full-preview-midnight-backdrop.webp');
 }
 
 :global(html[data-theme='light']) .frame {
-  background-image: url('/videos/home-final-light.webp');
-}
-
-:global(html[data-theme='midnight']) .home {
-  background: linear-gradient(180deg, #000000 0%, #00041c 50%, #000000 100%);
+  background-image: url('/videos/meduzellar-home-full-preview-light-final.webp');
 }
 
 :global(html[data-theme='midnight']) .frame {
-  background-image: url('/videos/home-final-midnight.webp');
+  background-image: url('/videos/meduzellar-home-full-preview-midnight-final.webp');
 }
 
 /* No saved choice yet: the system scheme decides, as the theme switcher does. */
 @media (prefers-color-scheme: light) {
-  :global(html:not([data-theme])) .home {
-    background: linear-gradient(180deg, #f4fafc 0%, #cfe6fb 55%, #7dbcf5 100%);
+  :global(html:not([data-theme])) .viewport {
+    --ground: linear-gradient(180deg, #c9dff8 0%, #bee0fb 45%, #ddeefc 70%, #c8e1fd 100%);
+    --spill: url('/videos/meduzellar-home-full-preview-light-backdrop.webp');
   }
 
   :global(html:not([data-theme])) .frame {
-    background-image: url('/videos/home-final-light.webp');
+    background-image: url('/videos/meduzellar-home-full-preview-light-final.webp');
   }
 }
 
 /*
- * Clickable areas over the drawn cards, centred on (--x, --y) in the frame's own
- * coordinates. Never smaller than a 44 px touch target.
+ * Links over the painted points and names, centred on (--x, --y) and as large as the drawing
+ * (--w × --h), but never smaller than a 44 px touch target.
  */
 .hotspot {
   position: absolute;
-  inset-block-start: var(--y);
-  inset-inline-start: var(--x);
-  inline-size: max(2.75rem, 14.583%);
-  block-size: max(2.75rem, 14.815%);
-  padding: 0;
-  border: 0;
-  border-radius: 1.25rem;
-  background: none;
-  cursor: pointer;
+  /* The whole target stays inside the picture, also where the 44 px minimum is wider. */
+  inset-block-start: clamp(1.375rem, var(--y), 100% - 1.375rem);
+  inset-inline-start: clamp(1.375rem, var(--x), 100% - 1.375rem);
+  inline-size: max(2.75rem, var(--w));
+  block-size: max(2.75rem, var(--h));
+  z-index: 1;
+  border-radius: 0.875rem;
   transform: translate(-50%, -50%);
   -webkit-tap-highlight-color: transparent;
 }
 
-.hotspot[data-spot='helper'] {
-  inline-size: max(2.75rem, 3.6%);
-  block-size: max(2.75rem, 6.4%);
+/* The painted point glows while its link is under the pointer or has the focus. */
+.hotspot::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 23.5%;
+  inset-inline-start: 50%;
+  inline-size: 1.2cqw;
+  aspect-ratio: 1;
   border-radius: 50%;
+  transform: translate(-50%, -50%);
+  transition: box-shadow 0.2s ease;
 }
 
 .hotspot:hover {
-  background: #ffffff0f;
+  background: #ffffff14;
+}
+
+.hotspot:hover::before,
+.hotspot:focus-visible::before {
+  box-shadow: 0 0 1.4cqw 0.5cqw #5cc4ffb3;
 }
 
 .hotspot:focus-visible {
@@ -144,26 +151,54 @@
   outline-offset: 2px;
 }
 
-.toast {
-  position: absolute;
-  inset-block-end: 1.25rem;
-  inset-inline: 1rem;
-  z-index: 6;
-  inline-size: fit-content;
-  max-inline-size: calc(100% - 2rem);
-  margin-inline: auto;
-  padding: 0.625rem 1rem;
-  border: 1px solid #27508f;
-  border-radius: 99rem;
-  background: #04183d;
-  color: #e7f0ff;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
+/* Where 44 px targets meet on small screens, a named link wins over the round button's. */
+.hotspot[data-spot='helper'] {
+  z-index: auto;
+  border-radius: 50%;
 }
 
-.toast[data-visible] {
-  opacity: 1;
+.hotspot[data-spot='helper']::before {
+  content: none;
+}
+
+.hotspot[data-spot='helper']:hover,
+.hotspot[data-spot='helper']:focus-visible {
+  box-shadow: 0 0 1.4cqw 0.3cqw #5cc4ffb3;
+}
+
+/* On the white version the pale ring, tint and glow would not show. */
+:global(html[data-theme='light']) .hotspot:focus-visible {
+  outline-color: #1b62e4;
+}
+
+:global(html[data-theme='light']) .hotspot:hover {
+  background: #1b62e414;
+}
+
+:global(html[data-theme='light']) .hotspot:hover::before,
+:global(html[data-theme='light']) .hotspot:focus-visible::before {
+  box-shadow: 0 0 1.4cqw 0.5cqw #1b62e480;
+}
+
+@media (prefers-color-scheme: light) {
+  :global(html:not([data-theme])) .hotspot:focus-visible {
+    outline-color: #1b62e4;
+  }
+
+  :global(html:not([data-theme])) .hotspot:hover {
+    background: #1b62e414;
+  }
+
+  :global(html:not([data-theme])) .hotspot:hover::before,
+  :global(html:not([data-theme])) .hotspot:focus-visible::before {
+    box-shadow: 0 0 1.4cqw 0.5cqw #1b62e480;
+  }
+}
+
+@media (forced-colors: active) {
+  .hotspot {
+    outline: 1px solid LinkText;
+  }
 }
 
 .visuallyHidden {
@@ -204,29 +239,4 @@
   border-radius: 99rem;
   color: #ffffff;
   background: #1b62e4;
-}
-
-@media (forced-colors: active) {
-  .hotspot {
-    outline: 1px solid LinkText;
-  }
-}
-
-/* On the white version the cyan focus ring and the white hover would not show. */
-:global(html[data-theme='light']) .hotspot:focus-visible {
-  outline-color: #1b62e4;
-}
-
-:global(html[data-theme='light']) .hotspot:hover {
-  background: #1b62e40f;
-}
-
-@media (prefers-color-scheme: light) {
-  :global(html:not([data-theme])) .hotspot:focus-visible {
-    outline-color: #1b62e4;
-  }
-
-  :global(html:not([data-theme])) .hotspot:hover {
-    background: #1b62e40f;
-  }
 }

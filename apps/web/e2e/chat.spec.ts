@@ -95,12 +95,11 @@ test.describe('conversation types and permissions', () => {
   test('shows the shell, the preview label and the conversation list', async ({ page }) => {
     await page.goto('/chat');
     await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible();
-    await expect(page.getByText(/^Preview/)).toBeVisible();
-    // The chat list holds real chats only; the samples live in the Meduzellar Preview folder.
+    // The sample groups, channels and saved notes sit beside the real chats; screen readers
+    // hear that they are samples. The Meduzellar Preview chip shows the samples on their own.
     const list = page.getByRole('navigation', { name: 'Conversations' }).getByRole('link');
-    await expect(list).toHaveCount(1);
-    await expect(list.filter({ hasText: 'Sample' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'My Folders' }).click();
+    await expect(list).toHaveCount(8);
+    await expect(list.filter({ hasText: 'Sample' })).toHaveCount(7);
     await page.getByRole('button', { name: /Meduzellar Preview/ }).click();
     await expect(list).toHaveCount(7);
     await expect(list.filter({ hasText: 'Sample' })).toHaveCount(7);
@@ -112,11 +111,11 @@ test.describe('conversation types and permissions', () => {
     await expect(page.getByText(/^Sample conversation for the preview/)).toBeVisible();
   });
 
-  test('private chat: calls and more, never Add participant', async ({ page }) => {
+  test('private chat: calls and details, never Add participant', async ({ page }) => {
     await open(page, liveChat.id, liveChat.name);
     expect(
       await actions(page).evaluateAll((items) => items.map((i) => i.getAttribute('aria-label'))),
-    ).toEqual(['Video call', 'Voice call', 'More options']);
+    ).toEqual(['Translate', 'Voice call', 'Video call', 'Conversation details']);
     await expect(page.getByRole('button', { name: 'Add participant' })).toHaveCount(0);
     await expect(page.getByLabel('Message', { exact: true })).toBeVisible();
   });
@@ -185,7 +184,7 @@ test.describe('conversation types and permissions', () => {
   test('private chat: real messages, receipts and no sample label', async ({ page }) => {
     await open(page, liveChat.id, liveChat.name);
     await expect(page.getByText(/^Sample conversation/)).toHaveCount(0);
-    await expect(page.getByText('@arman · Online')).toBeVisible();
+    await expect(page.getByTestId('peer-status')).toHaveText('Online');
     await expect(page.getByTestId('message')).toHaveCount(3);
     await expect(page.getByText('Live updates aren’t available here')).toBeVisible();
     await page.getByLabel('Message', { exact: true }).fill('Stored for real');
@@ -222,7 +221,7 @@ test.describe('conversation types and permissions', () => {
 
   test('a search result opens a stranger’s profile without inventing details', async ({ page }) => {
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'New chat' }).click();
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New chat' });
     await dialog.getByLabel('Search people').fill('tiko');
     await dialog.getByRole('button', { name: /Tiko Hakobyan, @tiko, view profile/ }).click();
@@ -243,7 +242,7 @@ test.describe('conversation types and permissions', () => {
       return route.fallback();
     });
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'New chat' }).click();
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New chat' });
     await expect(dialog).toContainText('Loading…');
     release();
@@ -252,7 +251,7 @@ test.describe('conversation types and permissions', () => {
 
   test('new chat opens a people search dialog', async ({ page }) => {
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'New chat' }).click();
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New chat' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('Search people')).toBeFocused();
@@ -269,7 +268,7 @@ test.describe('layout', () => {
     isMobile,
   }) => {
     test.skip(!isMobile, 'phone layout');
-    // The list holds real chats; samples are in the preview folder (same back action).
+    // Real chats and samples share the list and the same back action.
     await page.goto('/chat');
     await page.getByRole('link', { name: new RegExp(liveChat.name) }).click();
     await expect(page.getByRole('heading', { level: 2, name: liveChat.name })).toBeVisible();
@@ -300,10 +299,10 @@ test.describe('layout', () => {
     }
   });
 
-  test('at 320 px the preview label stays and nothing overflows', async ({ page }) => {
+  test('at 320 px nothing overflows', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/chat');
-    await expect(page.getByText(/^Preview/)).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Conversations' })).toBeVisible();
     expect(
       await page.evaluate(() =>
         [...document.querySelectorAll('header, aside, nav')].every(
@@ -316,7 +315,8 @@ test.describe('layout', () => {
   for (const id of [liveChat.id, 'meduzellar-news', 'meduzellar-ai']) {
     test(`no horizontal overflow on /chat/${id}`, async ({ page }) => {
       await page.goto(`/chat/${id}`);
-      await expect(page.locator('h2')).toBeVisible();
+      // The conversation's heading; the phone account sheet has an h2 of its own.
+      await expect(page.locator('#chat-main h2')).toBeVisible();
       const overflow = await page.evaluate(() =>
         [...document.querySelectorAll('main, aside, header, section')].some(
           (element) => element.scrollWidth > element.clientWidth + 1,
@@ -406,10 +406,10 @@ test.describe('people search in Chats', () => {
     await expect(people(page)).toHaveCount(0);
     await field(page).fill('');
     await expect(page.getByTestId('search-results')).toHaveCount(0);
-    // Only the real chat is listed; the samples are in the preview folder.
+    // The whole list again: the real chat and the seven samples.
     await expect(
       page.getByRole('navigation', { name: 'Conversations' }).getByRole('link'),
-    ).toHaveCount(1);
+    ).toHaveCount(8);
   });
 
   test('choosing a person opens the private chat, by account id, without creating on sight', async ({

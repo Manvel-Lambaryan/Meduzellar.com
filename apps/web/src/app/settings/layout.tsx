@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { chatPreviewEnabled } from '../../server/chat-preview';
@@ -8,6 +8,9 @@ export const metadata: Metadata = {
   title: 'Settings · Meduzellar',
   robots: { index: false, follow: false },
 };
+
+// Lets the phone bars reach the screen edges; they pad themselves with the safe-area insets.
+export const viewport: Viewport = { viewportFit: 'cover' };
 
 /**
  * `/settings`: the same guard as `/chat` and `/home`. Rendered only for an ACTIVE account with

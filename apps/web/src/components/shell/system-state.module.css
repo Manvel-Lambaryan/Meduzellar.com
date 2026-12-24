@@ -1,0 +1,203 @@
+.state {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 68dvh;
+  padding: 2rem 1.5rem;
+  text-align: center;
+}
+
+.state[data-kind='missing'] {
+  min-block-size: calc(100dvh - 4rem);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  inline-size: 5.25rem;
+  block-size: 5.25rem;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  color: var(--link);
+}
+
+.art {
+  inline-size: 18.75rem;
+  block-size: auto;
+}
+
+.state h1 {
+  margin-block-start: 1.625rem;
+  color: var(--strong);
+  font-family: var(--wide);
+  font-size: 1.875rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 2.5rem;
+}
+
+.state > p {
+  max-inline-size: 32.5rem;
+  margin-block-start: 0.625rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+
+.state[data-kind='missing'] > p {
+  max-inline-size: 26rem;
+  margin-block-start: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.state[data-kind='missing'] h1 {
+  margin-block-start: 1.5rem;
+}
+
+.state[data-kind='missing'] .actions {
+  margin-block-start: 1.5rem;
+}
+
+.actions > .search {
+  gap: 0.5rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-block-start: 1.625rem;
+}
+
+.waves {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 6.25rem;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.waves svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 2.75rem;
+  overflow: visible;
+}
+
+.waves path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.waves svg:last-child {
+  display: none;
+}
+
+.phoneWave {
+  display: none;
+}
+
+.plain > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  block-size: 4rem;
+  padding-inline: 1.5rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.plain > header img {
+  inline-size: 9.375rem;
+  block-size: auto;
+}
+
+.plain > header img:nth-of-type(2) {
+  display: none;
+}
+
+@media (max-width: 63.99rem) {
+  .state,
+  .state[data-kind='missing'] {
+    min-block-size: calc(
+      100dvh - 6.25rem - env(safe-area-inset-top) - max(env(safe-area-inset-bottom), 1.125rem)
+    );
+    padding: 1rem 1.75rem 4.75rem;
+  }
+
+  .plain .state {
+    min-block-size: calc(100dvh - 3.375rem - env(safe-area-inset-top));
+  }
+
+  .state h1 {
+    margin-block-start: 1.375rem;
+    font-size: 1.4844rem;
+    line-height: 1.9375rem;
+  }
+
+  .state > p,
+  .state[data-kind='missing'] > p {
+    margin-block-start: 0.625rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+  }
+
+  .state[data-kind='missing'] {
+    padding-block-end: 2.875rem;
+  }
+
+  .art {
+    inline-size: 13.75rem;
+  }
+
+  .actions {
+    flex-direction: column;
+    align-self: stretch;
+    gap: 0.625rem;
+  }
+
+  .state .actions > [data-size] {
+    min-block-size: 2.75rem;
+    font-size: 0.9375rem;
+  }
+
+  .state .search svg {
+    display: none;
+  }
+
+  .waves {
+    inset-block-end: calc(5.25rem + max(env(safe-area-inset-bottom), 1.125rem));
+  }
+
+  .waves svg:first-child {
+    display: none;
+  }
+
+  .waves svg:last-child,
+  .phoneWave {
+    display: block;
+    block-size: 1.75rem;
+  }
+
+  .plain > header {
+    justify-content: center;
+    box-sizing: content-box;
+    block-size: 3.3125rem;
+    padding-block-start: env(safe-area-inset-top);
+    border-color: var(--line-soft);
+  }
+
+  .plain > header img:first-child,
+  .plain > header > div {
+    display: none;
+  }
+
+  .plain > header img:nth-of-type(2) {
+    display: block;
+    inline-size: 2.75rem;
+  }
+}

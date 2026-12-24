@@ -1,0 +1,390 @@
+/* The Shop Studio frame (PDF 10.1–10.10), measured against the reference. */
+.studio {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  background: var(--canvas);
+}
+
+:where(.studio) :where(button):not(:disabled) {
+  cursor: pointer;
+}
+
+.studio :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: fixed;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.studio p {
+  margin: 0;
+}
+
+.header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 40;
+  display: flex;
+  flex: none;
+  align-items: center;
+  block-size: 3.5rem;
+  padding-inline: 1.25rem;
+  border-block-end: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+.logo {
+  flex: none;
+  border-radius: 0.375rem;
+}
+
+.logo img {
+  display: block;
+  inline-size: 2.75rem;
+  block-size: auto;
+}
+
+.workspace {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5625rem;
+  min-block-size: 1.5625rem;
+  margin-inline-start: 0.6875rem;
+  padding-inline-start: 1.875rem;
+  border-inline-start: 1px solid var(--line);
+  color: var(--link);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.studio .shop {
+  min-inline-size: 0;
+  margin-inline-start: 1.75rem;
+  padding-inline-start: 0.875rem;
+  border-inline-start: 1px solid var(--line);
+}
+
+.shop strong,
+.shop span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shop strong {
+  color: var(--strong);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.shop span {
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.live,
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.live {
+  gap: 0.375rem;
+  min-block-size: 1.4375rem;
+  margin-inline-start: 1.125rem;
+  padding-inline: 0.6875rem;
+  border: 1px solid var(--edge);
+  border-radius: 99px;
+  color: var(--soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.live[data-on] {
+  border-color: color-mix(in srgb, var(--ok) 60%, transparent);
+  color: var(--ok);
+}
+
+.live::before,
+.status::before {
+  content: '';
+  flex: none;
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status {
+  gap: 0.5rem;
+  margin-inline-start: 0.75rem;
+  color: var(--soft);
+  font-size: 0.8125rem;
+}
+
+.status::before {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  background: var(--ok);
+}
+
+.status[data-tone='warn']::before {
+  background: var(--warn);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  margin-inline-start: auto;
+  padding-inline-start: 0.625rem;
+}
+
+.me {
+  position: relative;
+  margin-inline-start: 0.25rem;
+}
+
+.me > button {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 0;
+  border-radius: 50%;
+  background: #2047a2;
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 1rem;
+  block-size: 2.75rem;
+  padding-inline: 1.3125rem 1.25rem;
+  border-block-end: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+.tabs nav {
+  display: flex;
+  gap: 1.5625rem;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--soft);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs nav a[aria-current] {
+  color: var(--strong);
+}
+
+.tabs nav a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset-inline: -1px;
+  inset-block-end: 0;
+  block-size: 2px;
+  background: var(--link);
+}
+
+.tabs nav a:focus-visible {
+  outline-offset: -2px;
+}
+
+.tabsEnd {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--soft);
+  font-size: 0.8125rem;
+}
+
+.phoneBar,
+.chips {
+  display: none;
+}
+
+.main {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  outline: 0;
+}
+
+.studio[data-fit='all'] {
+  block-size: 100dvh;
+  overflow: hidden;
+}
+
+.studio[data-fit='all'] .main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (min-width: 64rem) {
+  .studio[data-fit] {
+    block-size: 100dvh;
+    overflow: hidden;
+  }
+
+  .studio[data-fit] .main {
+    display: flex;
+    flex-direction: row;
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 63.99rem) {
+  .header,
+  .tabs {
+    display: none;
+  }
+
+  .phoneBar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 40;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: content-box;
+    block-size: 3.375rem;
+    padding: env(safe-area-inset-top) 0.3125rem 0 1rem;
+    border-block-end: 1px solid var(--line-soft);
+    background: var(--canvas);
+  }
+
+  .phoneBar > a {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    margin-inline: -0.75rem -0.375rem;
+    color: var(--soft);
+  }
+
+  .phoneBar > p {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .phoneBar > p strong,
+  .phoneBar > p span {
+    display: block;
+    overflow: hidden;
+    font-family: var(--wide);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .phoneBar > p strong {
+    color: var(--strong);
+    font-size: 1rem;
+    line-height: 1.375rem;
+  }
+
+  .phoneBar > p span {
+    color: var(--muted);
+    font-size: 0.71875rem;
+    font-weight: 700;
+    line-height: 1.125rem;
+  }
+
+  /* A title with a line under it is set a touch smaller and lower, as drawn. */
+  .phoneBar > p:has(span) {
+    padding-block-start: 0.1875rem;
+  }
+
+  .phoneBar > p:has(span) strong {
+    font-size: 0.96875rem;
+  }
+
+  /* The narrowest phones: the title and the line under it still fit beside the actions. */
+  @media (max-width: 23rem) {
+    .phoneBar > p:has(span) strong {
+      font-size: 0.875rem;
+    }
+
+    .phoneBar > p span {
+      font-family: inherit;
+    }
+  }
+
+  .phoneActions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.125rem;
+  }
+
+  .chips {
+    display: flex;
+    flex: none;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding: 0.625rem 1rem;
+    border-block-end: 1px solid var(--line);
+    scrollbar-width: none;
+  }
+
+  .chips a {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-block-size: 2rem;
+    padding-inline: 0.6875rem;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    color: var(--body);
+    font-size: 0.78125rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .chips a[aria-current] {
+    border-color: var(--edge);
+    background: var(--selected);
+    color: var(--strong);
+  }
+}

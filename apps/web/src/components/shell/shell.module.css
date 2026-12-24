@@ -1,0 +1,530 @@
+/* The shell of the signed-in screens: desktop header, second row, phone bars. */
+.page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  background: var(--canvas);
+}
+
+/* Fixed-height screens (Messages, AI Assistant, Shop Studio): the panes scroll, not the page. */
+.page[data-fit] {
+  block-size: 100dvh;
+  overflow: hidden;
+}
+
+:where(.page) :where(button, summary):not(:disabled) {
+  cursor: pointer;
+}
+
+.page :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: fixed;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* ---- Desktop header ---- */
+.header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 40;
+  display: flex;
+  flex: none;
+  align-items: center;
+  block-size: 4rem;
+  padding-inline: 1.5rem 1.5rem;
+  border-block-end: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+.logo {
+  display: block;
+  flex: none;
+  border-radius: 0.375rem;
+}
+
+.logo img {
+  display: block;
+  inline-size: 9rem;
+  block-size: auto;
+}
+
+.logo .markOnly {
+  display: none;
+  inline-size: 2.25rem;
+}
+
+.nav {
+  margin-inline-start: 1.375rem;
+}
+
+.nav ul {
+  display: flex;
+}
+
+.nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  block-size: 4rem;
+  padding-inline: 0.692rem;
+  color: var(--soft);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.nav a:hover {
+  color: var(--strong);
+}
+
+.nav a[aria-current] {
+  color: var(--strong);
+  font-weight: 650;
+}
+
+.wave {
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline-start: calc(50% + 1px);
+  inline-size: 1.875rem;
+  block-size: 0.375rem;
+  overflow: visible;
+  color: var(--link);
+  transform: translateX(-50%);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.searchPill {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  inline-size: 9.7rem;
+  block-size: 2.25rem;
+  margin-inline-end: 0.25rem;
+  padding-inline: 0.75rem 0.375rem;
+  border: 1px solid var(--edge);
+  border-radius: 99rem;
+  color: var(--soft);
+}
+
+.searchPill:hover {
+  border-color: var(--link);
+}
+
+.searchPill kbd::after {
+  content: attr(data-keys);
+}
+
+.searchPill kbd {
+  margin-inline-start: auto;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 2.625rem;
+  block-size: 2.625rem;
+  border-radius: 50%;
+  color: var(--soft);
+}
+
+.tool:hover {
+  color: var(--strong);
+}
+
+.tool > svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.count {
+  position: absolute;
+  inset-block-start: 0.3125rem;
+  inset-inline-end: 0.3125rem;
+  display: grid;
+  place-items: center;
+  min-inline-size: 1rem;
+  block-size: 1rem;
+  padding-inline: 0.25rem;
+  border-radius: 99rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.theme {
+  display: flex;
+  gap: 0.125rem;
+  margin-inline-start: 0.125rem;
+  padding: 0.125rem;
+  border: 1px solid var(--line);
+  border-radius: 99rem;
+}
+
+.theme button {
+  display: grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: 50%;
+  color: var(--soft);
+}
+
+.theme button:hover {
+  color: var(--strong);
+}
+
+.theme button[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.me {
+  position: relative;
+  margin-inline-start: 0.5rem;
+}
+
+.meTrigger {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 99rem;
+  color: var(--soft);
+}
+
+.avatarSmall {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid #ffffff40;
+  border-radius: 50%;
+  background: #2047a2;
+  color: #ffffff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* ---- Second row ---- */
+.second {
+  position: sticky;
+  inset-block-start: 4rem;
+  z-index: 30;
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  block-size: 3.3125rem;
+  padding-inline: 2rem;
+  border-block-end: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+/* Sections with buttons in this row are a little taller. */
+.second:has(.secondEnd [data-size]) {
+  block-size: 3.5625rem;
+}
+
+.second nav {
+  display: flex;
+  gap: 1.9rem;
+}
+
+.second nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-block-end: 0.125rem;
+  color: var(--soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.second nav a:hover {
+  color: var(--strong);
+}
+
+.second nav a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -1px;
+  block-size: 2px;
+  background: var(--link);
+}
+
+.second nav a[aria-current] {
+  color: var(--strong);
+}
+
+.second .pill {
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.125rem;
+  block-size: 1.125rem;
+  padding-inline: 0.3125rem;
+  border-radius: 99rem;
+  background: var(--selected);
+  color: var(--strong);
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.secondEnd {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+/* ---- Phone bars ---- */
+.phoneBar,
+.phoneNav {
+  display: none;
+}
+
+.main {
+  flex: 1;
+  min-inline-size: 0;
+  outline: 0;
+}
+
+.page[data-fit] .main {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+/* The round jellyfish that opens the AI Assistant. Drawn only where the design shows it. */
+.mascot {
+  position: fixed;
+  inset-inline-end: 2rem;
+  inset-block-end: 2rem;
+  z-index: 25;
+  display: block;
+  inline-size: 3.75rem;
+  block-size: 3.75rem;
+  border: 1px solid #a9d1ff66;
+  border-radius: 50%;
+  background: #050b1c;
+  box-shadow: 0 0 1.75rem #2b62d759;
+  overflow: hidden;
+}
+
+.mascot img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+/* Laptops: the mark alone and a round search button leave room for all seven links. */
+@media (max-width: 86rem) {
+  .searchPill {
+    justify-content: center;
+    inline-size: 2.25rem;
+    padding: 0;
+  }
+
+  .searchPill span,
+  .searchPill kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 78rem) {
+  .header {
+    padding-inline: 1rem;
+  }
+
+  .logo .word {
+    display: none;
+  }
+
+  .logo .markOnly {
+    display: block;
+  }
+
+  .nav {
+    margin-inline-start: 0.5rem;
+  }
+
+  .nav a {
+    padding-inline: 0.4375rem;
+    font-size: 0.8125rem;
+  }
+
+  .tool {
+    inline-size: 2.125rem;
+  }
+
+  .second {
+    padding-inline: 1.5rem;
+  }
+}
+
+/* Tablets and phones: the phone composition. */
+@media (max-width: 63.99rem) {
+  .header,
+  .second,
+  .mascot {
+    display: none;
+  }
+
+  /* The bottom bar sits partly on the home-indicator area of phones that have one. */
+  .page {
+    --bar: calc(2.875rem + max(env(safe-area-inset-bottom), 1.125rem));
+    padding-block-end: var(--bar);
+  }
+
+  .page[data-bare] {
+    padding-block-end: 0;
+  }
+
+  .page[data-quiet] .phoneBar {
+    display: none;
+  }
+
+  .phoneBar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 40;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: content-box;
+    block-size: 3.3125rem;
+    padding: env(safe-area-inset-top) 0.35rem 0 1rem;
+    border-block-end: 1px solid var(--line-soft);
+    background: var(--canvas);
+  }
+
+  .phoneBar h1,
+  .phoneBar .title {
+    overflow: hidden;
+    color: var(--strong);
+    font-family: var(--wide);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .phoneBar .mark {
+    flex: none;
+    inline-size: 2.375rem;
+    block-size: auto;
+  }
+
+  .phoneBar .backLink {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    margin-inline: -0.75rem -0.375rem;
+    color: var(--soft);
+  }
+
+  .phoneEnd {
+    display: flex;
+    flex: none;
+    align-items: center;
+    margin-inline-start: auto;
+  }
+
+  .phoneEnd .count {
+    inset-block-start: 0.375rem;
+    inset-inline-end: 0.3125rem;
+  }
+
+  .phoneEnd .tool {
+    inline-size: 2.85rem;
+    block-size: 2.85rem;
+  }
+
+  .phoneNav {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    block-size: var(--bar);
+    border-block-start: 1px solid var(--line-soft);
+    background: var(--inset);
+  }
+
+  .phoneNav a,
+  .phoneNav button {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2813rem;
+    padding-block-start: 0.6875rem;
+    color: var(--soft);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .phoneNav [aria-current] {
+    color: var(--strong);
+  }
+
+  .phoneNav svg:not(.wave) {
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+  }
+
+  .phoneNav .wave {
+    inset-block: 0.3125rem auto;
+  }
+
+  .phoneNav .count {
+    inset-block-start: 0.4688rem;
+    inset-inline-end: calc(50% - 1.375rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page *,
+  .page *::before,
+  .page *::after {
+    scroll-behavior: auto !important;
+  }
+}

@@ -6,7 +6,7 @@
  * private chats (AGENTS.md security invariants); this module only mirrors its answers.
  */
 
-export type ConversationKind = 'private' | 'group' | 'channel' | 'ai';
+export type ConversationKind = 'private' | 'group' | 'channel' | 'ai' | 'saved';
 
 export type GroupRole = 'owner' | 'admin' | 'member';
 export type ChannelRole = 'owner' | 'admin' | 'subscriber';
@@ -54,6 +54,11 @@ type Base = {
   preview: string;
   unread: number;
   dayLabel: string;
+  /** Samples only: real chats carry these in the Messenger answer. */
+  pinned?: boolean;
+  muted?: boolean;
+  /** Letters for the avatar when the initials of the name are not them. */
+  mark?: string;
 };
 
 export type PrivateConversation = Base & {
@@ -62,6 +67,8 @@ export type PrivateConversation = Base & {
   messages: Message[];
   /** A real conversation from the Messenger API (live/), not a preview fixture. */
   live?: true;
+  /** A sample person of the prototype's network: nothing written here reaches anyone. */
+  sample?: true;
 };
 
 export type GroupConversation = Base & {
@@ -91,8 +98,18 @@ export type AiConversation = Base & {
   messages: Message[];
 };
 
+/** Notes to yourself. A sample: there is no server side for it yet. */
+export type SavedConversation = Base & {
+  kind: 'saved';
+  messages: Message[];
+};
+
 export type Conversation =
-  PrivateConversation | GroupConversation | ChannelConversation | AiConversation;
+  | PrivateConversation
+  | GroupConversation
+  | ChannelConversation
+  | AiConversation
+  | SavedConversation;
 
 export type HeaderAction =
   | 'video-call'
@@ -141,6 +158,8 @@ export function headerActions(conversation: Conversation): HeaderAction[] {
       ];
     case 'channel':
       return ['notifications', 'search', 'more'];
+    case 'saved':
+      return ['search', 'more'];
     case 'ai':
       // An assistant is not a person: no calls, no participants.
       return ['new-ai-conversation', 'ai-history', 'ai-settings', 'more'];
@@ -150,7 +169,9 @@ export function headerActions(conversation: Conversation): HeaderAction[] {
 export function composerMode(conversation: Conversation): ComposerMode {
   switch (conversation.kind) {
     case 'private':
-      return { kind: 'message', placeholder: 'Type a message…', translate: true };
+      return { kind: 'message', placeholder: 'Message', translate: true };
+    case 'saved':
+      return { kind: 'message', placeholder: 'Message', translate: false };
     case 'group':
       return { kind: 'message', placeholder: 'Message the group…', translate: true };
     case 'channel':
@@ -168,6 +189,7 @@ export function composerMode(conversation: Conversation): ComposerMode {
 export function subtitle(conversation: Conversation): { text: string; online?: boolean } {
   switch (conversation.kind) {
     case 'private':
+      if (conversation.sample) return { text: 'Sample contact' };
       return conversation.peer.online
         ? { text: 'Online', online: true }
         : { text: 'Offline', online: false };
@@ -176,6 +198,8 @@ export function subtitle(conversation: Conversation): { text: string; online?: b
       return { text: `${conversation.memberCount} members · sample` };
     case 'channel':
       return { text: `${formatCount(conversation.subscribers)} subscribers` };
+    case 'saved':
+      return { text: 'Notes to yourself · sample' };
     case 'ai':
       return { text: 'Sample assistant' };
   }
@@ -188,7 +212,7 @@ export function matchesFilter(conversation: Conversation, filter: Filter): boole
     case 'all':
       return true;
     case 'private':
-      return conversation.kind === 'private';
+      return conversation.kind === 'private' || conversation.kind === 'saved';
     case 'groups':
       return conversation.kind === 'group';
     case 'channels':

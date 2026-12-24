@@ -106,10 +106,13 @@ export function PreviewText({
   live,
   text,
   selected,
+  icons,
 }: {
   live: ConversationView | undefined;
   text: string;
   selected: boolean;
+  /** Show what kind of message it is ("Show conversation type icons"). */
+  icons?: boolean | undefined;
 }) {
   if (!live || text === 'typing…') return <>{text}</>;
   if (!selected && live.draft?.text.trim() && text.startsWith('Draft: '))
@@ -119,7 +122,7 @@ export function PreviewText({
         {text.slice(7)}
       </>
     );
-  const meta = indicator(live);
+  const meta = icons ? indicator(live) : null;
   return (
     <>
       {meta && (

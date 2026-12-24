@@ -377,14 +377,18 @@ export function FileCard({ messageId, item }: { messageId: string; item: Attachm
     <div className={styles.fileWrap}>
       <div className={styles.card} data-testid="file-card">
         <span className={styles.fileIcon} aria-hidden="true">
-          <Icon name={fileIcon(item.name)} />
+          {/* A picture sent as a file is shown as a document, not as a picture. */}
+          <Icon name={fileIcon(item.name) === 'image' ? 'file' : fileIcon(item.name)} />
         </span>
         <div className={styles.cardBody}>
           <p className={styles.name} title={item.name}>
             {item.name}
           </p>
           <p className={styles.facts}>
-            <span>{`${extensionOf(item.name).toUpperCase() || 'File'} · ${sizeText(item.size)}`}</span>
+            {/* A name with an extension already says what it is. */}
+            <span>
+              {extensionOf(item.name) ? sizeText(item.size) : `File · ${sizeText(item.size)}`}
+            </span>
             {isText(item.name) ? (
               <button
                 type="button"

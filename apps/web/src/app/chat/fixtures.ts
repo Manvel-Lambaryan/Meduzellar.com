@@ -1,4 +1,5 @@
-import type { Conversation } from './model';
+import { me, people } from '../../demo/people';
+import type { Conversation, PrivateConversation, SavedConversation } from './model';
 
 /**
  * DEVELOPMENT FIXTURES — sample groups, channels and AI for the Chat UI preview.
@@ -16,8 +17,9 @@ export const fixtureConversations: Conversation[] = [
     kind: 'group',
     id: 'meduzellar-team',
     name: 'Meduzellar Team',
-    time: '17:56',
-    preview: 'Deployment is ready.',
+    time: '20:50',
+    preview: 'Anna: The new design looks great! Let’s review it together in a call?',
+    pinned: true,
     unread: 1,
     dayLabel: 'Today',
     role: 'admin',
@@ -32,13 +34,13 @@ export const fixtureConversations: Conversation[] = [
       {
         id: 'g1',
         from: 'arman',
-        time: '18:20',
+        time: '20:31',
         blocks: [{ type: 'paragraph', text: 'Hi! 👋\nHow is the homepage going?' }],
       },
       {
         id: 'g2',
         from: 'me',
-        time: '18:28',
+        time: '20:39',
         read: true,
         blocks: [
           {
@@ -50,7 +52,7 @@ export const fixtureConversations: Conversation[] = [
       {
         id: 'g3',
         from: 'anna',
-        time: '18:42',
+        time: '20:50',
         blocks: [
           {
             type: 'paragraph',
@@ -113,8 +115,9 @@ export const fixtureConversations: Conversation[] = [
     kind: 'channel',
     id: 'meduzellar-news',
     name: 'Meduzellar News',
-    time: '18:30',
-    preview: 'Platform update: New features…',
+    time: '19:51',
+    preview: 'New update is almost ready!',
+    muted: true,
     unread: 0,
     dayLabel: 'Today',
     role: 'subscriber',
@@ -125,7 +128,7 @@ export const fixtureConversations: Conversation[] = [
     publications: [
       {
         id: 'n1',
-        time: '18:30',
+        time: '19:51',
         title: '🚀 New Update is Almost Ready!',
         blocks: [
           {
@@ -147,8 +150,8 @@ export const fixtureConversations: Conversation[] = [
     kind: 'channel',
     id: 'product-updates',
     name: 'Product Updates',
-    time: '17:56',
-    preview: 'Marketplace improvements…',
+    time: '19:16',
+    preview: 'Marketplace improvements',
     unread: 0,
     dayLabel: 'Today',
     role: 'owner',
@@ -159,7 +162,7 @@ export const fixtureConversations: Conversation[] = [
     publications: [
       {
         id: 'u1',
-        time: '17:56',
+        time: '19:16',
         title: 'Marketplace improvements',
         blocks: [
           {
@@ -176,8 +179,9 @@ export const fixtureConversations: Conversation[] = [
     kind: 'channel',
     id: 'tech-and-ai',
     name: 'Tech & AI',
-    time: '16:20',
-    preview: 'Latest in AI and development…',
+    time: '17:46',
+    preview: 'Latest in AI and development',
+    muted: true,
     unread: 0,
     dayLabel: 'Today',
     role: 'subscriber',
@@ -188,7 +192,7 @@ export const fixtureConversations: Conversation[] = [
     publications: [
       {
         id: 't1',
-        time: '16:20',
+        time: '17:46',
         title: 'Latest in AI and development',
         blocks: [
           {
@@ -208,8 +212,8 @@ export const fixtureConversations: Conversation[] = [
     kind: 'group',
     id: 'design-team',
     name: 'Design Team',
-    time: '16:20',
-    preview: 'New assets uploaded.',
+    time: '17:41',
+    preview: 'Anna: New assets uploaded.',
     unread: 0,
     dayLabel: 'Today',
     role: 'owner',
@@ -221,7 +225,7 @@ export const fixtureConversations: Conversation[] = [
       {
         id: 'd1',
         from: 'anna',
-        time: '16:20',
+        time: '17:41',
         blocks: [{ type: 'paragraph', text: 'New assets uploaded.' }],
       },
     ],
@@ -230,8 +234,9 @@ export const fixtureConversations: Conversation[] = [
     kind: 'group',
     id: 'community',
     name: 'Community',
-    time: '11:37',
-    preview: 'New member joined.',
+    mark: 'CO',
+    time: '13:06',
+    preview: 'Lilit: Welcome to everyone who joined this week!',
     unread: 0,
     dayLabel: 'Today',
     role: 'member',
@@ -243,15 +248,64 @@ export const fixtureConversations: Conversation[] = [
       {
         id: 'c1',
         from: 'lilit',
-        time: '11:37',
+        time: '13:06',
         blocks: [{ type: 'paragraph', text: 'Welcome to everyone who joined this week!' }],
       },
     ],
   },
 ];
 
+/** Listed with the chats, outside the preview folder's set. */
+export const savedMessages: SavedConversation = {
+  kind: 'saved',
+  id: 'saved-messages',
+  name: 'Saved Messages',
+  time: 'Mon',
+  preview: 'Keep notes and forwarded messages here.',
+  unread: 0,
+  dayLabel: 'Monday',
+  pinned: true,
+  messages: [
+    {
+      id: 's1',
+      from: 'me',
+      time: '09:12',
+      read: true,
+      blocks: [{ type: 'paragraph', text: 'Keep notes and forwarded messages here.' }],
+    },
+  ],
+};
+
+/** The sample chats the list shows beside real private ones (the assistant has its own page). */
+export const listedSamples: Conversation[] = [
+  savedMessages,
+  ...fixtureConversations.filter((conversation) => conversation.kind !== 'ai'),
+];
+
+/**
+ * A direct chat with each sample person of the prototype's network, which profiles, Discover, jobs
+ * and notifications open. It starts empty, is not in the chat list or the preview folder, and what
+ * you write stays on this screen.
+ */
+export const personSamples: PrivateConversation[] = Object.values(people)
+  .filter((person) => person.id !== me.id)
+  .map((person) => ({
+    kind: 'private',
+    sample: true,
+    id: person.id,
+    name: person.name,
+    time: '',
+    preview: '',
+    unread: 0,
+    dayLabel: 'Today',
+    peer: { id: person.id, name: person.name },
+    messages: [],
+  }));
+
 export function findConversation(id: string): Conversation | undefined {
-  return fixtureConversations.find((conversation) => conversation.id === id);
+  return [savedMessages, ...fixtureConversations, ...personSamples].find(
+    (conversation) => conversation.id === id,
+  );
 }
 
 /** Display names for message senders across the fixtures. */

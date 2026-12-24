@@ -4,13 +4,12 @@
  * Personal settings saved by the API (MA-DEC-039). Each card reads and writes only the caller's
  * own data; the server checks every value again.
  *
- * - `security`: `POST /api/v1/auth/account/password`, sign-in alerts in
- *   `GET/PATCH /api/v1/auth/account/preferences` (If-Match version).
+ * - `PasswordForm`: `POST /api/v1/auth/account/password`.
+ * - preferences (sign-in alerts, region, formats): `GET/PATCH /api/v1/auth/account/preferences`
+ *   with an If-Match version.
  * - `contact`: who may start a chat or call, `PATCH /api/v1/messenger/settings`.
  * - `blocked`: `GET /api/v1/messenger/blocks`, `DELETE /api/v1/messenger/blocks/:accountId`.
- * - `region`: region, time zone, date and time format in the same preferences.
  * - `storage`: `GET /api/v1/messenger/storage`.
- * - `support`: `GET/POST /api/v1/support/requests`.
  * - `invitations`: workspace invitations addressed to the caller,
  *   `GET /api/v1/organizations/invitations`, `POST .../:id/accept|decline`.
  */
@@ -31,10 +30,8 @@ export type Preferences = {
   version: number;
 };
 
-const readPreferences = () => api<Preferences>('account/preferences');
-
 /** Saves a partial change with the version that was read; a stale version is refused (409). */
-async function savePreferences(current: Preferences, patch: Partial<Preferences>) {
+export async function savePreferences(current: Preferences, patch: Partial<Preferences>) {
   return api<Preferences>('account/preferences', {
     method: 'PATCH',
     ifMatch: current.version,
@@ -42,7 +39,7 @@ async function savePreferences(current: Preferences, patch: Partial<Preferences>
   });
 }
 
-const staleText = 'Changed on another device. The latest values are shown; try again.';
+export const staleText = 'Changed on another device. The latest values are shown; try again.';
 
 // ─── Password and sign-in alerts ────────────────────────────────────────────────────────
 
@@ -55,17 +52,14 @@ function passwordProblem(error: ApiError): string {
   return generalMessage(error);
 }
 
-export function SecurityCard() {
-  const status = useLoad(() => api<{ hasPassword: boolean }>('account'));
-  const prefs = useLoad(readPreferences);
+/** Changing the password; only accounts that have one see this form. */
+export function PasswordForm() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [alertError, setAlertError] = useState<ApiError | null>(null);
-  const [alertText, setAlertText] = useState<string | null>(null);
 
   async function change(event: React.FormEvent) {
     event.preventDefault();
@@ -87,94 +81,51 @@ export function SecurityCard() {
     );
   }
 
-  async function alerts(value: boolean) {
-    if (prefs.state.kind !== 'ready') return;
-    setAlertError(null);
-    setAlertText(null);
-    const result = await savePreferences(prefs.state.data, { signInAlerts: value });
-    if (result.ok) prefs.set(result.data);
-    else if (result.status === 409) {
-      setAlertText(staleText);
-      prefs.reload();
-    } else setAlertError(result.error);
-  }
-
   return (
-    <>
-      {status.state.kind === 'loading' ? (
-        <Loading />
-      ) : status.state.kind === 'error' ? (
-        <Problem error={status.state.error} retry={status.reload} />
-      ) : status.state.data.hasPassword ? (
-        <form className={s.liveForm} onSubmit={(e) => void change(e)} aria-label="Change password">
-          <label>
-            Current password
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              maxLength={512}
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-            />
-          </label>
-          <label>
-            New password
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={12}
-              maxLength={512}
-              value={next}
-              onChange={(e) => setNext(e.target.value)}
-            />
-          </label>
-          <label>
-            Repeat new password
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              maxLength={512}
-              value={repeat}
-              onChange={(e) => setRepeat(e.target.value)}
-            />
-          </label>
-          <p className={s.liveNote}>
-            At least 12 characters. Every other device is signed out, and we email you a notice.
-          </p>
-          <button type="submit" disabled={busy}>
-            {busy ? 'Changing…' : 'Change password'}
-          </button>
-          <NotSaved error={null} text={problem} />
-          <Saved text={done} />
-        </form>
-      ) : (
-        <p className={s.liveNote}>
-          You sign in with Google or GitHub, so this account has no password to change.
-        </p>
-      )}
-      {prefs.state.kind === 'error' ? (
-        <Problem error={prefs.state.error} retry={prefs.reload} />
-      ) : (
-        <Row
-          kind="switch"
-          label="Sign-in alerts"
-          detail="Email me when someone signs in with my password."
-        >
-          <input
-            type="checkbox"
-            role="switch"
-            aria-label="Sign-in alerts"
-            checked={prefs.state.kind === 'ready' && prefs.state.data.signInAlerts}
-            disabled={prefs.state.kind !== 'ready'}
-            onChange={(e) => void alerts(e.target.checked)}
-          />
-        </Row>
-      )}
-      <NotSaved error={alertError} text={alertText} />
-    </>
+    <form className={s.liveForm} onSubmit={(e) => void change(e)} aria-label="Change password">
+      <label>
+        Current password
+        <input
+          type="password"
+          autoComplete="current-password"
+          required
+          maxLength={512}
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+        />
+      </label>
+      <label>
+        New password
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          maxLength={512}
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+        />
+      </label>
+      <label>
+        Repeat new password
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          maxLength={512}
+          value={repeat}
+          onChange={(e) => setRepeat(e.target.value)}
+        />
+      </label>
+      <p className={s.liveNote}>
+        At least 12 characters. Every other device is signed out, and we email you a notice.
+      </p>
+      <button type="submit" disabled={busy}>
+        {busy ? 'Changing…' : 'Change password'}
+      </button>
+      <NotSaved error={null} text={problem} />
+      <Saved text={done} />
+    </form>
   );
 }
 
@@ -284,7 +235,12 @@ export function BlockedCard() {
     if (result.ok) list.set({ items: items.filter((p) => p.accountId !== person.accountId) });
     else setError(result.error);
   }
-  if (!items.length) return <p className={s.liveNote}>You have not blocked anyone.</p>;
+  if (!items.length)
+    return (
+      <p className={s.liveNote}>
+        You haven’t blocked anyone. You can block someone from their profile.
+      </p>
+    );
   return (
     <>
       <ul className={s.liveList} aria-label="Blocked people">
@@ -360,7 +316,7 @@ export function formatted(prefs: Preferences, date: Date): string {
 }
 
 export function RegionCard() {
-  const prefs = useLoad(readPreferences);
+  const prefs = useLoad(() => api<Preferences>('account/preferences'));
   const [error, setError] = useState<ApiError | null>(null);
   const [text, setText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -496,120 +452,6 @@ export function StorageCard() {
       ))}
       {!byKind.some((item) => item.count) && (
         <p className={s.liveNote}>You have not sent any files yet.</p>
-      )}
-    </>
-  );
-}
-
-// ─── Support requests ───────────────────────────────────────────────────────────────────
-
-type SupportItem = {
-  id: string;
-  category: string;
-  subject: string;
-  state: 'OPEN' | 'CLOSED';
-  createdAt: string;
-};
-
-const categories = [
-  ['ACCOUNT', 'Account and sign-in'],
-  ['MESSENGER', 'Messages and calls'],
-  ['MARKETPLACE', 'Marketplace'],
-  ['WORKSPACE', 'Office workspace'],
-  ['BUG', 'Something is broken'],
-  ['FEEDBACK', 'Feedback'],
-  ['OTHER', 'Something else'],
-] as const;
-
-export function SupportCard() {
-  const list = useLoad(() => api<{ items: SupportItem[] }>('/api/v1/support/requests'));
-  const [category, setCategory] = useState<string>('ACCOUNT');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  async function send(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    setDone(null);
-    const result = await api<SupportItem>('/api/v1/support/requests', {
-      body: { category, subject, body },
-    });
-    setBusy(false);
-    if (!result.ok) return setError(result.error);
-    setSubject('');
-    setBody('');
-    setDone('Request sent. It is listed below.');
-    if (list.state.kind === 'ready') list.set({ items: [result.data, ...list.state.data.items] });
-    else list.reload();
-  }
-  return (
-    <>
-      <form className={s.liveForm} onSubmit={(e) => void send(e)} aria-label="New support request">
-        <label>
-          Topic
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            {categories.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Subject
-          <input
-            required
-            minLength={3}
-            maxLength={120}
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-          />
-        </label>
-        <label>
-          What happened
-          <textarea
-            required
-            minLength={10}
-            maxLength={4000}
-            rows={4}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-          />
-        </label>
-        <p className={s.liveNote}>
-          Do not include passwords or codes. Requests are stored for the Meduzellar team; replies
-          are not sent from here yet.
-        </p>
-        <button type="submit" disabled={busy}>
-          {busy ? 'Sending…' : 'Send request'}
-        </button>
-        <NotSaved error={error} text={error ? `Not sent. ${generalMessage(error)}` : null} />
-        <Saved text={done} />
-      </form>
-      {list.state.kind === 'loading' ? (
-        <Loading />
-      ) : list.state.kind === 'error' ? (
-        <Problem error={list.state.error} status={list.state.status} retry={list.reload} />
-      ) : list.state.data.items.length ? (
-        <ul className={s.liveList} aria-label="Your support requests">
-          {list.state.data.items.map((item) => (
-            <li key={item.id}>
-              <span>
-                <strong>{item.subject}</strong>
-                <small>
-                  {categories.find(([value]) => value === item.category)?.[1] ?? item.category} ·{' '}
-                  {when(item.createdAt)}
-                </small>
-              </span>
-              <span className={s.live}>{item.state === 'OPEN' ? 'Open' : 'Closed'}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className={s.liveNote}>You have no support requests.</p>
       )}
     </>
   );

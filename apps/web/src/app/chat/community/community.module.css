@@ -2,13 +2,11 @@ button.create {
   display: grid;
   place-items: center;
   flex: none;
-  margin-inline: auto 0.5rem;
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 1px solid var(--line-strong);
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--edge-soft);
   border-radius: 50%;
-  background: var(--raised);
-  color: var(--accent);
+  color: var(--soft);
 }
 .bar {
   min-width: 0;

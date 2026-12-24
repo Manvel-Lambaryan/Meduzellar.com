@@ -127,21 +127,16 @@ button.manage svg {
   overflow-wrap: anywhere;
 }
 .options small,
-.recent summary {
-  color: var(--muted);
-}
 .recent {
-  margin: 0 0.9rem 0.3rem;
-  max-height: 22dvh;
+  display: grid;
+  max-height: 50dvh;
   overflow: auto;
-  flex: none;
-  font-size: 0.84rem;
 }
-.recent summary,
 .recent a,
 .recent button {
   cursor: pointer;
   padding: 0.55rem 0.25rem;
+  text-align: start;
 }
 .recent a {
   display: block;
