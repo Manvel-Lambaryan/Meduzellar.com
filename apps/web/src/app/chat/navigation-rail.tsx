@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useOpenSettings } from '../../components/site-header/site-header';
 import { useChat } from './chat-state';
 import { Icon, type IconName } from './icons';
 import styles from './chat.module.css';
@@ -11,6 +12,7 @@ type Destination = {
   icon: IconName;
   /** Only destinations that exist get a link; the others say they are coming. */
   href?: string;
+  action?: () => void;
   /** Also shown in the mobile bottom bar. */
   mobile?: boolean;
   isCurrent?: (pathname: string) => boolean;
@@ -41,6 +43,7 @@ const destinations: Destination[] = [
 
 export function NavigationRail() {
   const pathname = usePathname();
+  const openSettings = useOpenSettings();
   const { announce } = useChat();
 
   function item(destination: Destination) {
@@ -66,9 +69,9 @@ export function NavigationRail() {
           <button
             type="button"
             className={styles.railItem}
-            aria-disabled="true"
-            title={`${destination.label} (coming soon)`}
-            onClick={() => announce(`${destination.label} is coming soon.`)}
+            aria-disabled={destination.action ? undefined : true}
+            title={destination.action ? destination.label : `${destination.label} (coming soon)`}
+            onClick={destination.action ?? (() => announce(`${destination.label} is coming soon.`))}
           >
             {content}
           </button>
@@ -81,7 +84,7 @@ export function NavigationRail() {
     <nav className={styles.rail} aria-label="Meduzellar">
       <ul>{destinations.map(item)}</ul>
       <ul className={styles.railEnd}>
-        {item({ label: 'Settings', icon: 'settings', mobile: true })}
+        {item({ label: 'Settings', icon: 'settings', mobile: true, action: openSettings })}
       </ul>
     </nav>
   );

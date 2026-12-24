@@ -1,4 +1,6 @@
 import {
+  Patch,
+  Headers,
   type ArgumentsHost,
   Body,
   Catch,
@@ -27,7 +29,7 @@ import type { IdentityAccess } from './access.js';
 import type { IdentityConfig } from './identity.config.js';
 import type { BindingName, IdentityService, Outcome, RequestContext } from './identity.service.js';
 import type { OAuthService } from './oauth.service.js';
-import { intentSchema, schemas } from './rules.js';
+import { intentSchema, passwordChange, preferencesPatch, schemas } from './rules.js';
 import type { IssuedSession, ResolvedSession, Sessions } from './sessions.js';
 
 export const IDENTITY_CONFIG = Symbol('IDENTITY_CONFIG');
@@ -232,6 +234,49 @@ export class IdentityController {
   async ownProfile(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     return this.identity.ownProfile(await this.session(req));
+  }
+
+  /** The caller's own preferences (MA-DEC-039); `version` 0 means never saved. */
+  @Get('account/preferences')
+  async preferences(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.identity.preferences(await this.session(req));
+  }
+
+  /** Partial update; `If-Match` carries the version read (0 before the first save). */
+  @Patch('account/preferences')
+  async savePreferences(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() body: unknown,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    const version = /^"?(\d{1,9})"?$/.exec(ifMatch ?? '')?.[1];
+    if (version === undefined) throw new IdentityError('PRECONDITION_REQUIRED');
+    return this.identity.savePreferences(
+      await this.session(req),
+      Number(version),
+      parse(preferencesPatch, body),
+    );
+  }
+
+  /** Proves the current password, sets a new one and signs every other device out. */
+  @Post('account/password')
+  async changePassword(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    const input = parse(passwordChange, body);
+    const { revoked } = await this.identity.changePassword(
+      await this.session(req),
+      input,
+      context(req, res),
+    );
+    for (const id of revoked) this.access.sessionEnded(id);
+    return { revokedSessions: revoked.length };
   }
 
   @Post('account/completion')

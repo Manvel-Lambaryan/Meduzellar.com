@@ -47,14 +47,17 @@ if (
 ) {
   fail('Unexpected schema list.');
 }
-// Every login role a migration grants to: the API's Identity, Messenger, Professional Network and
-// Marketplace roles and the web app's early-access writer (20261204000100_early_access_signup
+// Every login role a migration grants to: the API's Identity, Messenger, Professional Network,
+// Marketplace, Organizations and Support roles and the web app's early-access writer (20261204000100_early_access_signup
 // fails without it).
 const runtimeRoles = [
   'mdz_api_identity',
   'mdz_api_messenger',
   'mdz_api_professional_network',
   'mdz_api_marketplace',
+  // MA-DEC-040 workspaces and MA-DEC-039/040 support requests.
+  'mdz_api_organizations',
+  'mdz_api_support',
   'mdz_web_early_access',
 ];
 

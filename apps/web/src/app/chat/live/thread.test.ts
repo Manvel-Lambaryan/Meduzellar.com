@@ -1,13 +1,24 @@
 import type { ConversationView, MessageView } from './api';
+import { emojiGroups } from './emoji-data';
 import {
+  firstUnread,
+  highlightParts,
   mergeMessages,
   newestStored,
   pendingEntry,
   pendingId,
   previewOf,
+  quoteOf,
+  reacted,
   receiptOf,
+  snippetOf,
   sortConversations,
+  totalUnread,
+  trimmed,
+  updateKnown,
   withMessage,
+  withoutPending,
+  withReactions,
   withReceipt,
 } from './thread';
 
@@ -26,11 +37,16 @@ const message = (sequence: number, patch: Partial<MessageView> = {}): MessageVie
   kind: 'text',
   text: `text ${sequence}`,
   voice: null,
+  attachments: [],
   call: null,
   revision: 1,
   createdAt: new Date(Date.UTC(2026, 11, 8, 10, sequence)).toISOString(),
   editedAt: null,
   deletedAt: null,
+  reply: null,
+  forwardHops: 0,
+  reactions: [],
+  reactionVersion: 0,
   ...patch,
 });
 
@@ -48,7 +64,38 @@ const conversation = (patch: Partial<ConversationView> = {}): ConversationView =
   lastMessage: null,
   blockedByMe: false,
   canSend: true,
+  muted: false,
+  mutedUntil: null,
+  archived: false,
+  pinnedAt: null,
+  markedUnread: false,
+  clearedSequence: 0,
+  draft: null,
+  pinsVersion: 0,
   ...patch,
+});
+
+describe('messages stored outside the loaded window', () => {
+  it('drops only their pending copies', () => {
+    const entries = [
+      ...mergeMessages([], [message(1)]),
+      {
+        ...mergeMessages([], [message(9)])[0]!,
+        id: pendingId('client-9'),
+        status: 'sending' as const,
+      },
+      {
+        ...mergeMessages([], [message(8)])[0]!,
+        id: pendingId('client-8'),
+        status: 'failed' as const,
+      },
+    ];
+    expect(withoutPending(entries, [message(9)]).map((entry) => entry.id)).toEqual([
+      'm-1',
+      pendingId('client-8'),
+    ]);
+    expect(withoutPending(entries, [message(5)])).toBe(entries);
+  });
 });
 
 describe('merging server messages', () => {
@@ -90,8 +137,11 @@ describe('conversation summaries', () => {
     const once = withMessage(conversation(), theirs, true);
     expect(once.unread).toBe(1);
     expect(withMessage(once, theirs, false).unread).toBe(1);
+    // Sending reads nothing that was still unread before it (MA-DEC-037, as on the server).
     const mine = withMessage(once, message(2), true);
-    expect(mine).toMatchObject({ unread: 1, lastSequence: 2, read: 2 });
+    expect(mine).toMatchObject({ unread: 1, lastSequence: 2, read: 0 });
+    const caughtUp = withMessage(conversation({ read: 1, lastSequence: 1 }), message(2), true);
+    expect(caughtUp).toMatchObject({ unread: 0, read: 2 });
   });
 
   it('moves receipts forward only; the viewer reading everything clears unread', () => {
@@ -123,5 +173,121 @@ describe('conversation summaries', () => {
       conversation({ id: 'empty', lastMessageAt: null }),
     ]);
     expect(list.map((item) => item.id)).toEqual(['empty', 'new', 'old']);
+  });
+});
+
+describe('private messaging completion (MA-DEC-037)', () => {
+  it('shows an edit or a deletion in the replies that quote it', () => {
+    const original = message(1, { text: 'before' });
+    const entries = mergeMessages([], [original, message(2, { reply: quoteOf(original) })]);
+    const edited = updateKnown(entries, [message(1, { text: 'after', revision: 2 })]);
+    expect(edited[1]?.reply?.excerpt).toBe('after');
+    const deleted = updateKnown(edited, [message(1, { state: 'DELETED', text: null })]);
+    expect(deleted[1]?.reply).toMatchObject({ state: 'DELETED', excerpt: null });
+  });
+
+  it('never adds a changed message that is not loaded, but refreshes its quotes', () => {
+    const old = message(1, { text: 'far away' });
+    const entries = mergeMessages([], [message(50, { reply: quoteOf(old) })]);
+    const next = updateKnown(entries, [message(1, { text: 'changed', revision: 2 })]);
+    expect(next.map((entry) => entry.sequence)).toEqual([50]);
+    expect(next[0]?.reply?.excerpt).toBe('changed');
+  });
+
+  it('keeps the newest reactions, whatever order they arrive in', () => {
+    const one = [{ emoji: '👍', accountIds: [peer], mine: false }];
+    const entries = withReactions(mergeMessages([], [message(1)]), 'm-1', one, 2);
+    expect(withReactions(entries, 'm-1', [], 1)[0]?.reactions).toEqual(one);
+    // An edit that was built before the reaction does not take it away.
+    const merged = mergeMessages(entries, [message(1, { revision: 2, text: 'x' })]);
+    expect(merged[0]).toMatchObject({ text: 'x', reactions: one, reactionVersion: 2 });
+  });
+
+  it('replaces, joins and removes the one reaction a person has', () => {
+    const theirs = [{ emoji: '👍', accountIds: [peer], mine: false }];
+    const joined = reacted(theirs, me, '👍');
+    expect(joined).toEqual([{ emoji: '👍', accountIds: [peer, me], mine: true }]);
+    expect(reacted(joined, me, '🎉')).toEqual([
+      ...theirs,
+      { emoji: '🎉', accountIds: [me], mine: true },
+    ]);
+    expect(reacted(joined, me, null)).toEqual(theirs);
+  });
+
+  it('bounds what stays in memory and never drops an unsent message', () => {
+    const stored = Array.from({ length: 12 }, (_, index) => message(index + 1));
+    const entries = mergeMessages([pendingEntry(conversationId, me, 'p', 'wait')], stored);
+    const recent = trimmed(entries, 'oldest', 10);
+    expect(recent.dropped).toBe(true);
+    expect(recent.entries).toHaveLength(11);
+    expect(recent.entries[0]?.sequence).toBe(3);
+    expect(recent.entries.at(-1)?.status).toBe('sending');
+    expect(trimmed(entries, 'newest', 10).entries[0]?.sequence).toBe(1);
+    expect(trimmed(entries, 'oldest', 12).dropped).toBe(false);
+  });
+
+  it('puts "New messages" before the first unread one from the other person', () => {
+    const theirs = (sequence: number, patch = {}) =>
+      message(sequence, { mine: false, senderAccountId: peer, ...patch });
+    const entries = mergeMessages(
+      [],
+      [theirs(1), message(2), theirs(3, { state: 'DELETED', text: null }), theirs(4)],
+    );
+    expect(firstUnread(entries, 1)?.sequence).toBe(4);
+    expect(firstUnread(entries, 4)).toBeNull();
+  });
+
+  it('counts unread without muted and archived chats; a manual mark counts once', () => {
+    expect(
+      totalUnread([
+        conversation({ unread: 3 }),
+        conversation({ unread: 5, muted: true }),
+        conversation({ unread: 7, archived: true }),
+        conversation({ markedUnread: true }),
+      ]),
+    ).toBe(4);
+  });
+
+  it('lists pinned chats first', () => {
+    const list = sortConversations([
+      conversation({ id: 'new', lastMessageAt: '2026-12-08T00:00:00.000Z' }),
+      conversation({
+        id: 'pinned',
+        lastMessageAt: '2026-12-01T00:00:00.000Z',
+        pinnedAt: '2026-12-02T00:00:00.000Z',
+      }),
+    ]);
+    expect(list.map((item) => item.id)).toEqual(['pinned', 'new']);
+  });
+
+  it('takes the unread count from the server after a partial read', () => {
+    const start = conversation({ lastSequence: 9, unread: 5 });
+    const next = withReceipt(start, me, { accountId: me, delivered: 9, read: 6, unread: 2 });
+    expect(next.unread).toBe(2);
+  });
+
+  it('marks matches in any case and script, and treats the query as plain text', () => {
+    const marked = (text: string, query: string) =>
+      highlightParts(text, query)
+        .filter((part) => part.match)
+        .map((part) => part.text);
+    expect(marked('Բարև, ԲԱՐԵՒ, բարև', 'բարև')).toContain('Բարև');
+    expect(marked('a.c abc A.C', 'a.c')).toEqual(['a.c', 'A.C']);
+    expect(marked('one\n two', 'one two')).toEqual(['one\n two']);
+    expect(highlightParts('<b>x</b>', '(')).toEqual([{ text: '<b>x</b>', match: false }]);
+  });
+
+  it('keeps the match in sight in a long message', () => {
+    const snippet = snippetOf(`${'word '.repeat(40)}needle here`, 'needle');
+    expect(snippet.startsWith('…')).toBe(true);
+    expect(snippet.indexOf('needle')).toBeLessThan(25);
+  });
+
+  it('offers only emoji the server accepts, each once', () => {
+    const one = new RegExp('^\\p{RGI_Emoji}$', 'v');
+    const all = emojiGroups.flatMap((group) => group.items);
+    expect(all.filter((item) => !one.test(item.emoji))).toEqual([]);
+    expect(new Set(all.map((item) => item.emoji)).size).toBe(all.length);
+    expect(all.length).toBeGreaterThan(1800);
   });
 });

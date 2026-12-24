@@ -68,6 +68,20 @@ export const identityEmails = {
     });
   },
 
+  signInAlert(origin: string, device: string, when: string): EmailParts {
+    return build('New sign-in to your Meduzellar account', {
+      preview: `Your account was signed in to on ${device}.`,
+      heading: 'New sign-in',
+      paragraphs: [
+        `Your Meduzellar account was signed in to on ${device} at ${when} (UTC).`,
+        'If this was you, there is nothing to do. If it was not, reset your password: that signs every device out.',
+      ],
+      action: { label: 'Reset password', url: `${origin}/account/recovery` },
+      footer:
+        'You received this because sign-in alerts are on. Turn them off in Settings › Notifications.',
+    });
+  },
+
   linkProof(code: string, provider: string): EmailParts {
     return build(`Confirm linking ${provider} to your Meduzellar account`, {
       preview: `Your code to link ${provider} is ${code}`,

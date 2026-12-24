@@ -97,6 +97,35 @@ export const schemas = {
     .strict(),
 };
 
+/** IANA zones this runtime knows; anything else is refused. */
+const timeZones = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
+
+/** MA-DEC-039: only the fields sent change. English is the only interface language today. */
+export const preferencesPatch = z
+  .object({
+    language: z.enum(['en']).optional(),
+    region: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .nullable()
+      .optional(),
+    timeZone: z
+      .string()
+      .max(64)
+      .refine((zone) => timeZones.has(zone))
+      .nullable()
+      .optional(),
+    dateFormat: z.enum(['AUTO', 'DMY', 'MDY', 'YMD']).optional(),
+    timeFormat: z.enum(['AUTO', 'H24', 'H12']).optional(),
+    signInAlerts: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.values(value).some((item) => item !== undefined));
+
+export const passwordChange = z
+  .object({ currentPassword: z.string().min(1).max(512), newPassword: z.string().max(512) })
+  .strict();
+
 export const intentSchema = z.object({ intent: z.enum(['USER', 'OFFICE']) }).strict();
 
 /** Paths the web app may return to after authentication (no open redirect). */

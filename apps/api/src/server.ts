@@ -8,11 +8,17 @@ import { readApiConfig, type ApiConfig } from './config.js';
 import { readIdentityConfig } from './identity/identity.config.js';
 import { connectRedisPubSub } from './identity/protection.js';
 import { loadMessengerConfig } from './messenger/messenger.config.js';
-import { voiceUploadPath } from './messenger/messenger.controller.js';
+import {
+  mediaUploadPath,
+  mediaUploadType,
+  voiceUploadPath,
+} from './messenger/messenger.controller.js';
+import { mediaLimits } from './messenger/media-types.js';
 import { MessengerIoAdapter } from './messenger/realtime.js';
 import { voiceLimits, voiceMimeTypes } from './messenger/voice.js';
 import { SafeLogger } from './logger.js';
 import { marketplaceEnabled } from './marketplace/enabled.js';
+import { workspacesEnabled } from './organizations/enabled.js';
 import { professionalProfileEnabled } from './professional-network/enabled.js';
 import { SafeExceptionFilter } from './safe-exception.filter.js';
 import {
@@ -37,8 +43,9 @@ export async function createApi(
   const messenger = await loadMessengerConfig(env, identity);
   const profiles = professionalProfileEnabled(env, identity !== undefined);
   const marketplace = marketplaceEnabled(env, identity !== undefined);
+  const workspaces = workspacesEnabled(env, identity !== undefined);
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.create(identity, messenger, profiles, marketplace),
+    AppModule.create(identity, messenger, profiles, marketplace, workspaces),
     {
       logger: new SafeLogger(),
       bodyParser: false,
@@ -60,12 +67,24 @@ export async function createApi(
   if (ingress.kind === 'proxy') app.use(requireWebProxy(ingress.secret));
   if (identity) {
     // Voice messages (MA-DEC-035) post raw audio; only that route accepts audio bodies.
-    const voice = messenger ? [{ path: voiceUploadPath, types: voiceMimeTypes }] : [];
-    app.use(guardUnsafeMethods(identity.trustedOrigins, voice));
+    // Media (MA-DEC-038) posts raw parts of 4 MB; no larger body is ever read.
+    const binary = messenger
+      ? [
+          { path: voiceUploadPath, types: voiceMimeTypes },
+          { path: mediaUploadPath, types: [mediaUploadType] },
+        ]
+      : [];
+    app.use(guardUnsafeMethods(identity.trustedOrigins, binary));
     if (messenger) {
       app.use(
         voiceUploadPath,
         express.raw({ limit: voiceLimits.maxBytes, type: [...voiceMimeTypes] }),
+      );
+    }
+    if (messenger?.media) {
+      app.use(
+        mediaUploadPath,
+        express.raw({ limit: mediaLimits.partBytes, type: mediaUploadType }),
       );
     }
     if (marketplace) {

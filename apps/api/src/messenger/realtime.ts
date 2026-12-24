@@ -173,6 +173,8 @@ export class MessengerGateway
   private sweep: NodeJS.Timeout | undefined;
   private callSweep: NodeJS.Timeout | undefined;
   private orphanSweep: NodeJS.Timeout | undefined;
+  /** A lost connection that comes back this soon never shows as going offline (MA-DEC-037). */
+  static readonly offlineGraceMs = 5_000;
   private unsubscribe: (() => void) | undefined;
 
   constructor(
@@ -286,8 +288,24 @@ export class MessengerGateway
     }
     try {
       if (await this.presence.disconnect(data.accountId, socket.id)) {
-        const lastSeenAt = await this.messenger.recordLastSeen(data.accountId, new Date());
-        await this.announce(data.accountId, { online: false, lastSeenAt });
+        const accountId = data.accountId;
+        const lastSeenAt = await this.messenger.recordLastSeen(accountId, new Date());
+        // A reload or a short network drop is not "offline": look again after a moment.
+        setTimeout(() => {
+          void this.presence
+            .online([accountId])
+            .then(async (online) => {
+              if (online.has(accountId)) return;
+              // Someone who shows neither state leaves no trace: the event itself would say when.
+              if (
+                lastSeenAt === null &&
+                (await this.messenger.profileOf(accountId))?.showOnline === false
+              )
+                return;
+              await this.announce(accountId, { online: false, lastSeenAt });
+            })
+            .catch(() => {});
+        }, MessengerGateway.offlineGraceMs).unref();
       }
     } catch {
       // Presence is best effort; it expires by itself.
@@ -299,6 +317,7 @@ export class MessengerGateway
     accountId: string,
     state: { online: boolean; lastSeenAt: string | null },
   ): Promise<void> {
+    if (state.online && (await this.messenger.profileOf(accountId))?.showOnline === false) return;
     for (const contact of await this.messenger.contacts(accountId))
       this.toAccount(contact, 'presence.changed', { accountId, ...state });
   }
@@ -321,6 +340,25 @@ export class MessengerGateway
     } catch {
       // A single instance without a cluster adapter has nobody else to tell.
     }
+  }
+
+  /**
+   * Who may see this person changed (MA-DEC-037): typing targets are looked up again, and
+   * contacts get the online state they are now allowed to see.
+   */
+  privacyChanged(accountId: string): void {
+    void this.forgetTyping([accountId]);
+    try {
+      this.server.serverSideEmit(forgetTypingEvent, [accountId]);
+    } catch {
+      // A single instance without a cluster adapter has nobody else to tell.
+    }
+    void (async () => {
+      const profile = await this.messenger.profileOf(accountId);
+      const online =
+        profile?.showOnline !== false && (await this.presence.online([accountId])).has(accountId);
+      await this.announce(accountId, { online, lastSeenAt: null });
+    })().catch(() => {});
   }
 
   private async forgetTyping(accountIds: readonly string[]): Promise<void> {

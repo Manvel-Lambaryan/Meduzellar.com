@@ -119,6 +119,8 @@ type Signal =
 function refusal(ack: Extract<Ack, { ok: false }>): string {
   if (ack.reason === 'ALREADY_IN_CALL') return 'You’re already in a call, maybe in another tab.';
   if (ack.code === 'RATE_LIMITED') return 'Too many calls. Wait a minute, then try again.';
+  if (ack.reason === 'CALLS_NOT_ALLOWED')
+    return 'This person doesn’t accept calls from you right now.';
   if (ack.code === 'FORBIDDEN' || ack.code === 'BLOCKED') return 'You can’t call this person.';
   if (ack.code === 'NOT_FOUND' || ack.reason === 'CALL_ENDED') return 'This call has ended.';
   if (ack.code === 'DEPENDENCY_UNAVAILABLE' || ack.code === 'CALLS_UNAVAILABLE')

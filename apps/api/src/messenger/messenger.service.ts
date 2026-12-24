@@ -1,7 +1,7 @@
 import { uuidv7 } from '../identity/crypto.js';
 import type { Principal, PublicName } from '../identity/access.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
-import type { Message, MessengerProfile } from '../generated/prisma/client.js';
+import type { ConversationMember, Message, MessengerProfile } from '../generated/prisma/client.js';
 import type { SharedProfessional } from '../professional-network/public.js';
 import type { MessageContent } from './content.js';
 import { MessengerError } from './errors.js';
@@ -23,6 +23,12 @@ import {
   voiceLimits,
   voiceView,
 } from './voice.js';
+import {
+  attachmentView,
+  type AttachmentView,
+  openManifest,
+  releaseAttachments,
+} from './media-objects.js';
 
 /** What Messenger needs from Identity (IdentityAccess implements it). */
 export type AccountEligibility = {
@@ -54,6 +60,14 @@ export type ProfileView = {
   displayName: string;
   discoverable: boolean;
   showLastSeen: boolean;
+  /** MA-DEC-037: whether contacts see this person online, typing and having read. */
+  showOnline: boolean;
+  showTyping: boolean;
+  readReceipts: boolean;
+  /** MA-DEC-039: EVERYONE, or NOBODY (only people already in a chat). Enforced on creation. */
+  allowNewChats: 'EVERYONE' | 'NOBODY';
+  /** MA-DEC-039: EVERYONE, CONTACTS (people this person has written to) or NOBODY. */
+  allowCalls: 'EVERYONE' | 'CONTACTS' | 'NOBODY';
 };
 
 export type PersonView = { accountId: string; username: string; displayName: string };
@@ -74,6 +88,8 @@ export type PersonCardView = PersonView & {
   blockedByMe: boolean;
 };
 
+export type MessageKindView = 'text' | 'voice' | 'call' | 'media';
+
 export type MessageView = {
   id: string;
   conversationId: string;
@@ -86,16 +102,55 @@ export type MessageView = {
   /**
    * `voice` (MA-DEC-035): `text` is null and `voice` describes the recording.
    * `call` (MA-DEC-036): a voice call in the timeline; `call` says how it ended.
+   * `media` (MA-DEC-038): `attachments` in order, and `text` is the caption or null.
    */
-  kind: 'text' | 'voice' | 'call';
+  kind: MessageKindView;
   text: string | null;
   voice: VoiceView | null;
+  attachments: AttachmentView[];
   call: CallRecordView | null;
   revision: number;
   createdAt: string;
   editedAt: string | null;
   deletedAt: string | null;
+  /** The message this one answers, as it is now (MA-DEC-037). */
+  reply: ReplyView | null;
+  /** 0: written here. n: forwarded, n times on its way. Never says from whom. */
+  forwardHops: number;
+  reactions: ReactionView[];
+  /** Grows with every reaction change, so a late event never wins over a newer one. */
+  reactionVersion: number;
 };
+
+/**
+ * A quoted message. Built from the original at reading time, so an edit or a deletion shows
+ * in every reply. `UNAVAILABLE`: the viewer deleted it for themselves or cleared it.
+ */
+export type ReplyView = {
+  messageId: string;
+  state: 'VISIBLE' | 'DELETED' | 'UNAVAILABLE';
+  sequence: number | null;
+  senderAccountId: string | null;
+  kind: MessageKindView | null;
+  /** The beginning of the text or caption; null for anything else. */
+  excerpt: string | null;
+  /** The first attachment of a media message. */
+  attachment: AttachmentView | null;
+};
+
+export type ReactionView = { emoji: string; accountIds: string[]; mine: boolean };
+
+export type DraftView = {
+  text: string;
+  replyToMessageId: string | null;
+  revision: number;
+  updatedAt: string;
+};
+
+/** A quote carries at most this many characters of the original. */
+const excerptLength = 160;
+
+const forever = new Date('9999-12-31T00:00:00.000Z');
 
 /** A finished voice call as the timeline shows it. `mine` on the message: the viewer called. */
 export type CallRecordView = {
@@ -143,6 +198,18 @@ export type ConversationView = {
   blockedByMe: boolean;
   /** False when either side blocked the other, or the other account is no longer active. */
   canSend: boolean;
+  // The viewer's own preferences (MA-DEC-037); the other member never learns them.
+  muted: boolean;
+  /** When the mute ends; null when not muted or muted until switched off. */
+  mutedUntil: string | null;
+  archived: boolean;
+  pinnedAt: string | null;
+  markedUnread: boolean;
+  /** The viewer sees messages after this sequence only. */
+  clearedSequence: number;
+  draft: DraftView | null;
+  /** Grows when a message is pinned or unpinned. */
+  pinsVersion: number;
 };
 
 export type OutboxType =
@@ -152,7 +219,14 @@ export type OutboxType =
   | 'message.deleted'
   | 'message.hidden'
   | 'receipt.updated'
-  | 'block.changed';
+  | 'block.changed'
+  // MA-DEC-037
+  | 'reaction.changed'
+  | 'pins.changed'
+  | 'conversation.updated'
+  | 'profile.updated'
+  // MA-DEC-038
+  | 'upload.updated';
 
 const num = (value: bigint | number) => Number(value);
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
@@ -165,15 +239,20 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null);
  */
 export class MessengerService {
   constructor(
-    private readonly store: MessengerStore,
-    private readonly content: MessageContent,
+    readonly store: MessengerStore,
+    readonly content: MessageContent,
     private readonly identity: AccountEligibility,
-    private readonly limits: MessengerLimits,
+    readonly limits: MessengerLimits,
     private readonly presence: PresenceReader,
     private readonly professional: ProfessionalSummaries | null = null,
     /** Encrypted audio objects (MA-DEC-035); null where voice messages are unavailable. */
     private readonly voice: VoiceStorage | null = null,
   ) {}
+
+  /** Told which media objects no message uses any more (MA-DEC-038), after the commit. */
+  mediaReleased: ((objectIds: readonly string[]) => void) | null = null;
+  /** Voice recordings pass the same scanner as files, where there is one. */
+  scanRecording: ((audio: Buffer) => Promise<boolean>) | null = null;
 
   // ─── profiles and people ───────────────────────────────────────────────────
 
@@ -362,7 +441,7 @@ export class MessengerService {
         ? this.professional.sharedSummaries([accountId])
         : Promise.resolve(null),
     ]);
-    const isOnline = online?.has(accountId) ?? false;
+    const isOnline = profile.showOnline && (online?.has(accountId) ?? false);
     return {
       accountId,
       username: profile.username,
@@ -382,6 +461,50 @@ export class MessengerService {
 
   // ─── conversations ─────────────────────────────────────────────────────────
 
+  /**
+   * Discoverability and what contacts may see (MA-DEC-037). Only the fields given change.
+   */
+  async saveSettings(
+    principal: Principal,
+    input: {
+      discoverable?: boolean | undefined;
+      showLastSeen?: boolean | undefined;
+      showOnline?: boolean | undefined;
+      showTyping?: boolean | undefined;
+      readReceipts?: boolean | undefined;
+      allowNewChats?: 'EVERYONE' | 'NOBODY' | undefined;
+      allowCalls?: 'EVERYONE' | 'CONTACTS' | 'NOBODY' | undefined;
+    },
+  ): Promise<ProfileView> {
+    await this.limits.consume('profile', principal.accountId);
+    await this.requireProfile(principal.accountId);
+    const data = Object.fromEntries(
+      Object.entries(input).filter(([, value]) => value !== undefined),
+    );
+    return this.store.tx(async (tx) => {
+      const profile = await tx.messengerProfile.update({
+        where: { accountId: principal.accountId },
+        data: {
+          ...data,
+          // Switching last seen off also forgets the stored time.
+          ...(input.showLastSeen === false ? { lastSeenAt: null } : {}),
+          updatedAt: new Date(),
+        },
+      });
+      await outbox(tx, 'profile.updated', principal.accountId, {
+        accountId: principal.accountId,
+      });
+      return profileView(profile);
+    });
+  }
+
+  async profileOf(accountId: string): Promise<ProfileView | null> {
+    const profile = await this.store.read((client) =>
+      client.messengerProfile.findUnique({ where: { accountId } }),
+    );
+    return profile ? profileView(profile) : null;
+  }
+
   private async requireProfile(accountId: string): Promise<MessengerProfile> {
     const profile = await this.store.read((client) =>
       client.messengerProfile.findUnique({ where: { accountId } }),
@@ -390,7 +513,7 @@ export class MessengerService {
     return profile;
   }
 
-  private async blockedBetween(tx: Tx | null, a: string, b: string) {
+  async blockedBetween(tx: Tx | null, a: string, b: string) {
     const run = (client: Pick<Tx, 'messengerBlock'>) =>
       client.messengerBlock.findMany({
         where: {
@@ -430,6 +553,9 @@ export class MessengerService {
 
     if ((await this.blockedBetween(null, principal.accountId, peerAccountId)).any)
       throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+    // MA-DEC-039: a person who takes no new chats keeps only the chats they already have.
+    if (peer.allowNewChats === 'NOBODY')
+      throw new MessengerError('FORBIDDEN', 'NOT_ACCEPTING_CHATS');
     const id = uuidv7();
     try {
       await this.store.tx(async (tx) => {
@@ -554,7 +680,7 @@ export class MessengerService {
             JOIN messenger.conversation_member me
               ON me.conversation_id = m.conversation_id AND me.account_id = ${viewer}::uuid
            WHERE m.conversation_id = ANY(${ids}::uuid[])
-             AND m.sequence > me.read_sequence
+             AND m.sequence > greatest(me.read_sequence, me.cleared_sequence)
              AND m.sender_account_id <> ${viewer}::uuid
              AND m.state = 'VISIBLE'
              AND NOT EXISTS (SELECT 1 FROM messenger.message_hidden h
@@ -564,12 +690,19 @@ export class MessengerService {
       this.store.read(
         (client) =>
           client.$queryRaw<Array<{ id: string }>>`
-          SELECT DISTINCT ON (m.conversation_id) m.id
-            FROM messenger.message m
-           WHERE m.conversation_id = ANY(${ids}::uuid[])
-             AND NOT EXISTS (SELECT 1 FROM messenger.message_hidden h
-                              WHERE h.message_id = m.id AND h.account_id = ${viewer}::uuid)
-           ORDER BY m.conversation_id, m.sequence DESC`,
+          SELECT last.id
+            FROM messenger.conversation_member me
+           CROSS JOIN LATERAL (
+             SELECT m.id
+               FROM messenger.message m
+              WHERE m.conversation_id = me.conversation_id
+                AND m.sequence > me.cleared_sequence
+                AND NOT EXISTS (SELECT 1 FROM messenger.message_hidden h
+                                 WHERE h.message_id = m.id AND h.account_id = me.account_id)
+              ORDER BY m.sequence DESC
+              LIMIT 1) last
+           WHERE me.account_id = ${viewer}::uuid
+             AND me.conversation_id = ANY(${ids}::uuid[])`,
       ),
       this.identity.activeAccounts(peers),
       this.presence.online(peers),
@@ -579,7 +712,11 @@ export class MessengerService {
           client.message.findMany({ where: { id: { in: lastMessages.map((row) => row.id) } } }),
         )
       : [];
+    const lastViews = new Map(
+      (await this.messageViews(lastRows, viewer)).map((view) => [view.conversationId, view]),
+    );
     const byId = new Map(conversations.map((c) => [c.id, c]));
+    const now = new Date();
     const views: ConversationView[] = [];
     for (const id of ids) {
       const conversation = byId.get(id);
@@ -588,12 +725,16 @@ export class MessengerService {
       const other = conversation.members.find((m) => m.accountId !== viewer);
       if (!me || !other) continue;
       const profile = profiles.find((p) => p.accountId === other.accountId);
-      const blockedByMe = blocks.some((b) => b.blockerAccountId === viewer);
-      const blockedEither = blocks.some(
-        (b) => b.blockerAccountId === viewer || b.blockerAccountId === other.accountId,
+      // Only blocks between these two: blocking one person never closes another conversation.
+      const blockedByMe = blocks.some(
+        (b) => b.blockerAccountId === viewer && b.blockedAccountId === other.accountId,
       );
-      const peerOnline = !blockedEither && online.has(other.accountId);
-      const last = lastRows.find((m) => m.conversationId === id);
+      const blockedEither =
+        blockedByMe ||
+        blocks.some((b) => b.blockerAccountId === other.accountId && b.blockedAccountId === viewer);
+      const peerOnline =
+        !blockedEither && profile?.showOnline !== false && online.has(other.accountId);
+      const muted = me.mutedUntil !== null && me.mutedUntil > now;
       views.push({
         id,
         kind: 'private',
@@ -611,11 +752,19 @@ export class MessengerService {
         delivered: num(me.deliveredSequence),
         read: num(me.readSequence),
         peerDelivered: num(other.deliveredSequence),
-        peerRead: num(other.readSequence),
+        peerRead: num(other.sharedReadSequence),
         unread: num(unread.find((row) => row.conversation_id === id)?.unread ?? 0n),
-        lastMessage: last ? this.messageView(last, viewer) : null,
+        lastMessage: lastViews.get(id) ?? null,
         blockedByMe,
         canSend: !blockedEither && active.has(other.accountId),
+        muted,
+        mutedUntil: muted && me.mutedUntil! < forever ? iso(me.mutedUntil) : null,
+        archived: me.archivedAt !== null,
+        pinnedAt: iso(me.pinnedAt),
+        markedUnread: me.markedUnread,
+        clearedSequence: num(me.clearedSequence),
+        draft: this.draftView(me),
+        pinsVersion: conversation.pinsVersion,
       });
     }
     return views;
@@ -623,7 +772,136 @@ export class MessengerService {
 
   // ─── messages ──────────────────────────────────────────────────────────────
 
-  messageView(message: Message, viewer: string): MessageView {
+  private draftView(me: ConversationMember): DraftView | null {
+    if (!me.draftCiphertext || !me.draftWrappedKey || !me.draftKeyId || !me.draftUpdatedAt)
+      return null;
+    return {
+      text: this.content.open(draftId(me.conversationId, me.accountId), me.draftRevision, {
+        ciphertext: me.draftCiphertext,
+        wrappedKey: me.draftWrappedKey,
+        keyId: me.draftKeyId,
+      }),
+      replyToMessageId: me.draftReplyToId,
+      revision: me.draftRevision,
+      updatedAt: me.draftUpdatedAt.toISOString(),
+    };
+  }
+
+  /**
+   * Messages as one viewer sees them, with quotes and reactions, in the order given. The
+   * caller has already decided that the viewer may see these messages; quoted originals are
+   * checked here (an original the viewer hid or cleared gives nothing away).
+   */
+  async messageViews(messages: readonly Message[], viewer: string): Promise<MessageView[]> {
+    if (!messages.length) return [];
+    const replyIds = [...new Set(messages.flatMap((m) => (m.replyToId ? [m.replyToId] : [])))];
+    const reacted = messages.filter((m) => m.reactionVersion > 0).map((m) => m.id);
+    const [originals, members, reactions] = await Promise.all([
+      replyIds.length
+        ? this.store.read((client) =>
+            client.message.findMany({
+              where: { id: { in: replyIds } },
+              include: { hiddenFor: { where: { accountId: viewer } } },
+            }),
+          )
+        : [],
+      replyIds.length
+        ? this.store.read((client) =>
+            client.conversationMember.findMany({
+              where: {
+                accountId: viewer,
+                conversationId: { in: [...new Set(messages.map((m) => m.conversationId))] },
+              },
+              select: { conversationId: true, clearedSequence: true },
+            }),
+          )
+        : [],
+      reacted.length
+        ? this.store.read((client) =>
+            client.messageReaction.findMany({
+              where: { messageId: { in: reacted } },
+              orderBy: [{ createdAt: 'asc' }, { accountId: 'asc' }],
+            }),
+          )
+        : [],
+    ]);
+    const originalById = new Map(originals.map((m) => [m.id, m]));
+    const attachments = await this.attachmentsOf([...messages, ...originals]);
+    const cleared = new Map(members.map((m) => [m.conversationId, m.clearedSequence]));
+    const reactionsOf = new Map<string, ReactionView[]>();
+    for (const row of reactions) {
+      const emoji = this.content.open(reactionId(row.messageId, row.accountId), 1, row);
+      const list = reactionsOf.get(row.messageId) ?? [];
+      reactionsOf.set(row.messageId, list);
+      let group = list.find((item) => item.emoji === emoji);
+      if (!group) list.push((group = { emoji, accountIds: [], mine: false }));
+      group.accountIds.push(row.accountId);
+      if (row.accountId === viewer) group.mine = true;
+    }
+    return messages.map((message) => {
+      const view = this.messageView(message, viewer);
+      view.attachments = attachments.get(message.id) ?? [];
+      view.reactions = reactionsOf.get(message.id) ?? [];
+      if (message.replyToId) {
+        const original = originalById.get(message.replyToId);
+        const visible =
+          original &&
+          original.conversationId === message.conversationId &&
+          !original.hiddenFor.length &&
+          original.sequence > (cleared.get(message.conversationId) ?? 0n);
+        if (!visible)
+          view.reply = {
+            messageId: message.replyToId,
+            state: 'UNAVAILABLE',
+            sequence: null,
+            senderAccountId: null,
+            kind: null,
+            excerpt: null,
+            attachment: null,
+          };
+        else {
+          const quoted = this.messageView(original, viewer);
+          view.reply = {
+            messageId: original.id,
+            state: quoted.state,
+            sequence: quoted.sequence,
+            senderAccountId: quoted.senderAccountId,
+            kind: quoted.kind,
+            excerpt: quoted.text ? [...quoted.text].slice(0, excerptLength).join('') : null,
+            attachment: attachments.get(original.id)?.[0] ?? null,
+          };
+        }
+      }
+      return view;
+    });
+  }
+
+  /** The attachments of the media messages among these, in their order (MA-DEC-038). */
+  private async attachmentsOf(messages: readonly Message[]) {
+    const byMessage = new Map<string, AttachmentView[]>();
+    const ids = messages
+      .filter((m) => m.kind === 'MEDIA' && m.state === 'VISIBLE')
+      .map((m) => m.id);
+    if (!ids.length) return byMessage;
+    const rows = await this.store.read((client) =>
+      client.attachment.findMany({
+        where: { messageId: { in: [...new Set(ids)] } },
+        include: { object: true },
+        orderBy: { position: 'asc' },
+      }),
+    );
+    for (const row of rows) {
+      const manifest = openManifest(this.content, row.object);
+      if (!manifest) continue;
+      const list = byMessage.get(row.messageId) ?? [];
+      byMessage.set(row.messageId, list);
+      list.push(attachmentView(row, manifest));
+    }
+    return byMessage;
+  }
+
+  /** One message without its quote, attachments and reactions; use `messageViews` for anything shown. */
+  private messageView(message: Message, viewer: string): MessageView {
     const mine = message.senderAccountId === viewer;
     const isVoice = message.kind === 'VOICE';
     const isCall = message.kind === 'CALL';
@@ -638,7 +916,8 @@ export class MessengerService {
       });
       if (isVoice) voice = voiceView(parseManifest(opened));
       else if (isCall) call = callRecordOf(opened);
-      else text = opened;
+      // A media message's text is its caption, which may be empty.
+      else text = message.kind === 'MEDIA' ? opened || null : opened;
     }
     return {
       id: message.id,
@@ -648,45 +927,116 @@ export class MessengerService {
       mine,
       clientMessageId: mine ? message.clientMessageId : null,
       state: message.state === 'DELETED' ? 'DELETED' : 'VISIBLE',
-      kind: isVoice ? 'voice' : isCall ? 'call' : 'text',
+      kind: message.kind.toLowerCase() as MessageKindView,
       text,
       voice,
+      attachments: [],
       call,
       revision: message.revision,
       createdAt: message.createdAt.toISOString(),
       editedAt: iso(message.editedAt),
       deletedAt: iso(message.deletedAt),
+      reply: null,
+      forwardHops: message.state === 'VISIBLE' ? message.forwardHops : 0,
+      reactions: [],
+      reactionVersion: message.reactionVersion,
     };
+  }
+
+  async oneView(message: Message, viewer: string): Promise<MessageView> {
+    const [view] = await this.messageViews([message], viewer);
+    return view!;
+  }
+
+  /**
+   * A message this person can see right now: they are a member, did not hide it and did not
+   * clear it. Everything else answers 404, like a message that does not exist.
+   */
+  async visibleMessage(principal: Principal, messageId: string) {
+    const message = await this.store.read((client) =>
+      client.message.findUnique({
+        where: { id: messageId },
+        include: { hiddenFor: { where: { accountId: principal.accountId } } },
+      }),
+    );
+    if (!message) throw new MessengerError('NOT_FOUND');
+    const { member, peer } = await this.requireMember(principal.accountId, message.conversationId);
+    if (message.hiddenFor.length || message.sequence <= member.clearedSequence)
+      throw new MessengerError('NOT_FOUND');
+    return { message, member, peer };
   }
 
   /** History for one member: ascending by sequence, without messages they hid. */
   async history(
     principal: Principal,
     conversationId: string,
-    query: { before?: number | undefined; after?: number | undefined; limit: number },
-  ): Promise<{ items: MessageView[]; hasMore: boolean }> {
-    await this.requireMember(principal.accountId, conversationId);
-    const where = {
-      conversationId,
-      hiddenFor: { none: { accountId: principal.accountId } },
-      ...(query.after !== undefined ? { sequence: { gt: BigInt(query.after) } } : {}),
-      ...(query.before !== undefined ? { sequence: { lt: BigInt(query.before) } } : {}),
-    };
+    query: {
+      before?: number | undefined;
+      after?: number | undefined;
+      /** A window with this sequence in the middle: jumping to a message (MA-DEC-037). */
+      around?: number | undefined;
+      limit: number;
+    },
+  ): Promise<{
+    items: MessageView[];
+    /** More in the direction read: newer for `after`, older otherwise. */
+    hasMore: boolean;
+    /** Only for `around`: messages newer than this window exist. */
+    hasNewer: boolean;
+    /** Where `changes` continues from, taken before the page was read. */
+    changeCursor: string;
+  }> {
+    const { member, conversation } = await this.requireMember(principal.accountId, conversationId);
+    const changeCursor = `${conversation.changeSequence}.${Date.now()}`;
+    const cleared = member.clearedSequence;
+    const page = (
+      range: { gt?: bigint; gte?: bigint; lt?: bigint },
+      newest: boolean,
+      take: number,
+    ) =>
+      this.store.read((client) =>
+        client.message.findMany({
+          where: {
+            conversationId,
+            hiddenFor: { none: { accountId: principal.accountId } },
+            AND: [{ sequence: { gt: cleared } }, { sequence: range }],
+          },
+          orderBy: { sequence: newest ? 'desc' : 'asc' },
+          take,
+        }),
+      );
+    const answer = async (rows: Message[], hasMore: boolean, hasNewer: boolean) => ({
+      items: await this.messageViews(rows, principal.accountId),
+      hasMore,
+      hasNewer,
+      changeCursor,
+    });
+    if (query.around !== undefined) {
+      const at = BigInt(query.around);
+      const half = Math.max(1, Math.floor(query.limit / 2));
+      const [older, newer] = await Promise.all([
+        page({ lt: at }, true, half + 1),
+        page({ gte: at }, false, half + 1),
+      ]);
+      return answer(
+        [...older.slice(0, half).reverse(), ...newer.slice(0, half)],
+        older.length > half,
+        newer.length > half,
+      );
+    }
     // `after` reads forward (catching up after a reconnect); otherwise the newest page.
     const forward = query.after !== undefined;
-    const rows = await this.store.read((client) =>
-      client.message.findMany({
-        where,
-        orderBy: { sequence: forward ? 'asc' : 'desc' },
-        take: query.limit + 1,
-      }),
+    const rows = await page(
+      {
+        ...(query.after !== undefined ? { gt: BigInt(query.after) } : {}),
+        ...(query.before !== undefined ? { lt: BigInt(query.before) } : {}),
+      },
+      !forward,
+      query.limit + 1,
     );
-    const page = rows.slice(0, query.limit);
-    if (!forward) page.reverse();
-    return {
-      items: page.map((message) => this.messageView(message, principal.accountId)),
-      hasMore: rows.length > query.limit,
-    };
+    const shown = rows.slice(0, query.limit);
+    if (!forward) shown.reverse();
+    return answer(shown, rows.length > query.limit, false);
   }
 
   /**
@@ -697,17 +1047,21 @@ export class MessengerService {
   async send(
     principal: Principal,
     conversationId: string,
-    input: { clientMessageId: string; text: string },
+    input: { clientMessageId: string; text: string; replyToMessageId?: string | undefined },
   ): Promise<{ message: MessageView; created: boolean }> {
     const { peer } = await this.requireMember(principal.accountId, conversationId);
-    const hash = this.content.requestHash(input.clientMessageId, input.text);
+    const hash = this.content.requestHash(
+      input.clientMessageId,
+      input.replyToMessageId ? `reply:${input.replyToMessageId}\n${input.text}` : input.text,
+    );
     const previous = await this.findByClientId(principal.accountId, conversationId, input);
     if (previous) return this.replay(previous, hash, principal.accountId);
 
     await this.limits.consume('send', principal.accountId);
     await this.requireProfile(principal.accountId);
-    const active = await this.identity.activeAccounts([peer.accountId]);
-    if (!active.has(peer.accountId)) throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+    await this.requireActive(peer.accountId);
+    if (input.replyToMessageId)
+      await this.requireReplyable(principal, conversationId, input.replyToMessageId);
 
     const id = uuidv7();
     return this.insert(principal, conversationId, peer.accountId, {
@@ -716,14 +1070,35 @@ export class MessengerService {
       hash,
       kind: 'TEXT',
       sealed: this.content.seal(id, 1, input.text),
+      replyToId: input.replyToMessageId,
     });
+  }
+
+  async requireActive(accountId: string): Promise<void> {
+    const active = await this.identity.activeAccounts([accountId]);
+    if (!active.has(accountId)) throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+  }
+
+  /** The original must be in the same conversation, visible to the writer and not deleted. */
+  async requireReplyable(principal: Principal, conversationId: string, messageId: string) {
+    const found = await this.visibleMessage(principal, messageId).catch((error: unknown) => {
+      if (error instanceof MessengerError && error.code === 'NOT_FOUND') return null;
+      throw error;
+    });
+    if (
+      !found ||
+      found.message.conversationId !== conversationId ||
+      found.message.state !== 'VISIBLE' ||
+      found.message.kind === 'CALL'
+    )
+      throw new MessengerError('STATE_CONFLICT', 'REPLY_UNAVAILABLE');
   }
 
   /**
    * Stores a new message (text or voice) in one transaction: the next gap-free sequence, the
    * sender's own cursors and the outbox event. A concurrent duplicate returns the winner.
    */
-  private async insert(
+  async insert(
     principal: Principal,
     conversationId: string,
     peerAccountId: string,
@@ -731,8 +1106,12 @@ export class MessengerService {
       id: string;
       clientMessageId: string;
       hash: Uint8Array<ArrayBuffer>;
-      kind: 'TEXT' | 'VOICE' | 'CALL';
+      kind: 'TEXT' | 'VOICE' | 'CALL' | 'MEDIA';
       sealed: ReturnType<MessageContent['seal']>;
+      replyToId?: string | undefined;
+      forwardHops?: number;
+      /** More rows that belong to the message: written with it or not at all. */
+      inTransaction?: (tx: Tx, sequence: bigint) => Promise<void>;
     },
     /** False only for call records: a call that ended because of a block is still history. */
     checkBlocks = true,
@@ -761,13 +1140,38 @@ export class MessengerService {
             requestHash: input.hash,
             kind: input.kind,
             ...input.sealed,
+            replyToId: input.replyToId ?? null,
+            forwardHops: input.forwardHops ?? 0,
           },
         });
-        // The sender has seen their own message.
-        await tx.conversationMember.update({
-          where: { conversationId_accountId: { conversationId, accountId: principal.accountId } },
-          data: { deliveredSequence: next.last_sequence, readSequence: next.last_sequence },
-        });
+        await input.inTransaction?.(tx, next.last_sequence);
+        // The sender has seen their own message, but only moves "read" when nothing before it
+        // was unread: forwarding into a conversation never marks it as read.
+        await tx.$executeRaw`
+          UPDATE messenger.conversation_member m
+             SET delivered_sequence = ${next.last_sequence}::bigint,
+                 read_sequence = CASE WHEN m.read_sequence >= ${next.last_sequence}::bigint - 1
+                                      THEN ${next.last_sequence}::bigint ELSE m.read_sequence END,
+                 shared_read_sequence =
+                   CASE WHEN m.read_sequence >= ${next.last_sequence}::bigint - 1
+                             AND coalesce((SELECT p.read_receipts FROM messenger.profile p
+                                            WHERE p.account_id = m.account_id), true)
+                        THEN ${next.last_sequence}::bigint ELSE m.shared_read_sequence END
+           WHERE m.conversation_id = ${conversationId}::uuid
+             AND m.account_id = ${principal.accountId}::uuid`;
+        // A new message brings an archived conversation back, unless it is muted.
+        const restored = await tx.$queryRaw<Array<{ account_id: string }>>`
+          UPDATE messenger.conversation_member
+             SET archived_at = NULL
+           WHERE conversation_id = ${conversationId}::uuid
+             AND archived_at IS NOT NULL
+             AND (muted_until IS NULL OR muted_until <= now())
+       RETURNING account_id`;
+        for (const row of restored)
+          await outbox(tx, 'conversation.updated', conversationId, {
+            conversationId,
+            accountId: row.account_id,
+          });
         await outbox(tx, 'message.created', id, {
           conversationId,
           messageId: id,
@@ -775,7 +1179,7 @@ export class MessengerService {
         });
         return created;
       });
-      return { message: this.messageView(message, principal.accountId), created: true };
+      return { message: await this.oneView(message, principal.accountId), created: true };
     } catch (error) {
       // The same request raced itself (two tabs, a fast retry): return the winner.
       if (!(error instanceof OwnerDatabaseError && error.kind === 'CONFLICT')) throw error;
@@ -827,6 +1231,8 @@ export class MessengerService {
     const active = await this.identity.activeAccounts([peer.accountId]);
     if (!active.has(peer.accountId)) throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
 
+    if (this.scanRecording && !(await this.scanRecording(input.audio)))
+      throw new MessengerError('VALIDATION_FAILED', 'UNSUPPORTED_AUDIO');
     const id = uuidv7();
     const { object, key } = sealAudio(id, input.audio);
     const manifest: VoiceManifest = {
@@ -876,6 +1282,17 @@ export class MessengerService {
     ]);
     if (!active.has(peer.accountId) || blocks.any || !other)
       throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+    // MA-DEC-039: who may call. CONTACTS: the callee has written in this conversation.
+    if (other.allowCalls === 'NOBODY') throw new MessengerError('FORBIDDEN', 'CALLS_NOT_ALLOWED');
+    if (other.allowCalls === 'CONTACTS') {
+      const written = await this.store.read((client) =>
+        client.message.findFirst({
+          where: { conversationId, senderAccountId: peer.accountId, kind: { not: 'CALL' } },
+          select: { id: true },
+        }),
+      );
+      if (!written) throw new MessengerError('FORBIDDEN', 'CALLS_NOT_ALLOWED');
+    }
     const person = (profile: MessengerProfile): PersonView => ({
       accountId: profile.accountId,
       username: profile.username,
@@ -928,16 +1345,8 @@ export class MessengerService {
     messageId: string,
   ): Promise<{ mimeType: VoiceMime; data: Buffer }> {
     if (!this.voice) throw new MessengerError('DEPENDENCY_UNAVAILABLE', 'VOICE_UNAVAILABLE');
-    const message = await this.store.read((client) =>
-      client.message.findUnique({
-        where: { id: messageId },
-        include: { hiddenFor: { where: { accountId: principal.accountId } } },
-      }),
-    );
-    if (!message) throw new MessengerError('NOT_FOUND');
-    await this.requireMember(principal.accountId, message.conversationId);
+    const { message } = await this.visibleMessage(principal, messageId);
     if (
-      message.hiddenFor.length ||
       message.kind !== 'VOICE' ||
       message.state !== 'VISIBLE' ||
       !message.ciphertext ||
@@ -962,11 +1371,49 @@ export class MessengerService {
     }
   }
 
-  private findByClientId(
-    accountId: string,
-    conversationId: string,
-    input: { clientMessageId: string },
-  ) {
+  /**
+   * A voice message sent on into another conversation (MA-DEC-038): decrypted and sealed anew
+   * under the new message's own key, so the copy does not depend on the original.
+   */
+  async forwardVoice(
+    principal: Principal,
+    source: { messageId: string; clientMessageId: string; hash: Uint8Array<ArrayBuffer> },
+    target: { conversationId: string; peerAccountId: string; forwardHops: number },
+  ): Promise<{ message: MessageView; created: boolean }> {
+    const { data } = await this.voiceAudio(principal, source.messageId);
+    const { message } = await this.visibleMessage(principal, source.messageId);
+    if (!message.ciphertext || !message.wrappedKey || !message.keyId)
+      throw new MessengerError('STATE_CONFLICT', 'DELETED');
+    const manifest = parseManifest(
+      this.content.open(message.id, message.revision, {
+        ciphertext: message.ciphertext,
+        wrappedKey: message.wrappedKey,
+        keyId: message.keyId,
+      }),
+    );
+    const id = uuidv7();
+    const { object, key } = sealAudio(id, data);
+    const copy: VoiceManifest = { ...manifest, key: key.toString('base64') };
+    key.fill(0);
+    await this.voice!.put(id, object);
+    try {
+      const result = await this.insert(principal, target.conversationId, target.peerAccountId, {
+        id,
+        clientMessageId: source.clientMessageId,
+        hash: source.hash,
+        kind: 'VOICE',
+        sealed: this.content.seal(id, 1, JSON.stringify(copy)),
+        forwardHops: target.forwardHops,
+      });
+      if (result.message.id !== id) await this.voice!.remove(id).catch(() => undefined);
+      return result;
+    } catch (error) {
+      await this.voice!.remove(id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  findByClientId(accountId: string, conversationId: string, input: { clientMessageId: string }) {
     return this.store.read((client) =>
       client.message.findUnique({
         where: {
@@ -980,17 +1427,17 @@ export class MessengerService {
     );
   }
 
-  private replay(previous: Message, hash: Uint8Array, viewer: string) {
+  async replay(previous: Message, hash: Uint8Array, viewer: string) {
     // Deleted since (hash erased) or different text: the id was already used for something else.
     if (
       !previous.requestHash ||
       Buffer.compare(Buffer.from(previous.requestHash), Buffer.from(hash)) !== 0
     ) {
       if (previous.state === 'DELETED')
-        return { message: this.messageView(previous, viewer), created: false };
+        return { message: await this.oneView(previous, viewer), created: false };
       throw new MessengerError('STATE_CONFLICT', 'IDEMPOTENCY_MISMATCH');
     }
-    return { message: this.messageView(previous, viewer), created: false };
+    return { message: await this.oneView(previous, viewer), created: false };
   }
 
   private async ownMessage(principal: Principal, messageId: string) {
@@ -1012,8 +1459,10 @@ export class MessengerService {
     const { message, peer } = await this.ownMessage(principal, messageId);
     if (message.senderAccountId !== principal.accountId) throw new MessengerError('FORBIDDEN');
     if (message.state !== 'VISIBLE') throw new MessengerError('STATE_CONFLICT', 'DELETED');
-    // Only text can be edited: voice recordings (MA-DEC-035) and call records (MA-DEC-036) not.
-    if (message.kind !== 'TEXT') throw new MessengerError('STATE_CONFLICT', 'NOT_EDITABLE');
+    // Text and captions can be edited; recordings, call records and the attachments cannot.
+    if (message.kind !== 'TEXT' && message.kind !== 'MEDIA')
+      throw new MessengerError('STATE_CONFLICT', 'NOT_EDITABLE');
+    if (!input.text && message.kind === 'TEXT') throw new MessengerError('VALIDATION_FAILED');
     const revision = input.expectedRevision + 1;
     const sealed = this.content.seal(messageId, revision, input.text);
     const updated = await this.store.tx(async (tx) => {
@@ -1022,9 +1471,10 @@ export class MessengerService {
       // Delete for everyone stays allowed: it only removes the sender's own content.
       if ((await this.blockedBetween(tx, principal.accountId, peer.accountId)).any)
         throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+      const changeSequence = await nextChange(tx, message.conversationId);
       const changed = await tx.message.updateMany({
         where: { id: messageId, state: 'VISIBLE', revision: input.expectedRevision },
-        data: { ...sealed, revision, editedAt: new Date() },
+        data: { ...sealed, revision, editedAt: new Date(), changeSequence },
       });
       if (changed.count !== 1) throw new MessengerError('STATE_CONFLICT', 'REVISION_MISMATCH');
       await outbox(tx, 'message.updated', messageId, {
@@ -1034,58 +1484,109 @@ export class MessengerService {
       });
       return tx.message.findUniqueOrThrow({ where: { id: messageId } });
     });
-    return this.messageView(updated, principal.accountId);
+    return this.oneView(updated, principal.accountId);
   }
 
   /**
    * Delete for me: hidden for this member on every device; unchanged for the other.
-   * Delete for everyone (sender only): content, data key and request hash are erased in the
-   * same transaction; a tombstone keeps the order. Both are idempotent.
+   * Delete for everyone (sender only): content, data key, request hash, reactions and pin are
+   * erased in the same transaction; a tombstone keeps the order. Both are idempotent, and a
+   * list is all or nothing: one message the caller may not delete refuses the whole request.
    */
-  async remove(principal: Principal, messageId: string, scope: 'me' | 'everyone') {
+  async remove(principal: Principal, messageIds: readonly string[], scope: 'me' | 'everyone') {
     await this.limits.consume('change', principal.accountId);
-    const { message } = await this.ownMessage(principal, messageId);
+    const messages = await this.store.read((client) =>
+      client.message.findMany({ where: { id: { in: [...messageIds] } } }),
+    );
+    if (messages.length !== messageIds.length) throw new MessengerError('NOT_FOUND');
+    for (const conversationId of new Set(messages.map((m) => m.conversationId)))
+      await this.requireMember(principal.accountId, conversationId);
+    if (
+      scope === 'everyone' &&
+      messages.some((m) => m.senderAccountId !== principal.accountId || m.kind === 'CALL')
+    )
+      throw new MessengerError('FORBIDDEN');
+    // A fixed order of conversations, so two bulk deletions never wait for each other.
+    messages.sort((a, b) =>
+      a.conversationId === b.conversationId
+        ? Number(a.sequence - b.sequence)
+        : a.conversationId < b.conversationId
+          ? -1
+          : 1,
+    );
     if (scope === 'me') {
       await this.store.tx(async (tx) => {
-        const exists = await tx.messageHidden.findUnique({
-          where: { messageId_accountId: { messageId, accountId: principal.accountId } },
+        const hidden = await tx.messageHidden.createManyAndReturn({
+          data: messages.map((m) => ({ messageId: m.id, accountId: principal.accountId })),
+          skipDuplicates: true,
+          select: { messageId: true },
         });
-        if (exists) return;
-        await tx.messageHidden.create({ data: { messageId, accountId: principal.accountId } });
-        await outbox(tx, 'message.hidden', messageId, {
-          conversationId: message.conversationId,
-          messageId,
-          accountId: principal.accountId,
-        });
+        const fresh = new Set(hidden.map((row) => row.messageId));
+        await outboxMany(
+          tx,
+          messages
+            .filter((m) => fresh.has(m.id))
+            .map((m) => ({
+              type: 'message.hidden',
+              aggregateId: m.id,
+              payload: {
+                conversationId: m.conversationId,
+                messageId: m.id,
+                accountId: principal.accountId,
+              },
+            })),
+        );
       });
       return;
     }
-    if (message.senderAccountId !== principal.accountId) throw new MessengerError('FORBIDDEN');
-    if (message.state === 'DELETED') {
-      if (message.kind === 'VOICE') await this.voice?.remove(messageId).catch(() => undefined);
-      return;
-    }
-    await this.store.tx(async (tx) => {
-      const changed = await tx.message.updateMany({
-        where: { id: messageId, state: 'VISIBLE' },
-        data: {
-          state: 'DELETED',
-          ciphertext: null,
-          wrappedKey: null,
-          keyId: null,
-          requestHash: null,
-          deletedAt: new Date(),
-        },
-      });
-      if (changed.count !== 1) return;
-      await outbox(tx, 'message.deleted', messageId, {
-        conversationId: message.conversationId,
-        messageId,
-      });
+    const released = await this.store.tx(async (tx) => {
+      const gone: string[] = [];
+      for (const conversationId of new Set(messages.map((m) => m.conversationId))) {
+        const changeSequence = await nextChange(tx, conversationId);
+        const deleted = await tx.message.updateManyAndReturn({
+          where: {
+            id: {
+              in: messages.filter((m) => m.conversationId === conversationId).map((m) => m.id),
+            },
+            state: 'VISIBLE',
+          },
+          data: {
+            state: 'DELETED',
+            ciphertext: null,
+            wrappedKey: null,
+            keyId: null,
+            requestHash: null,
+            replyToId: null,
+            forwardHops: 0,
+            reactionVersion: { increment: 1 },
+            changeSequence,
+            deletedAt: new Date(),
+          },
+          select: { id: true },
+        });
+        const ids = deleted.map((row) => row.id);
+        if (!ids.length) continue;
+        gone.push(...ids);
+        await tx.messageReaction.deleteMany({ where: { messageId: { in: ids } } });
+        const unpinned = await tx.pinnedMessage.deleteMany({ where: { messageId: { in: ids } } });
+        await outboxMany(
+          tx,
+          ids.map((id) => ({
+            type: 'message.deleted',
+            aggregateId: id,
+            payload: { conversationId, messageId: id },
+          })),
+        );
+        if (unpinned.count) await pinsChanged(tx, conversationId);
+      }
+      // Last, after every conversation's lock. Files another message still uses stay.
+      return releaseAttachments(tx, gone);
     });
+    if (released.length) this.mediaReleased?.(released);
     // The audio's key went with the sealed content; the encrypted object goes too. If this
     // fails the object stays unreadable, and the next delete attempt removes it.
-    if (message.kind === 'VOICE') await this.voice?.remove(messageId).catch(() => undefined);
+    for (const message of messages)
+      if (message.kind === 'VOICE') await this.voice?.remove(message.id).catch(() => undefined);
   }
 
   /**
@@ -1096,7 +1597,7 @@ export class MessengerService {
     principal: Principal,
     conversationId: string,
     input: { delivered?: number | undefined; read?: number | undefined },
-  ): Promise<{ delivered: number; read: number }> {
+  ): Promise<{ delivered: number; read: number; unread: number }> {
     await this.limits.consume('receipts', principal.accountId);
     const { member, conversation } = await this.requireMember(principal.accountId, conversationId);
     const last = num(conversation.lastSequence);
@@ -1105,25 +1606,60 @@ export class MessengerService {
       Math.max(num(member.deliveredSequence), input.delivered ?? 0, read),
       last,
     );
-    if (delivered === num(member.deliveredSequence) && read === num(member.readSequence))
-      return { delivered, read };
-    return this.store.tx(async (tx) => {
-      const [row] = await tx.$queryRaw<
-        Array<{ delivered_sequence: bigint; read_sequence: bigint }>
-      >`
-        UPDATE messenger.conversation_member
-           SET delivered_sequence = GREATEST(delivered_sequence, ${delivered}::bigint),
-               read_sequence = GREATEST(read_sequence, ${read}::bigint)
-         WHERE conversation_id = ${conversationId}::uuid AND account_id = ${principal.accountId}::uuid
-     RETURNING delivered_sequence, read_sequence`;
-      const result = { delivered: num(row!.delivered_sequence), read: num(row!.read_sequence) };
-      await outbox(tx, 'receipt.updated', conversationId, {
-        conversationId,
-        accountId: principal.accountId,
-        ...result,
+    // Looking at a conversation the person marked as unread takes the mark away.
+    const unmark = member.markedUnread && input.read !== undefined;
+    if (
+      delivered !== num(member.deliveredSequence) ||
+      read !== num(member.readSequence) ||
+      unmark
+    ) {
+      const profile = await this.profileOf(principal.accountId);
+      const share = profile?.readReceipts !== false;
+      await this.store.tx(async (tx) => {
+        const [row] = await tx.$queryRaw<
+          Array<{ delivered_sequence: bigint; read_sequence: bigint; shared: bigint }>
+        >`
+          UPDATE messenger.conversation_member
+             SET delivered_sequence = GREATEST(delivered_sequence, ${delivered}::bigint),
+                 read_sequence = GREATEST(read_sequence, ${read}::bigint),
+                 shared_read_sequence = CASE WHEN ${share} AND ${read}::bigint > read_sequence
+                                             THEN ${read}::bigint ELSE shared_read_sequence END,
+                 marked_unread = marked_unread AND NOT ${unmark}
+           WHERE conversation_id = ${conversationId}::uuid
+             AND account_id = ${principal.accountId}::uuid
+       RETURNING delivered_sequence, read_sequence, shared_read_sequence AS shared`;
+        await outbox(tx, 'receipt.updated', conversationId, {
+          conversationId,
+          accountId: principal.accountId,
+          delivered: num(row!.delivered_sequence),
+          read: num(row!.read_sequence),
+          // All the other member is told: it stands still while receipts are off.
+          sharedRead: num(row!.shared),
+        });
       });
-      return result;
-    });
+    }
+    return this.ownReceipt(principal.accountId, conversationId);
+  }
+
+  /** The viewer's cursors and unread count now: what their other tabs and devices show. */
+  async ownReceipt(accountId: string, conversationId: string) {
+    const [row] = await this.store.read(
+      (client) =>
+        client.$queryRaw<Array<{ delivered: bigint; read: bigint; unread: bigint }>>`
+        SELECT me.delivered_sequence AS delivered, me.read_sequence AS read,
+               (SELECT count(*) FROM messenger.message m
+                 WHERE m.conversation_id = me.conversation_id
+                   AND m.sequence > greatest(me.read_sequence, me.cleared_sequence)
+                   AND m.sender_account_id <> me.account_id
+                   AND m.state = 'VISIBLE'
+                   AND NOT EXISTS (SELECT 1 FROM messenger.message_hidden h
+                                    WHERE h.message_id = m.id AND h.account_id = me.account_id)
+               )::bigint AS unread
+          FROM messenger.conversation_member me
+         WHERE me.conversation_id = ${conversationId}::uuid AND me.account_id = ${accountId}::uuid`,
+    );
+    if (!row) throw new MessengerError('NOT_FOUND');
+    return { delivered: num(row.delivered), read: num(row.read), unread: num(row.unread) };
   }
 
   // ─── safety ────────────────────────────────────────────────────────────────
@@ -1191,6 +1727,68 @@ export class MessengerService {
 
   // ─── real-time support ─────────────────────────────────────────────────────
 
+  /** The people the caller blocked, newest first, with their public names (MA-DEC-039). */
+  async blockedPeople(principal: Principal): Promise<Array<PersonView & { blockedAt: string }>> {
+    const rows = await this.store.read((client) =>
+      client.messengerBlock.findMany({
+        where: { blockerAccountId: principal.accountId },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+    );
+    if (!rows.length) return [];
+    const profiles = await this.store.read((client) =>
+      client.messengerProfile.findMany({
+        where: { accountId: { in: rows.map((row) => row.blockedAccountId) } },
+      }),
+    );
+    const byId = new Map(profiles.map((profile) => [profile.accountId, profile]));
+    return rows.flatMap((row) => {
+      const profile = byId.get(row.blockedAccountId);
+      return profile
+        ? [
+            {
+              accountId: profile.accountId,
+              username: profile.username,
+              displayName: profile.displayName,
+              blockedAt: row.createdAt.toISOString(),
+            },
+          ]
+        : [];
+    });
+  }
+
+  /**
+   * What the caller's own uploads take in storage (MA-DEC-039 Data & Storage): stored objects
+   * the caller uploaded, by kind. Removed and purged objects do not count.
+   */
+  async storageUsage(principal: Principal): Promise<{
+    totalBytes: number;
+    byKind: Array<{ kind: string; count: number; bytes: number }>;
+  }> {
+    const rows = await this.store.read((client) =>
+      client.mediaObject.groupBy({
+        by: ['kind'],
+        where: { ownerAccountId: principal.accountId, state: 'READY', purgedAt: null },
+        _count: { _all: true },
+        _sum: { size: true },
+      }),
+    );
+    const voices = await this.store.read((client) =>
+      client.message.count({
+        where: { senderAccountId: principal.accountId, kind: 'VOICE', state: 'VISIBLE' },
+      }),
+    );
+    const byKind = rows.map((row) => ({
+      kind: row.kind.toLowerCase(),
+      count: row._count._all,
+      bytes: Number(row._sum.size ?? 0),
+    }));
+    // Voice messages live in their own store; their sizes are sealed with the message.
+    byKind.push({ kind: 'voice', count: voices, bytes: 0 });
+    return { totalBytes: byKind.reduce((sum, item) => sum + item.bytes, 0), byKind };
+  }
+
   /** Accounts that share a conversation with this one and are not blocked either way. */
   async contacts(accountId: string): Promise<string[]> {
     const rows = await this.store.read(
@@ -1209,11 +1807,12 @@ export class MessengerService {
     return rows.map((row) => row.account_id);
   }
 
-  /** The other member, if typing may be shown to them (member, no block either way). */
+  /** The other member, if typing may be shown to them (member, sharing it, no block). */
   async typingTarget(accountId: string, conversationId: string): Promise<string | null> {
     try {
       const { peer } = await this.requireMember(accountId, conversationId);
       if ((await this.blockedBetween(null, accountId, peer.accountId)).any) return null;
+      if ((await this.profileOf(accountId))?.showTyping === false) return null;
       return peer.accountId;
     } catch (error) {
       if (error instanceof MessengerError) return null;
@@ -1244,11 +1843,48 @@ function profileView(profile: MessengerProfile): ProfileView {
     displayName: profile.displayName,
     discoverable: profile.discoverable,
     showLastSeen: profile.showLastSeen,
+    showOnline: profile.showOnline,
+    showTyping: profile.showTyping,
+    readReceipts: profile.readReceipts,
+    allowNewChats: profile.allowNewChats === 'NOBODY' ? 'NOBODY' : 'EVERYONE',
+    allowCalls:
+      profile.allowCalls === 'NOBODY' || profile.allowCalls === 'CONTACTS'
+        ? profile.allowCalls
+        : 'EVERYONE',
   };
 }
 
+/** What a sealed reaction or draft is bound to, in place of a message id. */
+export const reactionId = (messageId: string, accountId: string) =>
+  `reaction:${messageId}:${accountId}`;
+export const draftId = (conversationId: string, accountId: string) =>
+  `draft:${conversationId}:${accountId}`;
+
+/**
+ * The next change number of a conversation. Takes its row lock until commit, so changes become
+ * visible in the order of their numbers and a client's cursor never skips one.
+ */
+export async function nextChange(tx: Tx, conversationId: string): Promise<bigint> {
+  const [row] = await tx.$queryRaw<Array<{ change_sequence: bigint }>>`
+    UPDATE messenger.conversation
+       SET change_sequence = change_sequence + 1
+     WHERE id = ${conversationId}::uuid
+ RETURNING change_sequence`;
+  if (!row) throw new MessengerError('NOT_FOUND');
+  return row.change_sequence;
+}
+
+/** Announces that the pins of a conversation changed; clients read the list again. */
+export async function pinsChanged(tx: Tx, conversationId: string): Promise<void> {
+  await tx.conversation.update({
+    where: { id: conversationId },
+    data: { pinsVersion: { increment: 1 } },
+  });
+  await outbox(tx, 'pins.changed', conversationId, { conversationId });
+}
+
 /** Outbox rows carry ids and counters only, never text (AUDIT_LOGGING.md, SECURITY_MODEL.md). */
-async function outbox(
+export async function outbox(
   tx: Tx,
   type: OutboxType,
   aggregateId: string,
@@ -1257,6 +1893,16 @@ async function outbox(
   await tx.messengerOutboxEvent.create({
     data: { id: uuidv7(), type, aggregateId, payload: payload as never },
   });
+}
+
+async function outboxMany(
+  tx: Tx,
+  events: Array<{ type: OutboxType; aggregateId: string; payload: Record<string, unknown> }>,
+): Promise<void> {
+  if (events.length)
+    await tx.messengerOutboxEvent.createMany({
+      data: events.map((event) => ({ id: uuidv7(), ...event, payload: event.payload as never })),
+    });
 }
 
 function encodeCursor(at: string, id: string): string {

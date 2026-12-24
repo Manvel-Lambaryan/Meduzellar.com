@@ -6,7 +6,8 @@
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
@@ -39,6 +40,12 @@ const { MemoryMailbox } = require('../dist/notifications/messaging.js');
 const { readIdentityConfig } = require('../dist/identity/identity.config.js');
 const { MessengerStore } = require('../dist/messenger/store.js');
 const { MessengerService } = require('../dist/messenger/messenger.service.js');
+const {
+  MessageInteractions,
+  pinLimits,
+  searchLimits,
+} = require('../dist/messenger/interactions.js');
+const { schemas } = require('../dist/messenger/rules.js');
 const { ProfileService } = require('../dist/professional-network/profile.service.js');
 const { MessageContent } = require('../dist/messenger/content.js');
 const { MessengerLimits } = require('../dist/messenger/limits.js');
@@ -46,7 +53,15 @@ const { OutboxRelay } = require('../dist/messenger/relay.js');
 const { MessengerGateway, Presence, SocketTickets } = require('../dist/messenger/realtime.js');
 const { LocalVoiceStorage } = require('../dist/messenger/voice.js');
 const { CallService, readCallsConfig } = require('../dist/messenger/calls.js');
-const { mkdtempSync, readdirSync } = require('node:fs');
+const { MediaService, galleryLimits } = require('../dist/messenger/media.js');
+const { readMediaConfig } = require('../dist/messenger/media.config.js');
+const { LocalMediaStorage } = require('../dist/messenger/media-storage.js');
+const { DevelopmentTestScanner } = require('../dist/messenger/media-scan.js');
+const { mediaLimits } = require('../dist/messenger/media-types.js');
+const { MessengerController } = require('../dist/messenger/messenger.controller.js');
+const { eicar, mp4, pdf, wav, zip } = require('./media-fixtures.cjs');
+const sharp = require('sharp');
+const { existsSync, mkdtempSync, readdirSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
@@ -59,6 +74,7 @@ let identity;
 let sessions;
 let access;
 let messenger;
+let interactions;
 let store;
 let presence;
 let admin;
@@ -198,6 +214,7 @@ before(async () => {
     new ProfileService(database),
     new LocalVoiceStorage(voiceDir),
   );
+  interactions = new MessageInteractions(messenger);
   admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
   await admin.connect();
 });
@@ -304,6 +321,73 @@ describe('profiles and people search', () => {
     const stranger = await user();
     await messenger.setBlock(me.principal, stranger.principal.accountId, true);
     await assert.rejects(messenger.person(me.principal, stranger.principal.accountId), notFound);
+  });
+
+  test('who may start a chat or call is enforced by the server (MA-DEC-039)', async () => {
+    const me = await user();
+    const quiet = await user();
+    const forbidden = (reason) => is('FORBIDDEN', reason);
+    // Unknown settings and values are refused, never stored.
+    assert.equal(schemas.settings.safeParse({ allowCalls: 'FRIENDS' }).success, false);
+    assert.equal(schemas.settings.safeParse({ allowNewChats: 'NOBODY' }).success, true);
+
+    const profile = await messenger.saveSettings(quiet.principal, {
+      allowNewChats: 'NOBODY',
+      allowCalls: 'NOBODY',
+    });
+    assert.deepEqual([profile.allowNewChats, profile.allowCalls], ['NOBODY', 'NOBODY']);
+    await assert.rejects(
+      messenger.openPrivate(me.principal, quiet.principal.accountId),
+      forbidden('NOT_ACCEPTING_CHATS'),
+    );
+    // A chat that the person starts themself still works, and so do existing chats.
+    const conversation = await messenger.openPrivate(quiet.principal, me.principal.accountId);
+    const reopened = await messenger.openPrivate(me.principal, quiet.principal.accountId);
+    assert.equal(reopened.id, conversation.id);
+    await messenger.send(me.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'hi',
+    });
+
+    // Calls: NOBODY refuses everyone; CONTACTS needs the callee to have written here.
+    await assert.rejects(
+      messenger.callParties(me.principal, conversation.id),
+      forbidden('CALLS_NOT_ALLOWED'),
+    );
+    await messenger.saveSettings(quiet.principal, { allowCalls: 'CONTACTS' });
+    await assert.rejects(
+      messenger.callParties(me.principal, conversation.id),
+      forbidden('CALLS_NOT_ALLOWED'),
+    );
+    await messenger.send(quiet.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'hello back',
+    });
+    const parties = await messenger.callParties(me.principal, conversation.id);
+    assert.equal(parties.callee.accountId, quiet.principal.accountId);
+    // The callee's own calls are not limited by their own setting.
+    await messenger.saveSettings(me.principal, { allowCalls: 'EVERYONE' });
+    assert.ok(await messenger.callParties(quiet.principal, conversation.id));
+  });
+
+  test('a person sees the people they blocked and their own storage use', async () => {
+    const me = await user();
+    const first = await user();
+    const second = await user();
+    await messenger.setBlock(me.principal, first.principal.accountId, true);
+    await messenger.setBlock(me.principal, second.principal.accountId, true);
+    const blocked = await messenger.blockedPeople(me.principal);
+    assert.deepEqual(
+      blocked.map((person) => person.accountId).sort(),
+      [first.principal.accountId, second.principal.accountId].sort(),
+    );
+    assert.ok(blocked.every((person) => person.username && person.blockedAt));
+    // Their own list is theirs: the blocked people see nothing of it.
+    assert.deepEqual(await messenger.blockedPeople(first.principal), []);
+    await messenger.setBlock(me.principal, first.principal.accountId, false);
+    assert.equal((await messenger.blockedPeople(me.principal)).length, 1);
+    const usage = await messenger.storageUsage(me.principal);
+    assert.equal(usage.totalBytes, 0);
   });
 
   test('professional details appear only after their owner switches sharing on', async () => {
@@ -640,7 +724,7 @@ describe('private conversations', () => {
       is('NOT_FOUND'),
     );
     await assert.rejects(
-      messenger.remove(intruder.principal, message.id, 'everyone'),
+      messenger.remove(intruder.principal, [message.id], 'everyone'),
       is('NOT_FOUND'),
     );
     await assert.rejects(
@@ -771,8 +855,8 @@ describe('messages', () => {
       clientMessageId: randomUUID(),
       text: 'two',
     });
-    await messenger.remove(b.principal, one.message.id, 'me');
-    await messenger.remove(b.principal, one.message.id, 'me');
+    await messenger.remove(b.principal, [one.message.id], 'me');
+    await messenger.remove(b.principal, [one.message.id], 'me');
     assert.deepEqual(
       (await messenger.history(b.principal, conversation.id, { limit: 10 })).items.map(
         (m) => m.text,
@@ -784,11 +868,11 @@ describe('messages', () => {
       2,
     );
     await assert.rejects(
-      messenger.remove(b.principal, two.message.id, 'everyone'),
+      messenger.remove(b.principal, [two.message.id], 'everyone'),
       is('FORBIDDEN'),
     );
-    await messenger.remove(a.principal, two.message.id, 'everyone');
-    await messenger.remove(a.principal, two.message.id, 'everyone');
+    await messenger.remove(a.principal, [two.message.id], 'everyone');
+    await messenger.remove(a.principal, [two.message.id], 'everyone');
     const { rows } = await admin.query(
       'SELECT state, ciphertext, wrapped_key, key_id, request_hash, deleted_at FROM messenger.message WHERE id = $1',
       [two.message.id],
@@ -821,14 +905,17 @@ describe('messages', () => {
     assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { delivered: 99 }), {
       delivered: 3,
       read: 0,
+      unread: 3,
     });
     assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { read: 2 }), {
       delivered: 3,
       read: 2,
+      unread: 1,
     });
     assert.deepEqual(await messenger.receipts(b.principal, conversation.id, { read: 1 }), {
       delivered: 3,
       read: 2,
+      unread: 1,
     });
     view = await messenger.conversationFor(b.principal, conversation.id);
     assert.equal(view.unread, 1);
@@ -956,10 +1043,10 @@ describe('voice messages (MA-DEC-035)', () => {
     const b = await user();
     const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
     const { message } = await messenger.sendVoice(a.principal, conversation.id, voice(webm()));
-    await messenger.remove(b.principal, message.id, 'me');
+    await messenger.remove(b.principal, [message.id], 'me');
     await assert.rejects(messenger.voiceAudio(b.principal, message.id), is('NOT_FOUND'));
     assert.ok(await messenger.voiceAudio(a.principal, message.id));
-    await messenger.remove(a.principal, message.id, 'everyone');
+    await messenger.remove(a.principal, [message.id], 'everyone');
     await assert.rejects(messenger.voiceAudio(a.principal, message.id), is('NOT_FOUND'));
     assert.ok(!readdirSync(voiceDir).some((name) => name.startsWith(message.id)), 'object removed');
     const seen = (await messenger.history(a.principal, conversation.id, { limit: 10 })).items;
@@ -1369,7 +1456,7 @@ describe('blocks and reports', () => {
       'nothing changed and nothing was lost',
     );
     // Removing one's own content stays allowed (approved deletion behaviour).
-    await messenger.remove(a.principal, fromA.message.id, 'everyone');
+    await messenger.remove(a.principal, [fromA.message.id], 'everyone');
     const after = await messenger.history(b.principal, conversation.id, { limit: 10 });
     assert.equal(after.items[0].state, 'DELETED');
     // Unblocking restores editing.
@@ -1459,7 +1546,7 @@ describe('real-time plumbing', () => {
       clientMessageId: randomUUID(),
       text: 'live',
     });
-    await messenger.remove(b.principal, sent.message.id, 'me');
+    await messenger.remove(b.principal, [sent.message.id], 'me');
     await messenger.edit(a.principal, sent.message.id, { text: 'live 2', expectedRevision: 1 });
     await messenger.receipts(b.principal, conversation.id, { read: 1 });
     await Promise.all([relay.kick(), relay.kick()]);
@@ -1566,5 +1653,1266 @@ describe('real-time plumbing', () => {
     await identity.revokeSession(session, session.id, ctx());
     assert.equal((await access.validSessions([a.principal.sessionId])).size, 0);
     assert.equal(await access.fromToken(a.token), null);
+  });
+});
+
+describe('private messaging completion (MA-DEC-037)', () => {
+  const notFound = is('NOT_FOUND');
+  const say = async (who, conversationId, text, extra = {}) =>
+    (
+      await messenger.send(who.principal, conversationId, {
+        clientMessageId: randomUUID(),
+        text,
+        ...extra,
+      })
+    ).message;
+  async function chat() {
+    const a = await user();
+    const b = await user();
+    const { id } = await messenger.openPrivate(a.principal, b.principal.accountId);
+    return { a, b, id };
+  }
+  const historyOf = async (who, id, query = {}) =>
+    messenger.history(who.principal, id, { limit: 50, ...query });
+  const viewOf = (who, id) => messenger.conversationFor(who.principal, id);
+  /** Runs the relay and returns only what it emitted now. */
+  async function relayed() {
+    events.length = 0;
+    const errors = [];
+    const relay = new OutboxRelay(store, messenger, sink, (error) => errors.push(error));
+    while ((await relay.flush()) > 0);
+    assert.deepEqual(errors, []);
+    return [...events];
+  }
+
+  test('a reply quotes the original as it is now: edited, deleted, or hidden for this viewer', async () => {
+    const { a, b, id } = await chat();
+    const original = await say(a, id, 'first version');
+    const reply = await say(b, id, 'answer', { replyToMessageId: original.id });
+    assert.deepEqual(reply.reply, {
+      messageId: original.id,
+      state: 'VISIBLE',
+      sequence: original.sequence,
+      senderAccountId: a.principal.accountId,
+      kind: 'text',
+      excerpt: 'first version',
+      attachment: null,
+    });
+    const quoted = async (who) => (await historyOf(who, id)).items.find((m) => m.id === reply.id);
+    await messenger.edit(a.principal, original.id, { text: 'second', expectedRevision: 1 });
+    assert.equal((await quoted(b)).reply.excerpt, 'second');
+
+    await messenger.remove(b.principal, [original.id], 'me');
+    assert.deepEqual((await quoted(b)).reply, {
+      messageId: original.id,
+      state: 'UNAVAILABLE',
+      sequence: null,
+      senderAccountId: null,
+      kind: null,
+      excerpt: null,
+      attachment: null,
+    });
+    assert.equal((await quoted(a)).reply.excerpt, 'second', 'hidden for one member only');
+    await messenger.remove(a.principal, [original.id], 'everyone');
+    const after = (await quoted(a)).reply;
+    assert.equal(after.state, 'DELETED');
+    assert.equal(after.excerpt, null);
+  });
+
+  test('a reply to another conversation, a hidden, deleted or unknown message is refused', async () => {
+    const { a, b, id } = await chat();
+    const other = await chat();
+    const foreign = await say(other.a, other.id, 'secret');
+    const refused = is('STATE_CONFLICT', 'REPLY_UNAVAILABLE');
+    const replyTo = (messageId) => say(a, id, 'x', { replyToMessageId: messageId });
+    await assert.rejects(replyTo(foreign.id), refused);
+    await assert.rejects(replyTo(randomUUID()), refused);
+    const hidden = await say(b, id, 'hidden');
+    await messenger.remove(a.principal, [hidden.id], 'me');
+    await assert.rejects(replyTo(hidden.id), refused);
+    const deleted = await say(b, id, 'deleted');
+    await messenger.remove(b.principal, [deleted.id], 'everyone');
+    await assert.rejects(replyTo(deleted.id), refused);
+    // The same id with and without a quote is not the same request.
+    const clientMessageId = randomUUID();
+    const target = await say(b, id, 'target');
+    await say(a, id, 'same', { clientMessageId, replyToMessageId: target.id });
+    await assert.rejects(
+      say(a, id, 'same', { clientMessageId }),
+      is('STATE_CONFLICT', 'IDEMPOTENCY_MISMATCH'),
+    );
+  });
+
+  test('one reaction per person: set, replace, remove; sealed at rest; live for both', async () => {
+    const { a, b, id } = await chat();
+    const message = await say(a, id, 'react to me');
+    await relayed();
+    await interactions.react(b.principal, message.id, '👍');
+    // Two tabs at once: still one reaction.
+    await Promise.all([
+      interactions.react(b.principal, message.id, '❤️'),
+      interactions.react(b.principal, message.id, '❤️'),
+    ]);
+    const mine = await interactions.react(a.principal, message.id, '❤️');
+    assert.deepEqual(mine.message.reactions, [
+      { emoji: '❤️', accountIds: [b.principal.accountId, a.principal.accountId], mine: true },
+    ]);
+    const rows = await admin.query(
+      'SELECT ciphertext, wrapped_key FROM messenger.reaction WHERE message_id = $1',
+      [message.id],
+    );
+    assert.equal(rows.rowCount, 2);
+    for (const row of rows.rows) assert.ok(!row.ciphertext.includes(Buffer.from('❤️')));
+
+    const emitted = (await relayed()).filter((e) => e.event === 'reaction.changed');
+    assert.deepEqual(
+      new Set(emitted.map((e) => e.accountId)),
+      new Set([a, b].map((u) => u.principal.accountId)),
+    );
+    assert.equal(emitted.at(-1).payload.reactionVersion, 3, '👍, ❤️ once, and the second person');
+    const outboxRows = await admin.query(
+      "SELECT payload::text AS p FROM messenger.outbox_event WHERE aggregate_id = $1 AND type = 'reaction.changed'",
+      [message.id],
+    );
+    for (const row of outboxRows.rows) assert.ok(!row.p.includes('❤️') && !row.p.includes('👍'));
+
+    const gone = await interactions.react(a.principal, message.id, null);
+    assert.equal(gone.message.reactions[0].accountIds.length, 1);
+    await interactions.react(a.principal, message.id, null);
+
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    const left = await admin.query('SELECT 1 FROM messenger.reaction WHERE message_id = $1', [
+      message.id,
+    ]);
+    assert.equal(left.rowCount, 0, 'deleting for everyone erases reactions');
+    await assert.rejects(
+      interactions.react(b.principal, message.id, '👍'),
+      is('STATE_CONFLICT', 'DELETED'),
+    );
+  });
+
+  test('only a single emoji is a reaction', () => {
+    for (const emoji of ['👍', '❤️', '👩🏽‍💻', '🇦🇲', '1️⃣'])
+      assert.ok(schemas.reaction.safeParse({ emoji }).success, emoji);
+    for (const emoji of ['', 'a', '👍👍', '<b>', ' 👍', '👍 '])
+      assert.ok(!schemas.reaction.safeParse({ emoji }).success, JSON.stringify(emoji));
+  });
+
+  test('pins are shared, live, limited, and disappear with the message', async () => {
+    const { a, b, id } = await chat();
+    const one = await say(a, id, 'one');
+    const two = await say(b, id, 'two');
+    await relayed();
+    await interactions.pin(b.principal, one.id, true);
+    await interactions.pin(b.principal, one.id, true);
+    await interactions.pin(a.principal, two.id, true);
+    const live = (await relayed()).filter((e) => e.event === 'pins.changed');
+    assert.equal(live.length, 4, 'two changes, two members each; the repeat changed nothing');
+    const seen = await interactions.pins(a.principal, id);
+    assert.deepEqual(
+      seen.items.map((p) => [p.message.text, p.pinnedByMe]),
+      [
+        ['two', true],
+        ['one', false],
+      ],
+    );
+    await messenger.edit(a.principal, one.id, { text: 'one, edited', expectedRevision: 1 });
+    assert.equal((await interactions.pins(b.principal, id)).items[1].message.text, 'one, edited');
+    await messenger.remove(b.principal, [one.id], 'me');
+    assert.equal((await interactions.pins(b.principal, id)).items.length, 1);
+    assert.equal((await interactions.pins(a.principal, id)).items.length, 2);
+    await messenger.remove(a.principal, [one.id], 'everyone');
+    assert.equal((await interactions.pins(a.principal, id)).items.length, 1);
+    await interactions.pin(b.principal, two.id, false);
+    assert.equal((await interactions.pins(a.principal, id)).items.length, 0);
+
+    await admin.query(
+      `INSERT INTO messenger.message (id, conversation_id, sequence, sender_account_id, client_message_id, state, deleted_at)
+       SELECT gen_random_uuid(), $1, 1000 + n, $2, gen_random_uuid(), 'DELETED', now() FROM generate_series(1, $3::int) n`,
+      [id, a.principal.accountId, pinLimits.messages],
+    );
+    await admin.query(
+      `INSERT INTO messenger.pinned_message (conversation_id, message_id, pinned_by_account_id)
+       SELECT conversation_id, id, $2 FROM messenger.message WHERE conversation_id = $1 AND sequence > 1000`,
+      [id, a.principal.accountId],
+    );
+    await assert.rejects(
+      interactions.pin(a.principal, two.id, true),
+      is('STATE_CONFLICT', 'PIN_LIMIT'),
+    );
+  });
+
+  test('outsiders cannot react, pin, forward, search, quote or change anything (404)', async () => {
+    const { a, b, id } = await chat();
+    const { principal } = await user();
+    const message = await say(a, id, 'between two people');
+    const voiceOf = () => messenger.voiceAudio(principal, message.id);
+    for (const attempt of [
+      () => interactions.react(principal, message.id, '👍'),
+      () => interactions.react(principal, message.id, null),
+      () => interactions.pin(principal, message.id, true),
+      () => interactions.pin(principal, message.id, false),
+      () => interactions.pins(principal, id),
+      () => interactions.changes(principal, id, '0.0'),
+      () => interactions.search(principal, { q: 'people', conversationId: id }),
+      () => interactions.setPreferences(principal, id, { mute: 'always' }),
+      () => interactions.saveDraft(principal, id, { text: 'x' }),
+      () => interactions.clear(principal, id),
+      () => messenger.remove(principal, [message.id], 'me'),
+      () => messenger.history(principal, id, { around: 1, limit: 50 }),
+      voiceOf,
+    ])
+      await assert.rejects(attempt(), notFound);
+    const own = await messenger.openPrivate(principal, b.principal.accountId);
+    const forward = (who, from, to) =>
+      interactions.forward(who, {
+        messages: [{ messageId: from, clientMessageId: randomUUID() }],
+        conversationIds: [to],
+      });
+    await assert.rejects(forward(principal, message.id, own.id), notFound);
+    await assert.rejects(forward(principal, message.id, id), notFound);
+    const ownMessage = await say({ principal }, own.id, 'mine');
+    await assert.rejects(forward(principal, ownMessage.id, id), notFound);
+    assert.deepEqual((await interactions.search(principal, { q: 'between two' })).items, []);
+  });
+
+  test('forwarding copies the text, hides the origin, keeps the order and never doubles', async () => {
+    const { a, b, id } = await chat();
+    const c = await user();
+    const { id: target } = await messenger.openPrivate(a.principal, c.principal.accountId);
+    const blocked = await chat();
+    const { id: closed } = await messenger.openPrivate(a.principal, blocked.b.principal.accountId);
+    await messenger.setBlock(blocked.b.principal, a.principal.accountId, true);
+    const first = await say(b, id, 'first');
+    const second = await say(a, id, 'second');
+    const waiting = await say(c, target, 'unread for a');
+    const input = {
+      messages: [second, first].map((m) => ({ messageId: m.id, clientMessageId: randomUUID() })),
+      conversationIds: [target, closed],
+    };
+    const { results } = await interactions.forward(a.principal, input);
+    assert.deepEqual(results[1], { conversationId: closed, ok: false, reason: 'CANNOT_MESSAGE' });
+    await interactions.forward(a.principal, input);
+    const { items } = await historyOf(c, target);
+    assert.deepEqual(
+      items.map((m) => [m.text, m.forwardHops]),
+      [
+        ['unread for a', 0],
+        ['first', 1],
+        ['second', 1],
+      ],
+    );
+    const shown = JSON.stringify(items);
+    assert.ok(!shown.includes(b.principal.accountId) && !shown.includes(first.id));
+    const view = await viewOf(a, target);
+    assert.equal(view.unread, 1, 'forwarding does not read the conversation');
+    assert.equal(view.read, waiting.sequence - 1);
+
+    const again = await interactions.forward(c.principal, {
+      messages: [{ messageId: items[1].id, clientMessageId: randomUUID() }],
+      conversationIds: [target],
+    });
+    assert.equal(again.results[0].messages[0].forwardHops, 2);
+  });
+
+  test('bulk deletion is all or nothing, and only own messages go for everyone', async () => {
+    const { a, b, id } = await chat();
+    const other = await chat();
+    const mine = [await say(a, id, 'one'), await say(a, id, 'two')];
+    const theirs = await say(b, id, 'three');
+    const foreign = await say(other.a, other.id, 'foreign');
+    const ids = mine.map((m) => m.id);
+    await assert.rejects(
+      messenger.remove(a.principal, [...ids, theirs.id], 'everyone'),
+      is('FORBIDDEN'),
+    );
+    await assert.rejects(messenger.remove(a.principal, [...ids, foreign.id], 'me'), notFound);
+    await assert.rejects(messenger.remove(a.principal, [...ids, randomUUID()], 'me'), notFound);
+    assert.equal((await historyOf(a, id)).items.filter((m) => m.state === 'VISIBLE').length, 3);
+    await relayed();
+    await messenger.remove(a.principal, ids, 'everyone');
+    const live = (await relayed()).filter((e) => e.event === 'message.deleted');
+    assert.equal(live.length, 4);
+    assert.ok(live.every((e) => e.payload.message.text === null));
+    await messenger.remove(a.principal, [...ids, theirs.id], 'me');
+    assert.equal((await historyOf(a, id)).items.length, 0);
+    assert.equal((await historyOf(b, id)).items.length, 3);
+  });
+
+  test('search finds only own, visible text; pages; in any script and case', async () => {
+    const { a, b, id } = await chat();
+    const c = await user();
+    const { id: second } = await messenger.openPrivate(a.principal, c.principal.accountId);
+    const word = `Կապույտ${unique()}`;
+    const texts = [];
+    for (let i = 0; i < searchLimits.results + 2; i++) texts.push(await say(b, id, `${word} ${i}`));
+    const elsewhere = await say(c, second, `And ${word.toUpperCase()} there`);
+    const hidden = await say(b, id, `${word} hidden`);
+    await messenger.remove(a.principal, [hidden.id], 'me');
+    const deleted = await say(b, id, `${word} deleted`);
+    await messenger.remove(b.principal, [deleted.id], 'everyone');
+
+    const first = await interactions.search(a.principal, { q: word.toLowerCase() });
+    assert.equal(first.items.length, searchLimits.results);
+    assert.equal(first.items[0].id, elsewhere.id, 'newest first, across conversations');
+    const rest = await interactions.search(a.principal, { q: word, cursor: first.nextCursor });
+    assert.equal(rest.nextCursor, null);
+    const all = [...first.items, ...rest.items].map((m) => m.id);
+    assert.equal(new Set(all).size, texts.length + 1);
+    assert.ok(!all.includes(hidden.id) && !all.includes(deleted.id));
+    const inside = await interactions.search(a.principal, { q: word, conversationId: second });
+    assert.deepEqual(
+      inside.items.map((m) => m.id),
+      [elsewhere.id],
+    );
+    assert.ok(
+      (await interactions.search(b.principal, { q: word })).items.every(
+        (m) => m.conversationId === id,
+      ),
+      "never another person's conversation",
+    );
+    assert.deepEqual((await interactions.search(a.principal, { q: '%_%' })).items, []);
+
+    await interactions.clear(a.principal, id);
+    const after = await interactions.search(a.principal, { q: word });
+    assert.deepEqual(
+      after.items.map((m) => m.id),
+      [elsewhere.id],
+      'cleared history is not found',
+    );
+  });
+
+  test('changes recover missed edits, deletions, reactions and hides, page by page', async () => {
+    const { a, b, id } = await chat();
+    const messages = [];
+    for (let i = 0; i < 4; i++) messages.push(await say(a, id, `m${i}`));
+    const { changeCursor } = await historyOf(b, id);
+    const none = await interactions.changes(b.principal, id, changeCursor);
+    assert.deepEqual([none.items, none.hiddenIds, none.hasMore], [[], [], false]);
+    await messenger.edit(a.principal, messages[0].id, { text: 'm0!', expectedRevision: 1 });
+    await messenger.remove(a.principal, [messages[1].id], 'everyone');
+    await interactions.react(a.principal, messages[2].id, '🎉');
+    await messenger.remove(b.principal, [messages[3].id], 'me');
+    const missed = await interactions.changes(b.principal, id, none.cursor);
+    assert.deepEqual(
+      missed.items.map((m) => [m.id, m.state, m.text, m.reactions.length]),
+      [
+        [messages[0].id, 'VISIBLE', 'm0!', 0],
+        [messages[1].id, 'DELETED', null, 0],
+        [messages[2].id, 'VISIBLE', 'm2', 1],
+      ],
+    );
+    assert.deepEqual(missed.hiddenIds, [messages[3].id]);
+    assert.deepEqual((await interactions.changes(b.principal, id, missed.cursor)).items, []);
+  });
+
+  test('a window around a message has both sides and says what is left', async () => {
+    const { a, b, id } = await chat();
+    for (let i = 1; i <= 12; i++) await say(i % 2 ? a : b, id, `n${i}`);
+    const window = await historyOf(a, id, { around: 6, limit: 4 });
+    assert.deepEqual(
+      window.items.map((m) => m.sequence),
+      [4, 5, 6, 7],
+    );
+    assert.deepEqual([window.hasMore, window.hasNewer], [true, true]);
+    const edge = await historyOf(a, id, { around: 12, limit: 4 });
+    assert.deepEqual([edge.items.at(-1).sequence, edge.hasNewer], [12, false]);
+  });
+
+  test('clear history hides it for one member, without telling the other it was read', async () => {
+    const { a, b, id } = await chat();
+    const message = await say(a, id, 'before');
+    await say(a, id, 'quoted later');
+    const view = await interactions.clear(b.principal, id);
+    assert.deepEqual([view.unread, view.lastMessage], [0, null]);
+    assert.equal((await historyOf(b, id)).items.length, 0);
+    assert.equal((await historyOf(a, id)).items.length, 2);
+    assert.equal((await viewOf(a, id)).peerRead, 0, 'clearing is not reading');
+    await assert.rejects(interactions.react(b.principal, message.id, '👍'), notFound);
+    const next = await say(a, id, 'after', { replyToMessageId: message.id });
+    const [seen] = (await historyOf(b, id)).items;
+    assert.equal(seen.id, next.id);
+    assert.equal(seen.reply.state, 'UNAVAILABLE');
+    assert.equal((await viewOf(b, id)).unread, 1);
+  });
+
+  test('preferences and drafts are per person and reach only their own devices', async () => {
+    const { a, b, id } = await chat();
+    const message = await say(b, id, 'hello');
+    await relayed();
+    await interactions.setPreferences(a.principal, id, { mute: '8h', pinned: true });
+    let view = await interactions.setPreferences(a.principal, id, { markedUnread: true });
+    assert.ok(view.muted && view.pinnedAt && view.markedUnread);
+    assert.ok(Date.parse(view.mutedUntil) > Date.now());
+    view = await interactions.setPreferences(a.principal, id, { archived: true, mute: 'always' });
+    assert.deepEqual([view.archived, view.pinnedAt, view.mutedUntil], [true, null, null]);
+    const { draft } = await interactions.saveDraft(a.principal, id, {
+      text: 'not sent yet',
+      replyToMessageId: message.id,
+    });
+    assert.equal(draft.text, 'not sent yet');
+    const peer = await viewOf(b, id);
+    assert.deepEqual(
+      [peer.muted, peer.archived, peer.markedUnread, peer.draft],
+      [false, false, false, null],
+    );
+    const live = await relayed();
+    assert.ok(live.length > 0 && live.every((e) => e.accountId === a.principal.accountId));
+    assert.equal(live.at(-1).payload.conversation.draft.replyToMessageId, message.id);
+    const stored = await admin.query(
+      `SELECT draft_ciphertext FROM messenger.conversation_member
+        WHERE conversation_id = $1 AND account_id = $2`,
+      [id, a.principal.accountId],
+    );
+    assert.ok(!stored.rows[0].draft_ciphertext.includes(Buffer.from('not sent')));
+    await interactions.saveDraft(a.principal, id, { text: '  ' });
+    assert.equal((await viewOf(a, id)).draft, null);
+
+    await say(b, id, 'muted: stays archived');
+    assert.equal((await viewOf(a, id)).archived, true);
+    await interactions.setPreferences(a.principal, id, { mute: 'off' });
+    await say(b, id, 'comes back');
+    assert.equal((await viewOf(a, id)).archived, false);
+    const { unread } = await messenger.receipts(a.principal, id, { read: 3 });
+    assert.equal(unread, 0);
+    assert.equal((await viewOf(a, id)).markedUnread, false, 'reading removes the mark');
+  });
+
+  test('read receipts, typing and online follow the privacy settings', async () => {
+    const { a, b, id } = await chat();
+    await say(a, id, 'one');
+    await messenger.receipts(b.principal, id, { read: 1 });
+    assert.equal((await viewOf(a, id)).peerRead, 1);
+    const tab = `s-${unique()}`;
+    await presence.connect(b.principal.accountId, tab);
+    assert.equal((await viewOf(a, id)).peer.online, true);
+    await relayed();
+    await messenger.saveSettings(b.principal, {
+      readReceipts: false,
+      showTyping: false,
+      showOnline: false,
+    });
+    const live = await relayed();
+    assert.deepEqual([live.length, live[0].accountId], [1, b.principal.accountId]);
+    await say(a, id, 'two');
+    await relayed();
+    const own = await messenger.receipts(b.principal, id, { read: 2 });
+    assert.deepEqual(own, { delivered: 2, read: 2, unread: 0 });
+    const receipts = (await relayed()).filter((e) => e.event === 'receipt.updated');
+    const told = receipts.find((e) => e.accountId === a.principal.accountId).payload;
+    assert.deepEqual([told.delivered, told.read], [2, 1], 'delivered, but not that it was read');
+    assert.ok(!('unread' in told));
+    const seen = await viewOf(a, id);
+    assert.deepEqual([seen.peerDelivered, seen.peerRead, seen.peer.online], [2, 1, false]);
+    assert.equal(await messenger.typingTarget(b.principal.accountId, id), null);
+    assert.equal(await messenger.typingTarget(a.principal.accountId, id), b.principal.accountId);
+    const card = await messenger.person(a.principal, b.principal.accountId);
+    assert.equal(card.presence.online, false);
+    await presence.disconnect(b.principal.accountId, tab);
+  });
+
+  test('a privacy change is announced to contacts and drops cached typing targets', async () => {
+    const { a, b, id } = await chat();
+    const socket = fakeSocket(b.principal);
+    const tab = `s-${unique()}`;
+    await presence.connect(b.principal.accountId, tab);
+    const { gateway, emitted, serverSide } = gatewayWith([socket]);
+    await gateway.typingStart(socket, { conversationId: id });
+    assert.equal(emitted.filter((e) => e.event === 'typing.changed').length, 1);
+    await messenger.saveSettings(b.principal, { showTyping: false, showOnline: false });
+    gateway.privacyChanged(b.principal.accountId);
+    await sleep(100);
+    await gateway.typingStart(socket, { conversationId: id });
+    assert.equal(emitted.filter((e) => e.event === 'typing.changed').length, 1);
+    assert.deepEqual(
+      emitted.find((e) => e.event === 'presence.changed'),
+      {
+        room: `account:${a.principal.accountId}`,
+        event: 'presence.changed',
+        payload: { accountId: b.principal.accountId, online: false, lastSeenAt: null },
+      },
+    );
+    assert.equal(serverSide.length, 1);
+    await presence.disconnect(b.principal.accountId, tab);
+  });
+
+  test('a reload does not show as going offline; a real disconnect does', async () => {
+    const { a, b } = await chat();
+    const { gateway, emitted } = gatewayWith([]);
+    const offline = () =>
+      emitted.filter(
+        (e) => e.room === `account:${a.principal.accountId}` && e.payload.online === false,
+      ).length;
+    const before = fakeSocket(b.principal);
+    const reloaded = fakeSocket(b.principal);
+    await presence.connect(b.principal.accountId, before.id);
+    await gateway.handleDisconnect(before);
+    await presence.connect(b.principal.accountId, reloaded.id);
+    await sleep(MessengerGateway.offlineGraceMs + 300);
+    assert.equal(offline(), 0);
+    await gateway.handleDisconnect(reloaded);
+    await sleep(MessengerGateway.offlineGraceMs + 300);
+    assert.equal(offline(), 1);
+  });
+
+  test('a person who shows neither online nor last seen leaves no trace on leaving', async () => {
+    const a = await user();
+    const b = await user();
+    await messenger.openPrivate(a.principal, b.principal.accountId);
+    await messenger.saveSettings(a.principal, { showOnline: false, showLastSeen: false });
+    const socket = fakeSocket(a.principal);
+    const { gateway, emitted } = gatewayWith([]);
+    await presence.connect(a.principal.accountId, socket.id);
+    await gateway.handleDisconnect(socket);
+    await sleep(MessengerGateway.offlineGraceMs + 300);
+    assert.deepEqual(emitted, [], 'not even an event whose time would say it');
+  });
+
+  test('refused forwards count against the limit', async () => {
+    const a = await user();
+    const item = () => ({ messageId: randomUUID(), clientMessageId: randomUUID() });
+    const bad = () =>
+      interactions.forward(a.principal, {
+        messages: Array.from({ length: 20 }, item),
+        conversationIds: Array.from({ length: 5 }, () => randomUUID()),
+      });
+    await assert.rejects(bad(), is('NOT_FOUND'));
+    await assert.rejects(bad(), is('RATE_LIMITED'));
+  });
+
+  test('a block refuses reactions and pins, allows taking them back, and closes only its own conversation', async () => {
+    const { a, b, id } = await chat();
+    const c = await user();
+    const { id: open } = await messenger.openPrivate(a.principal, c.principal.accountId);
+    const message = await say(b, id, 'x');
+    await interactions.react(a.principal, message.id, '👍');
+    await interactions.pin(a.principal, message.id, true);
+    await messenger.setBlock(a.principal, b.principal.accountId, true);
+    const refused = is('FORBIDDEN', 'CANNOT_MESSAGE');
+    await assert.rejects(interactions.react(a.principal, message.id, '🔥'), refused);
+    await assert.rejects(interactions.react(b.principal, message.id, '🔥'), refused);
+    await interactions.react(a.principal, message.id, null);
+    await interactions.pin(a.principal, message.id, false);
+    await assert.rejects(interactions.pin(a.principal, message.id, true), refused);
+    const { items } = await messenger.listConversations(a.principal, undefined);
+    const state = (wanted) => {
+      const view = items.find((item) => item.id === wanted);
+      return [view.blockedByMe, view.canSend];
+    };
+    assert.deepEqual(state(id), [true, false]);
+    assert.deepEqual(state(open), [false, true], 'another conversation stays open');
+  });
+});
+
+describe('media and files (MA-DEC-038)', () => {
+  const sha = (data) => createHash('sha256').update(data).digest('hex');
+  const mediaDir = mkdtempSync(path.join(tmpdir(), 'mz-media-it-'));
+  const audit = [];
+  let media;
+  let storage;
+  let scanner;
+
+  const make = (overrides = {}) =>
+    new MediaService(
+      messenger,
+      {
+        ...readMediaConfig({ MESSENGER_MEDIA_DIR: mediaDir }, false),
+        storage,
+        scanner,
+        ...overrides,
+      },
+      (event, objectId, detail) => audit.push({ event, objectId, detail }),
+    );
+  before(() => {
+    storage = new LocalMediaStorage(mediaDir);
+    scanner = new DevelopmentTestScanner();
+    media = make();
+  });
+  after(() => media.stop());
+
+  const people = async () => {
+    const [a, b, outsider] = [await user(), await user(), await user()];
+    const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
+    return { a, b, outsider, conversation };
+  };
+  const begin = (who, conversation, kind, name, data, extra = {}) =>
+    media.start(who.principal, conversation.id, {
+      clientUploadId: randomUUID(),
+      kind,
+      name,
+      size: data.length,
+      ...extra,
+    });
+  const send = async (who, upload, data) => {
+    for (let part = 0; part * mediaLimits.partBytes < data.length; part++) {
+      const bytes = data.subarray(part * mediaLimits.partBytes, (part + 1) * mediaLimits.partBytes);
+      await media.part(who.principal, upload.id, part, sha(bytes), bytes);
+    }
+    return media.complete(who.principal, upload.id);
+  };
+  const settled = async (who, uploadId) => {
+    for (let i = 0; i < 400; i++) {
+      const view = await media.status(who.principal, uploadId);
+      if (!['uploaded', 'validating', 'processing'].includes(view.state)) return view;
+      await sleep(25);
+    }
+    throw new Error('processing did not finish');
+  };
+  const ready = async (who, conversation, kind, name, data, extra) => {
+    const { upload } = await begin(who, conversation, kind, name, data, extra);
+    await send(who, upload, data);
+    return settled(who, upload.id);
+  };
+  const post = (who, conversation, uploadIds, extra = {}) =>
+    media.send(who.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      uploadIds,
+      caption: '',
+      ...extra,
+    });
+  const bytesOf = async (who, message, index = 0, variant = 'content') => {
+    const file = await media.file(
+      who.principal,
+      message.id,
+      message.attachments[index].id,
+      variant,
+    );
+    const pieces = [];
+    for await (const piece of file.stream(0, file.size)) pieces.push(piece);
+    return { file, data: Buffer.concat(pieces) };
+  };
+  const objectsOf = async (messageId) =>
+    (
+      await admin.query('SELECT object_id FROM messenger.attachment WHERE message_id = $1', [
+        messageId,
+      ])
+    ).rows.map((row) => row.object_id);
+  const stored = (id) => existsSync(path.join(mediaDir, id));
+  const jpeg = (width = 800, height = 400) =>
+    sharp({ create: { width, height, channels: 3, background: '#2266aa' } })
+      .withExif({ IFD0: { Model: 'SecretPhoneModel' } })
+      .jpeg()
+      .toBuffer();
+
+  test('files arrive byte for byte; names, keys and bytes are sealed at rest; events stay private', async () => {
+    const { a, b, conversation } = await people();
+    const file = Buffer.concat([pdf(5 * 1024 * 1024), Buffer.from('UNIQUE-CONTENT-MARKER %%EOF')]);
+    const upload = await ready(a, conversation, 'FILE', 'Պայմանագիր.pdf', file);
+    assert.equal(upload.state, 'ready');
+    assert.deepEqual(upload.file, {
+      kind: 'file',
+      name: 'Պայմանագիր.pdf',
+      mimeType: 'application/pdf',
+      size: file.length,
+      width: null,
+      height: null,
+      durationMs: null,
+      thumbnail: false,
+      animated: false,
+    });
+    const archive = zip({ 'a.txt': 'hello', '../evil.txt': 'x' });
+    const second = await ready(a, conversation, 'FILE', 'src.zip', archive);
+    const { message, created } = await post(a, conversation, [second.id, upload.id], {
+      caption: 'Երկու ֆայլ',
+    });
+    assert.ok(created);
+    assert.equal(message.kind, 'media');
+    assert.equal(message.text, 'Երկու ֆայլ');
+    const [seen] = (await messenger.history(b.principal, conversation.id, { limit: 10 })).items;
+    assert.deepEqual(
+      seen.attachments.map((item) => item.name),
+      ['src.zip', 'Պայմանագիր.pdf'],
+    );
+    const got = await bytesOf(b, seen, 1);
+    assert.ok(got.data.equals(file));
+    assert.equal(got.file.mimeType, 'application/octet-stream');
+    assert.equal(got.file.sha256, createHash('sha256').update(file).digest('base64'));
+    assert.ok((await bytesOf(b, seen, 0)).data.equals(archive));
+
+    for (const id of await objectsOf(message.id))
+      for (const name of readdirSync(path.join(mediaDir, id)))
+        assert.ok(
+          !readFileSync(path.join(mediaDir, id, name)).includes('UNIQUE-CONTENT-MARKER'),
+          'bytes are encrypted',
+        );
+    const { rows } = await admin.query(
+      `SELECT row_to_json(o)::text AS row FROM messenger.media_object o WHERE conversation_id = $1
+       UNION ALL SELECT payload::text FROM messenger.outbox_event WHERE aggregate_id = $2`,
+      [conversation.id, upload.id],
+    );
+    for (const { row } of rows) assert.ok(!/Պայմանագիր|src\.zip|\.pdf/.test(row));
+
+    events.length = 0;
+    const relay = new OutboxRelay(store, messenger, sink, undefined, (accountId, id) =>
+      media.uploadFor(accountId, id),
+    );
+    while ((await relay.flush()) > 0);
+    const updates = events.filter((event) => event.event === 'upload.updated');
+    assert.ok(updates.some((event) => event.payload.upload.id === upload.id));
+    assert.ok(updates.every((event) => event.accountId !== b.principal.accountId));
+    const live = events.find(
+      (event) => event.event === 'message.created' && event.accountId === b.principal.accountId,
+    );
+    assert.equal(live.payload.message.attachments.length, 2);
+    assert.ok(!JSON.stringify(events).includes(mediaDir));
+    assert.ok(!JSON.stringify(audit).includes('Պայմանագիր'));
+  });
+
+  test('a photo is written anew without its metadata, and its original is gone', async () => {
+    const { a, b, conversation } = await people();
+    const input = await jpeg();
+    const upload = await ready(a, conversation, 'IMAGE', 'IMG_1.png', input);
+    assert.equal(upload.file.mimeType, 'image/jpeg');
+    assert.equal(upload.file.name, 'IMG_1.jpg');
+    const { message } = await post(a, conversation, [upload.id]);
+    const [object] = await objectsOf(message.id);
+    assert.deepEqual(readdirSync(path.join(mediaDir, object)).sort(), ['display.0', 'thumbnail.0']);
+    for (const variant of ['content', 'thumbnail']) {
+      const { data } = await bytesOf(b, message, 0, variant);
+      assert.ok(!data.includes('SecretPhoneModel'));
+      assert.equal((await sharp(data).metadata()).exif, undefined);
+    }
+    // As a file it stays exactly what it was.
+    const asFile = await ready(a, conversation, 'FILE', 'IMG_1.jpg', input);
+    const sent = await post(a, conversation, [asFile.id]);
+    assert.ok((await bytesOf(b, sent.message)).data.equals(input));
+  });
+
+  test('a video keeps its picture and length but not its place; ranges match', async () => {
+    const { a, b, conversation } = await people();
+    const input = mp4({ place: '+40.1872+044.5152/', media: 300_000 });
+    const { upload } = await begin(a, conversation, 'VIDEO', 'clip.mp4', input);
+    await media.poster(a.principal, upload.id, await jpeg(640, 360));
+    await send(a, upload, input);
+    const done = await settled(a, upload.id);
+    assert.deepEqual(
+      [done.state, done.file.width, done.file.height, done.file.durationMs, done.file.thumbnail],
+      ['ready', 640, 360, 2500, true],
+    );
+    const { message } = await post(a, conversation, [upload.id]);
+    const { file, data } = await bytesOf(b, message);
+    assert.equal(data.length, input.length);
+    assert.ok(!data.includes('+40.1872'));
+    assert.equal(file.mimeType, 'video/mp4');
+    assert.equal(file.sha256, createHash('sha256').update(data).digest('base64'));
+    const pieces = [];
+    for await (const piece of file.stream(70_000, 140_001)) pieces.push(piece);
+    assert.ok(Buffer.concat(pieces).equals(data.subarray(70_000, 140_001)));
+    const { data: poster } = await bytesOf(b, message, 0, 'thumbnail');
+    assert.equal((await sharp(poster).metadata()).format, 'webp');
+  });
+
+  test('dangerous, disguised, damaged and too large files are refused and leave nothing', async () => {
+    const { a, conversation } = await people();
+    const invalid = (reason) => is('VALIDATION_FAILED', reason);
+    const any = Buffer.alloc(10);
+    for (const name of ['run.exe', 'bill.exe.pdf', 'x.html', 'x.svg', 'noextension', '..'])
+      await assert.rejects(begin(a, conversation, 'FILE', name, any), invalid('UNSUPPORTED_TYPE'));
+    await assert.rejects(
+      begin(a, conversation, 'IMAGE', 'a.jpg', { length: mediaLimits.maxBytes.IMAGE + 1 }),
+      invalid('FILE_TOO_LARGE'),
+    );
+    const firstPart = async (kind, name, data, reason) => {
+      const { upload } = await begin(a, conversation, kind, name, data);
+      await assert.rejects(media.part(a.principal, upload.id, 0, sha(data), data), invalid(reason));
+      assert.equal((await media.status(a.principal, upload.id)).state, 'failed');
+      assert.ok(!stored(upload.id));
+    };
+    await firstPart('FILE', 'a.pdf', Buffer.from('MZ\x90\0\x03\0\0\0\0\0'), 'UNSUPPORTED_TYPE');
+    await firstPart('IMAGE', 'a.png', Buffer.from('<svg onload="alert(1)"/>'), 'TYPE_MISMATCH');
+    const later = async (kind, name, data, failure) => {
+      const view = await ready(a, conversation, kind, name, data);
+      assert.deepEqual([view.state, view.failure, view.file], ['failed', failure, null]);
+      assert.ok(!stored(view.id));
+      const { rows } = await admin.query(
+        'SELECT ciphertext, wrapped_key, purged_at FROM messenger.media_object WHERE id = $1',
+        [view.id],
+      );
+      assert.deepEqual([rows[0].ciphertext, rows[0].wrapped_key], [null, null]);
+      await assert.rejects(
+        post(a, conversation, [view.id]),
+        is('STATE_CONFLICT', 'UPLOAD_NOT_READY'),
+      );
+    };
+    const photo = await jpeg();
+    await later('IMAGE', 'half.jpg', photo.subarray(0, photo.length / 2), 'DAMAGED_FILE');
+    await later('VIDEO', 'cut.mp4', mp4().subarray(0, 300), 'DAMAGED_FILE');
+    await later('VIDEO', 'sound.mp4', mp4({ handler: 'soun', codec: 'mp4a' }), 'TYPE_MISMATCH');
+    await later('FILE', 'fake.docx', zip({ 'a.txt': 'x' }), 'DAMAGED_FILE');
+  });
+
+  test('a file the scanner reports is quarantined: nobody can send or read it', async () => {
+    const { a, b, conversation } = await people();
+    const view = await ready(a, conversation, 'FILE', 'note.txt', eicar());
+    assert.deepEqual([view.state, view.failure], ['quarantined', 'UNSAFE_FILE']);
+    assert.ok(!stored(view.id));
+    await assert.rejects(
+      post(a, conversation, [view.id]),
+      is('STATE_CONFLICT', 'UPLOAD_NOT_READY'),
+    );
+    await assert.rejects(media.status(b.principal, view.id), is('NOT_FOUND'));
+    const { rows } = await admin.query(
+      'SELECT scan_state FROM messenger.media_object WHERE id = $1',
+      [view.id],
+    );
+    assert.equal(rows[0].scan_state, 'INFECTED');
+    // Even a row forced to look ready is refused by the database itself.
+    await assert.rejects(
+      admin.query(
+        `UPDATE messenger.media_object SET state = 'READY', ciphertext = 'x', wrapped_key = 'x',
+                key_id = 'x' WHERE id = $1`,
+        [view.id],
+      ),
+      /media_object_ready/,
+    );
+    assert.ok(audit.some((e) => e.event === 'media.quarantined' && e.objectId === view.id));
+  });
+
+  test('without a verdict from the scanner nothing becomes usable (fails closed)', async () => {
+    const { a, conversation } = await people();
+    const usual = media;
+    let calls = 0;
+    media = make({
+      scanner: {
+        name: 'broken',
+        detectsMalware: true,
+        scan: async () => {
+          calls += 1;
+          throw new Error('scanner is down');
+        },
+      },
+    });
+    try {
+      const { upload } = await begin(a, conversation, 'FILE', 'a.txt', Buffer.from('hello'));
+      await send(a, upload, Buffer.from('hello'));
+      const view = await settled(a, upload.id);
+      assert.deepEqual([view.state, view.failure], ['failed', 'SCAN_UNAVAILABLE']);
+      assert.equal(calls, 3);
+      // "Clean" without reading the file is no verdict either.
+      media.stop();
+      media = make({ scanner: { name: 'lazy', detectsMalware: true, scan: async () => 'clean' } });
+      const lazy = await begin(a, conversation, 'FILE', 'b.txt', Buffer.from('hello'));
+      await send(a, lazy.upload, Buffer.from('hello'));
+      assert.equal((await settled(a, lazy.upload.id)).failure, 'SCAN_UNAVAILABLE');
+    } finally {
+      media.stop();
+      media = usual;
+      messenger.mediaReleased = (ids) => void media.purge(ids);
+    }
+  });
+
+  test('uploads repeat safely, continue after a break, and arrive whole', async () => {
+    const { a, conversation } = await people();
+    const data = Buffer.concat([pdf(), Buffer.alloc(mediaLimits.partBytes + 500, 37)]);
+    const input = {
+      clientUploadId: randomUUID(),
+      kind: 'FILE',
+      name: 'big.pdf',
+      size: data.length,
+    };
+    const first = await media.start(a.principal, conversation.id, input);
+    const again = await media.start(a.principal, conversation.id, input);
+    assert.deepEqual([first.created, again.created], [true, false]);
+    assert.equal(first.upload.id, again.upload.id);
+    await assert.rejects(
+      media.start(a.principal, conversation.id, { ...input, size: 5 }),
+      is('STATE_CONFLICT', 'IDEMPOTENCY_MISMATCH'),
+    );
+    const id = first.upload.id;
+    const one = data.subarray(0, mediaLimits.partBytes);
+    const two = data.subarray(mediaLimits.partBytes);
+    const part = (n, bytes, hash = sha(bytes)) => media.part(a.principal, id, n, hash, bytes);
+    await assert.rejects(part(1, two), is('STATE_CONFLICT', 'PART_OUT_OF_ORDER'));
+    await assert.rejects(part(0, one, sha(two)), is('VALIDATION_FAILED', 'DAMAGED_PART'));
+    await assert.rejects(part(0, two), is('VALIDATION_FAILED', 'WRONG_PART'));
+    await Promise.all([part(0, one), part(0, one)]);
+    await assert.rejects(
+      media.complete(a.principal, id),
+      is('STATE_CONFLICT', 'UPLOAD_INCOMPLETE'),
+    );
+    // The answer was lost: the client asks where to continue.
+    assert.equal((await media.status(a.principal, id)).receivedParts, 1);
+    assert.equal((await part(0, one)).receivedParts, 1);
+    await part(1, two);
+    await Promise.all([media.complete(a.principal, id), media.complete(a.principal, id)]);
+    assert.equal((await settled(a, id)).state, 'ready');
+    assert.equal((await media.complete(a.principal, id)).state, 'ready');
+
+    const message = { clientMessageId: randomUUID(), uploadIds: [id], caption: 'x' };
+    const sent = await Promise.all(
+      [1, 2, 3].map(() => media.send(a.principal, conversation.id, message)),
+    );
+    assert.equal(new Set(sent.map((result) => result.message.id)).size, 1);
+    assert.equal(sent.filter((result) => result.created).length, 1);
+    assert.equal((await objectsOf(sent[0].message.id)).length, 1);
+    await assert.rejects(post(a, conversation, [id]), is('STATE_CONFLICT', 'UPLOAD_USED'));
+    await assert.rejects(media.cancel(a.principal, id), is('STATE_CONFLICT', 'UPLOAD_USED'));
+  });
+
+  test('outsiders, the other member before sending, and a block get nothing', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const text = Buffer.from('private words');
+    const upload = await ready(a, conversation, 'FILE', 'a.txt', text);
+    const gone = is('NOT_FOUND');
+    for (const other of [b, outsider]) {
+      await assert.rejects(media.status(other.principal, upload.id), gone);
+      await assert.rejects(media.cancel(other.principal, upload.id), gone);
+      await assert.rejects(media.complete(other.principal, upload.id), gone);
+      await assert.rejects(media.part(other.principal, upload.id, 0, sha(text), text), gone);
+    }
+    await assert.rejects(post(b, conversation, [upload.id]), gone);
+    await assert.rejects(begin(outsider, conversation, 'FILE', 'a.txt', text), gone);
+    // An upload belongs to the conversation it was made for.
+    const elsewhere = await messenger.openPrivate(a.principal, outsider.principal.accountId);
+    await assert.rejects(post(a, elsewhere, [upload.id]), gone);
+
+    const { message } = await post(a, conversation, [upload.id]);
+    const [attachment] = message.attachments;
+    const read = (who, messageId = message.id, id = attachment.id) =>
+      media.file(who.principal, messageId, id, 'content');
+    await assert.rejects(read(outsider), gone);
+    await assert.rejects(read(b, message.id, randomUUID()), gone);
+    // Another message's id does not open this attachment.
+    const other = await messenger.send(b.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'hi',
+    });
+    await assert.rejects(read(b, other.message.id), gone);
+    await assert.rejects(media.file(b.principal, message.id, attachment.id, 'thumbnail'), gone);
+    await assert.rejects(
+      media.gallery(outsider.principal, conversation.id, { type: 'files' }),
+      gone,
+    );
+
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    const cannot = is('FORBIDDEN', 'CANNOT_MESSAGE');
+    await assert.rejects(begin(a, conversation, 'FILE', 'b.txt', text), cannot);
+    await assert.rejects(begin(b, conversation, 'FILE', 'b.txt', text), cannot);
+    await messenger.setBlock(b.principal, a.principal.accountId, false);
+    const late = await ready(a, conversation, 'FILE', 'c.txt', text);
+    await messenger.setBlock(b.principal, a.principal.accountId, true);
+    await assert.rejects(post(a, conversation, [late.id]), cannot);
+  });
+
+  test('forwarded files outlive the original; the last reference takes the bytes with it', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const text = Buffer.from('shared bytes');
+    const uploads = [
+      await ready(a, conversation, 'FILE', 'one.txt', text),
+      await ready(a, conversation, 'FILE', 'two.txt', text),
+    ];
+    const { message } = await post(
+      a,
+      conversation,
+      uploads.map((u) => u.id),
+      { caption: 'caption' },
+    );
+    const target = await messenger.openPrivate(b.principal, outsider.principal.accountId);
+    const clientMessageId = randomUUID();
+    const forward = () =>
+      interactions.forward(b.principal, {
+        messages: [{ messageId: message.id, clientMessageId }],
+        conversationIds: [target.id],
+      });
+    const [{ messages }] = (await forward()).results;
+    assert.equal((await forward()).results[0].messages[0].id, messages[0].id);
+    const [copy] = messages;
+    assert.deepEqual(
+      [copy.kind, copy.text, copy.forwardHops, copy.attachments.map((x) => x.name)],
+      ['media', 'caption', 1, ['one.txt', 'two.txt']],
+    );
+    assert.ok(!JSON.stringify(copy).includes(message.id));
+    assert.ok(!JSON.stringify(copy).includes(a.principal.accountId));
+    assert.notEqual(copy.attachments[0].id, message.attachments[0].id);
+    const objects = await objectsOf(message.id);
+    assert.deepEqual((await objectsOf(copy.id)).sort(), [...objects].sort(), 'no bytes copied');
+
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    await assert.rejects(
+      media.file(b.principal, message.id, message.attachments[0].id, 'content'),
+      is('NOT_FOUND'),
+    );
+    assert.ok((await bytesOf(outsider, copy)).data.equals(text));
+    await messenger.remove(b.principal, [copy.id], 'everyone');
+    for (let i = 0; i < 100 && objects.some(stored); i++) await sleep(20);
+    assert.ok(!objects.some(stored));
+    const { rows } = await admin.query(
+      'SELECT state, wrapped_key FROM messenger.media_object WHERE id = ANY($1)',
+      [objects],
+    );
+    assert.deepEqual(rows, Array(2).fill({ state: 'DELETED', wrapped_key: null }));
+  });
+
+  test('forwarding while the original is deleted: the file stays or nothing was sent', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const target = await messenger.openPrivate(b.principal, outsider.principal.accountId);
+    for (let round = 0; round < 8; round++) {
+      const text = Buffer.from(`round ${round}`);
+      const upload = await ready(a, conversation, 'FILE', 'r.txt', text);
+      const { message } = await post(a, conversation, [upload.id]);
+      const [forwarded] = await Promise.allSettled([
+        interactions.forward(b.principal, {
+          messages: [{ messageId: message.id, clientMessageId: randomUUID() }],
+          conversationIds: [target.id],
+        }),
+        messenger.remove(a.principal, [message.id], 'everyone'),
+      ]);
+      const result = forwarded.status === 'fulfilled' ? forwarded.value.results[0] : null;
+      if (result?.ok) assert.ok((await bytesOf(outsider, result.messages[0])).data.equals(text));
+    }
+  });
+
+  test('a voice message is forwarded as its own copy', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const audio = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(500, 9)]);
+    const { message } = await messenger.sendVoice(a.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      durationMs: 1200,
+      waveform: Buffer.from([1, 2, 3]).toString('base64url'),
+      contentType: 'audio/webm',
+      audio,
+    });
+    const target = await messenger.openPrivate(b.principal, outsider.principal.accountId);
+    const input = {
+      messages: [{ messageId: message.id, clientMessageId: randomUUID() }],
+      conversationIds: [target.id],
+    };
+    const [{ messages }] = (await interactions.forward(b.principal, input)).results;
+    assert.equal(
+      (await interactions.forward(b.principal, input)).results[0].messages[0].id,
+      messages[0].id,
+    );
+    assert.deepEqual([messages[0].kind, messages[0].forwardHops], ['voice', 1]);
+    assert.deepEqual(messages[0].voice, message.voice);
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    assert.ok((await messenger.voiceAudio(outsider.principal, messages[0].id)).data.equals(audio));
+  });
+
+  test('replies, reactions, pins, caption edits and caption search work on media', async () => {
+    const { a, b, conversation } = await people();
+    const word = `կապույտ${unique()}`;
+    const upload = await ready(a, conversation, 'IMAGE', 'a.jpg', await jpeg());
+    const { message } = await post(a, conversation, [upload.id], { caption: word });
+    const reply = await messenger.send(b.principal, conversation.id, {
+      clientMessageId: randomUUID(),
+      text: 'nice',
+      replyToMessageId: message.id,
+    });
+    assert.equal(reply.message.reply.kind, 'media');
+    assert.equal(reply.message.reply.excerpt, word);
+    assert.equal(reply.message.reply.attachment.kind, 'image');
+    const reacted = await interactions.react(b.principal, message.id, '👍');
+    assert.equal(reacted.message.attachments.length, 1);
+    await interactions.pin(b.principal, message.id, true);
+    const pins = await interactions.pins(a.principal, conversation.id);
+    assert.equal(pins.items[0].message.attachments[0].name, 'a.jpg');
+    const edited = await messenger.edit(a.principal, message.id, {
+      text: `${word} երկնքի տակ`,
+      expectedRevision: 1,
+    });
+    assert.equal(edited.attachments.length, 1);
+    const found = await interactions.search(b.principal, { q: word });
+    assert.deepEqual(
+      found.items.map((item) => item.id),
+      [message.id],
+    );
+    // An empty edit removes a caption but never empties a text message.
+    const uncaptioned = await messenger.edit(a.principal, message.id, {
+      text: '',
+      expectedRevision: 2,
+    });
+    assert.ok(!uncaptioned.text);
+    assert.equal(uncaptioned.attachments.length, 1);
+    await assert.rejects(
+      messenger.edit(b.principal, reply.message.id, { text: '', expectedRevision: 1 }),
+      is('VALIDATION_FAILED'),
+    );
+    await messenger.remove(a.principal, [message.id], 'everyone');
+    const after = (await messenger.history(b.principal, conversation.id, { limit: 10 })).items;
+    assert.deepEqual([after[0].state, after[0].attachments], ['DELETED', []]);
+    assert.equal(after[1].reply.attachment, null);
+  });
+
+  test('the gallery sorts, pages, searches, and follows deletions and clearing', async () => {
+    const { a, b, conversation } = await people();
+    const names = [];
+    const messages = [];
+    for (let i = 0; i < 5; i++) {
+      const uploads = [];
+      for (let j = 0; j < 9; j++) {
+        // The account's rate limit is for people, not for this loop.
+        if (j === 0) await redis.flushdb();
+        const name = `file-${i}-${j}.txt`;
+        names.push([i, j, name]);
+        uploads.push((await ready(a, conversation, 'FILE', name, Buffer.from(name))).id);
+      }
+      messages.push((await post(a, conversation, uploads)).message);
+    }
+    const expected = [...names].sort((x, y) => y[0] - x[0] || x[1] - y[1]).map((x) => x[2]);
+    const page = await media.gallery(b.principal, conversation.id, { type: 'files' });
+    assert.equal(page.items.length, galleryLimits.items);
+    const rest = await media.gallery(b.principal, conversation.id, {
+      type: 'files',
+      cursor: page.nextCursor,
+    });
+    assert.equal(rest.nextCursor, null);
+    assert.deepEqual(
+      [...page.items, ...rest.items].map((item) => item.attachment.name),
+      expected,
+    );
+    const search = await media.gallery(b.principal, conversation.id, {
+      type: 'files',
+      q: 'FILE-3-',
+    });
+    assert.equal(search.items.length, 9);
+    for (const type of ['photos', 'videos', 'audio', 'voice'])
+      assert.deepEqual(await media.gallery(b.principal, conversation.id, { type }), {
+        items: [],
+        nextCursor: null,
+      });
+    await messenger.remove(a.principal, [messages[4].id], 'everyone');
+    await messenger.remove(b.principal, [messages[3].id], 'me');
+    const count = async (who) =>
+      (await media.gallery(who.principal, conversation.id, { type: 'files' })).items.length;
+    assert.deepEqual([await count(a), await count(b)], [36, 27]);
+    await interactions.clear(b.principal, conversation.id);
+    assert.deepEqual([await count(a), await count(b)], [36, 0]);
+    await assert.rejects(
+      media.file(b.principal, messages[0].id, messages[0].attachments[0].id, 'content'),
+      is('NOT_FOUND'),
+    );
+  });
+
+  test('audio files are their own kind with a real duration', async () => {
+    const { a, b, conversation } = await people();
+    const input = wav({ seconds: 2 });
+    const upload = await ready(a, conversation, 'AUDIO', 'song.wav', input);
+    assert.deepEqual(
+      [upload.file.kind, upload.file.mimeType, upload.file.durationMs],
+      ['audio', 'audio/wav', 2000],
+    );
+    const { message } = await post(a, conversation, [upload.id]);
+    assert.equal(message.voice, null);
+    const { items } = await media.gallery(b.principal, conversation.id, { type: 'audio' });
+    assert.equal(items.length, 1);
+  });
+
+  test('abandoned uploads expire, crashes are finished, orphans are removed, limits hold', async () => {
+    const { a, conversation } = await people();
+    const text = Buffer.from('left behind');
+    const half = (await begin(a, conversation, 'FILE', 'a.txt', text)).upload;
+    await media.part(a.principal, half.id, 0, sha(text), text);
+    const sent = await ready(a, conversation, 'FILE', 'b.txt', text);
+    const { message } = await post(a, conversation, [sent.id]);
+    const cancelled = (await begin(a, conversation, 'FILE', 'c.txt', text)).upload;
+    await media.part(a.principal, cancelled.id, 0, sha(text), text);
+    await media.cancel(a.principal, cancelled.id);
+    await media.cancel(a.principal, cancelled.id);
+    assert.ok(!stored(cancelled.id));
+    await assert.rejects(
+      media.part(a.principal, cancelled.id, 0, sha(text), text),
+      is('STATE_CONFLICT', 'UPLOAD_CLOSED'),
+    );
+
+    // Left in the middle of processing by a crashed instance, with an expired lease.
+    const crashed = (await begin(a, conversation, 'FILE', 'd.txt', text)).upload;
+    await media.part(a.principal, crashed.id, 0, sha(text), text);
+    await admin.query(
+      `UPDATE messenger.media_object SET state = 'PROCESSING', scan_state = 'CLEAN', attempts = 1,
+              claimed_until = now() - interval '1 second' WHERE id = $1`,
+      [crashed.id],
+    );
+    media.kick();
+    assert.equal((await settled(a, crashed.id)).state, 'ready');
+
+    const orphan = randomUUID();
+    await storage.create({ object: orphan, variant: 'original', part: 0 }, text);
+    const later = new Date(Date.now() + 25 * 3_600_000);
+    const swept = await media.sweep(later);
+    assert.ok(swept.expired >= 2 && swept.orphans >= 1);
+    assert.ok(!stored(orphan) && !stored(half.id) && !stored(crashed.id));
+    assert.equal((await media.status(a.principal, half.id)).state, 'expired');
+    assert.ok((await bytesOf(a, message)).data.equals(text), 'sent files never expire');
+
+    const usual = media;
+    media = make({ quotaBytes: 1000 });
+    try {
+      await assert.rejects(
+        begin(a, conversation, 'FILE', 'e.txt', { length: 995 }),
+        is('STATE_CONFLICT', 'STORAGE_FULL'),
+      );
+      const many = await Promise.allSettled(
+        Array.from({ length: mediaLimits.openUploads + 5 }, () =>
+          begin(a, conversation, 'FILE', 'f.txt', { length: 1 }),
+        ),
+      );
+      assert.equal(
+        many.filter((result) => result.status === 'fulfilled').length,
+        mediaLimits.openUploads,
+      );
+    } finally {
+      media = usual;
+      messenger.mediaReleased = (ids) => void media.purge(ids);
+    }
+  });
+
+  test('the HTTP answer is a safe download, with ranges and no caching', async () => {
+    const { a, b, outsider, conversation } = await people();
+    const text = Buffer.from('0123456789');
+    const upload = await ready(a, conversation, 'FILE', 'Ձմեռ.txt', text);
+    const { message } = await post(a, conversation, [upload.id]);
+    const controller = new MessengerController(
+      access,
+      messenger,
+      null,
+      { kick: async () => {} },
+      messenger.limits,
+      interactions,
+      null,
+      media,
+    );
+    const get = async (who, range, variant = 'content') => {
+      const { req } = http(who.token);
+      if (range) req.headers.range = range;
+      const headers = new Map();
+      const chunks = [];
+      const res = new Writable({
+        write(chunk, _encoding, done) {
+          chunks.push(chunk);
+          done();
+        },
+      });
+      Object.assign(res, {
+        locals: {},
+        statusCode: 200,
+        setHeader: (name, value) => {
+          headers.set(name.toLowerCase(), value);
+          return res;
+        },
+        getHeader: (name) => headers.get(name.toLowerCase()),
+        status: (code) => {
+          res.statusCode = code;
+          return res;
+        },
+      });
+      await controller.attachment(req, res, message.id, message.attachments[0].id, variant, {});
+      return { status: res.statusCode, headers, body: Buffer.concat(chunks).toString() };
+    };
+    const whole = await get(b);
+    assert.deepEqual([whole.status, whole.body], [200, '0123456789']);
+    assert.equal(whole.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(whole.headers.get('cache-control'), 'private, no-store');
+    assert.match(whole.headers.get('content-disposition'), /^attachment; /);
+    assert.match(whole.headers.get('content-security-policy'), /sandbox/);
+    const part = await get(b, 'bytes=2-4');
+    assert.deepEqual(
+      [part.status, part.body, part.headers.get('content-range')],
+      [206, '234', 'bytes 2-4/10'],
+    );
+    assert.equal((await get(b, 'bytes=50-')).status, 416);
+    await assert.rejects(get(outsider), is('NOT_FOUND'));
+    await assert.rejects(get(outsider, 'bytes=0-1'), is('NOT_FOUND'));
+    await assert.rejects(get({ token: 'nobody' }), is('UNAUTHENTICATED'));
+    await assert.rejects(get(b, undefined, '../content'), is('VALIDATION_FAILED'));
   });
 });

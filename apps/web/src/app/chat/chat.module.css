@@ -837,6 +837,8 @@
 }
 
 .messages {
+  /* Contains the hidden labels of its messages, or they would make the panel itself scroll. */
+  position: relative;
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2413,4 +2415,858 @@
 
 .message[data-mine] .callEntry svg {
   color: currentColor;
+}
+
+/*
+ * Private messaging completion (MA-DEC-037): quotes, reactions, pins, selection, search,
+ * menus in the top layer and the dialogs around them. Nothing here changes a chat that uses
+ * none of it.
+ */
+
+.messagesFrame {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.messages > .empty {
+  margin-inline: auto;
+}
+
+/* The list keeps the reader's place itself (message-list.tsx). */
+.messages[data-anchored] {
+  overflow-anchor: none;
+}
+
+.message:focus {
+  outline: none;
+}
+
+.message:focus-visible .bubble {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.message[data-flash] .bubble {
+  animation: found 2s ease-out;
+}
+
+@keyframes found {
+  0%,
+  45% {
+    box-shadow:
+      0 0 0 3px var(--focus),
+      0 0 1.5rem var(--glow);
+  }
+}
+
+.text mark,
+.itemPreview mark {
+  border-radius: 0.2rem;
+  color: #0c1f45;
+  background: #ffd75e;
+}
+
+.forwarded {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-style: italic;
+}
+
+.forwarded svg,
+.pinnedMark svg,
+.itemState svg {
+  inline-size: 0.9375rem;
+  block-size: 0.9375rem;
+}
+
+.message[data-mine] .forwarded {
+  color: inherit;
+}
+
+.quote {
+  display: grid;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 0.375rem 0.625rem !important;
+  border-inline-start: 3px solid var(--accent) !important;
+  border-radius: 0.5rem;
+  background: light-dark(#1b62e414, #ffffff14) !important;
+  font-size: 0.875rem;
+  text-align: start;
+}
+
+.message[data-mine] .quote {
+  border-color: #ffffff !important;
+  background: #0b2f7a66 !important;
+}
+
+.quoteAuthor {
+  display: flex;
+  gap: 0.5rem;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.message[data-mine] .quoteAuthor {
+  color: inherit;
+}
+
+.quoteText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinnedMark {
+  display: grid;
+}
+
+.messageReactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.messageReactions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-block-size: 1.75rem;
+  padding-inline: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 99rem;
+  color: var(--ink);
+  background: var(--raised);
+  font-size: 0.875rem;
+  animation: pop 160ms ease-out;
+}
+
+.messageReactions button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.messageReactions button:hover {
+  border-color: var(--line-strong);
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+  }
+}
+
+.unreadDivider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.unreadDivider::before,
+.unreadDivider::after {
+  flex: 1;
+  border-block-start: 1px solid var(--accent);
+  content: '';
+  opacity: 0.5;
+}
+
+.toLatest {
+  position: absolute;
+  z-index: 4;
+  inset-block-end: 0.75rem;
+  inset-inline-end: clamp(0.75rem, 3vw, 1.5rem);
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 50%;
+  background: var(--panel-solid) !important;
+  box-shadow: 0 0.5rem 1.5rem light-dark(#1d3d7033, #00000080);
+}
+
+.toLatest .unread {
+  position: absolute;
+  inset-block-start: -0.5rem;
+}
+
+/* Selecting several messages */
+
+.message[data-selecting] {
+  cursor: pointer;
+  border-radius: 1rem;
+}
+
+.message[data-selected] {
+  background: light-dark(#1b62e41f, #2f7bff2e);
+}
+
+.message[data-selecting] .bubble {
+  pointer-events: none;
+}
+
+.selectBox {
+  flex: none;
+  align-self: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0.25rem;
+  accent-color: var(--accent-fill);
+}
+
+.message[data-mine] .selectBox {
+  margin-inline-end: auto;
+}
+
+.selectionBar {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 clamp(0.75rem, 2vw, 1.25rem) 1rem;
+  padding: 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 1.5rem;
+  background: var(--raised);
+}
+
+.selectionBar p {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  font-weight: 600;
+}
+
+.selectionBar small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.selectionBar button:not(.composerTool) {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  justify-content: center;
+  padding-inline: 0.75rem;
+  border-radius: 99rem;
+  font-size: 0.9375rem;
+}
+
+.selectionBar button:hover:not(:disabled) {
+  background: var(--panel);
+}
+
+.selectionBar button[data-danger],
+.menuItem[data-danger] {
+  color: light-dark(#b3261e, #ff9b93);
+}
+
+.app :is(.selectionBar, .searchBar, .dialogActions) button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Search inside a chat, and the pinned messages */
+
+.searchBar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.searchBar .sidebarSearch {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.searchStatus {
+  margin: 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.pinnedBar {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.25rem 0.75rem 0.25rem 1.25rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.pinnedBar > svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--accent);
+}
+
+.pinnedText {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  align-content: center;
+  font-size: 0.875rem;
+  text-align: start;
+}
+
+.pinnedAll {
+  flex: none;
+  min-block-size: 2.75rem;
+  padding-inline: 0.5rem !important;
+  color: var(--accent) !important;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.replying {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0 clamp(0.75rem, 2vw, 1.25rem) 0.375rem;
+  padding-inline-start: 0.625rem;
+  border-inline-start: 3px solid var(--accent);
+  font-size: 0.875rem;
+}
+
+.replying > svg {
+  color: var(--accent);
+}
+
+.replying p {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.replying button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+/* Menus in the top layer: beside their control on desktop, a bottom sheet on phones. */
+
+.floatingMenu {
+  position: fixed;
+  inset: auto;
+  gap: 0.125rem;
+  inline-size: max-content;
+  min-inline-size: 12.5rem;
+  max-inline-size: calc(100vw - 1rem);
+  max-block-size: calc(100dvh - 1rem);
+  margin: 0;
+  padding: 0.5rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--ink);
+  background: var(--panel-solid);
+  box-shadow: 0 1rem 2.5rem light-dark(#1d3d7033, #00000080);
+  font-size: 1rem;
+  font-style: normal;
+  text-align: start;
+}
+
+.floatingMenu:popover-open {
+  display: grid;
+  animation: menu-in 120ms ease-out;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+}
+
+.floatingMenu .menuItem {
+  padding-inline: 0.625rem;
+}
+
+.floatingMenu .menuItem svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.quickReactions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.125rem;
+  padding-block-end: 0.375rem;
+  margin-block-end: 0.25rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.quickReactions button {
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 50%;
+  font-size: 1.25rem;
+}
+
+.quickReactions button:hover,
+.quickReactions button[aria-pressed='true'] {
+  background: var(--raised);
+}
+
+.quickReactions button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.emojiPicker {
+  display: grid;
+  gap: 0.375rem;
+  inline-size: 21rem;
+  max-inline-size: 100%;
+}
+
+.emojiPicker .sidebarSearch {
+  margin: 0;
+}
+
+.emojiTabs {
+  display: flex;
+  justify-content: space-between;
+}
+
+.emojiTabs button,
+.emojiGrid button {
+  display: grid;
+  place-items: center;
+  block-size: 2.5rem;
+  border-radius: 0.625rem;
+  font-size: 1.375rem;
+}
+
+.emojiTabs button {
+  flex: 1;
+  font-size: 1.125rem;
+}
+
+.emojiTabs button[aria-pressed='true'] {
+  background: var(--raised);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.emojiGrid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-content: start;
+  block-size: 15rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.emojiGrid button:hover {
+  background: var(--raised);
+}
+
+.emojiState {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.emojiState:empty {
+  display: none;
+}
+
+.emojiPanel .moreEmoji {
+  grid-column: 1 / -1;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* Chat list: state icons, the row menu, the archive */
+
+.itemRow {
+  position: relative;
+}
+
+.itemState {
+  display: grid;
+  flex: none;
+  color: var(--muted);
+}
+
+.item[aria-current='page'] .itemState {
+  color: inherit;
+}
+
+.itemTop .itemName {
+  flex: 1;
+}
+
+.itemMenuButton {
+  position: absolute;
+  inset-block-start: 0.375rem;
+  inset-inline-end: 0.375rem;
+  display: grid;
+  place-items: center;
+  inline-size: 1.875rem;
+  block-size: 1.875rem;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--panel-solid) !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.itemMenuButton svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.itemMenuButton:focus-visible,
+.itemMenuButton[aria-expanded='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .itemRow:hover .itemMenuButton {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.unread[data-muted] {
+  color: light-dark(#ffffff, #0a1838);
+  background: light-dark(#4a5f80, #a8bcdb) !important;
+}
+
+.unread[data-marked] {
+  min-inline-size: 0.75rem;
+  block-size: 0.75rem;
+  padding: 0;
+}
+
+.totalUnread {
+  display: inline-grid;
+  margin-inline-start: 0.5rem;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
+
+.archiveRow {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: 2.75rem;
+  margin-inline: 0.75rem;
+  padding-inline: 0.75rem !important;
+  border-radius: 0.875rem;
+  color: var(--muted) !important;
+}
+
+.archiveRow:hover {
+  background: var(--raised);
+}
+
+.archiveRow span {
+  margin-inline-start: auto;
+}
+
+/* Dialogs */
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+
+.dialogActions > p {
+  flex: 1;
+}
+
+.secondaryButton,
+.dangerButton {
+  min-block-size: 2.75rem;
+  padding: 0 1.25rem !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 99rem;
+  font-weight: 600;
+}
+
+.secondaryButton:hover {
+  background: var(--raised);
+}
+
+.dangerButton {
+  border-color: transparent !important;
+  color: #ffffff !important;
+  background: #b3261e !important;
+}
+
+.dialogChoices {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+.choices,
+.pinsList,
+.settings {
+  display: grid;
+  gap: 0.25rem;
+  max-block-size: 20rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.choices label,
+.settings label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 3rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.875rem;
+  cursor: pointer;
+}
+
+.choices label:hover,
+.settings label:hover {
+  background: var(--raised);
+}
+
+.choices input {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  accent-color: var(--accent-fill);
+}
+
+.settings {
+  max-block-size: none;
+}
+
+.settings label > span {
+  display: grid;
+  flex: 1;
+}
+
+.settings small,
+.pinsList small {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.settings input {
+  position: relative;
+  flex: none;
+  inline-size: 2.75rem;
+  block-size: 1.5rem;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 99rem;
+  appearance: none;
+  background: var(--raised);
+  transition: background 140ms ease;
+}
+
+.settings input::before {
+  position: absolute;
+  inset-block-start: 0.1875rem;
+  inset-inline-start: 0.1875rem;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  background: var(--muted);
+  content: '';
+  transition: transform 140ms ease;
+}
+
+.settings input:checked {
+  border-color: transparent;
+  background: var(--accent-fill);
+}
+
+.settings input:checked::before {
+  background: #ffffff;
+  transform: translateX(1.25rem);
+}
+
+.pinsList li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.25rem 0.375rem 0.625rem;
+  border-radius: 0.875rem;
+}
+
+.pinsList li:hover {
+  background: var(--raised);
+}
+
+.pinsList time {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.facts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+}
+
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  text-align: end;
+}
+
+/* Touch: a long press opens the menu instead of selecting text or the system's callout. */
+@media (pointer: coarse) {
+  .bubble,
+  .item {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .bubble[data-pressing] {
+    transform: scale(0.98);
+    transition: transform 400ms ease;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .floatingMenu {
+    inset: auto 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+    inline-size: auto;
+    max-block-size: 80dvh;
+    border-radius: 1.25rem;
+    font-size: 1.0625rem;
+  }
+
+  .floatingMenu::backdrop {
+    background: #030a1d80;
+  }
+
+  .floatingMenu:popover-open {
+    animation-name: sheet-in;
+    animation-duration: 180ms;
+  }
+
+  .floatingMenu .menuItem {
+    min-block-size: 3rem;
+  }
+
+  .quickReactions button {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    font-size: 1.5rem;
+  }
+
+  .emojiPicker {
+    inline-size: 100%;
+  }
+
+  .selectionBar button:not(.composerTool) span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .pinnedBar {
+    padding-inline-start: 0.875rem;
+  }
+
+  .searchBar {
+    flex-wrap: wrap;
+    padding-inline: 0.5rem;
+  }
+
+  .searchBar .sidebarSearch {
+    flex-basis: 100%;
+  }
+
+  .searchStatus {
+    flex: 1;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(1.5rem);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floatingMenu:popover-open,
+  .messageReactions button {
+    animation: none;
+  }
+
+  .bubble[data-pressing] {
+    transform: none;
+  }
+
+  .settings input,
+  .settings input::before {
+    transition: none;
+  }
+
+  /* Still marked, without moving or fading. */
+  .message[data-flash] .bubble {
+    animation: none;
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+@media (forced-colors: active) {
+  .message[data-selected] .bubble,
+  .messageReactions button[aria-pressed='true'],
+  .quickReactions button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+
+  .settings input:checked {
+    background: Highlight;
+  }
 }

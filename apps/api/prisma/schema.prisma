@@ -63,6 +63,7 @@ model Account {
   challenges    VerificationChallenge[]
   consents      ConsentRecord[]
   pendingLinks  PendingLink[]
+  preference    AccountPreference?
 
   @@map("account")
   @@schema("identity")
@@ -239,6 +240,14 @@ model MessengerProfile {
   displayName  String    @map("display_name") @db.VarChar(64)
   discoverable Boolean   @default(true)
   showLastSeen Boolean   @default(true) @map("show_last_seen")
+  /// MA-DEC-037: whether contacts see this person online, typing and having read.
+  showOnline   Boolean   @default(true) @map("show_online")
+  showTyping   Boolean   @default(true) @map("show_typing")
+  readReceipts Boolean   @default(true) @map("read_receipts")
+  /// MA-DEC-039: EVERYONE or NOBODY (only people already in a chat with this person).
+  allowNewChats String   @default("EVERYONE") @map("allow_new_chats") @db.VarChar(12)
+  /// MA-DEC-039: EVERYONE, CONTACTS (people this person has written to) or NOBODY.
+  allowCalls   String    @default("EVERYONE") @map("allow_calls") @db.VarChar(12)
   lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz(3)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
@@ -254,10 +263,15 @@ model Conversation {
   lastSequence  BigInt               @default(0) @map("last_sequence")
   lastMessageAt DateTime?            @map("last_message_at") @db.Timestamptz(3)
   createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Counts edits, deletions and reactions: where a client's catch-up continues (MA-DEC-037).
+  changeSequence BigInt              @default(0) @map("change_sequence")
+  pinsVersion   Int                  @default(0) @map("pins_version")
+  pins          PinnedMessage[]
   members       ConversationMember[]
   messages      Message[]
   reports       MessengerReport[]
   calls         Call[]
+  mediaObjects  MediaObject[]
 
   @@map("conversation")
   @@schema("messenger")
@@ -269,6 +283,19 @@ model ConversationMember {
   joinedAt          DateTime     @default(now()) @map("joined_at") @db.Timestamptz(3)
   deliveredSequence BigInt       @default(0) @map("delivered_sequence")
   readSequence      BigInt       @default(0) @map("read_sequence")
+  /// What the other member is told was read (MA-DEC-037).
+  sharedReadSequence BigInt      @default(0) @map("shared_read_sequence")
+  clearedSequence   BigInt       @default(0) @map("cleared_sequence")
+  mutedUntil        DateTime?    @map("muted_until") @db.Timestamptz(3)
+  archivedAt        DateTime?    @map("archived_at") @db.Timestamptz(3)
+  pinnedAt          DateTime?    @map("pinned_at") @db.Timestamptz(3)
+  markedUnread      Boolean      @default(false) @map("marked_unread")
+  draftCiphertext   Bytes?       @map("draft_ciphertext")
+  draftWrappedKey   Bytes?       @map("draft_wrapped_key")
+  draftKeyId        String?      @map("draft_key_id") @db.VarChar(32)
+  draftRevision     Int          @default(0) @map("draft_revision")
+  draftReplyToId    String?      @map("draft_reply_to_id") @db.Uuid
+  draftUpdatedAt    DateTime?    @map("draft_updated_at") @db.Timestamptz(3)
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "conversation_member_conversation_id_fkey")
 
   @@id([conversationId, accountId])
@@ -294,8 +321,17 @@ model Message {
   editedAt        DateTime?         @map("edited_at") @db.Timestamptz(3)
   deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(3)
   conversation    Conversation      @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replyToId       String?           @map("reply_to_id") @db.Uuid
+  forwardHops     Int               @default(0) @map("forward_hops") @db.SmallInt
+  changeSequence  BigInt            @default(0) @map("change_sequence")
+  reactionVersion Int               @default(0) @map("reaction_version")
+  replyTo         Message?          @relation("reply", fields: [replyToId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replies         Message[]         @relation("reply")
   hiddenFor       MessageHidden[]
   reports         MessengerReport[]
+  reactions       MessageReaction[]
+  pins            PinnedMessage[]
+  attachments     Attachment[]
 
   @@unique([conversationId, sequence], map: "message_conversation_id_sequence_key")
   @@unique([conversationId, senderAccountId, clientMessageId], map: "message_conversation_id_sender_account_id_client_message_id_key")
@@ -329,6 +365,84 @@ model MessageHidden {
 
   @@id([messageId, accountId])
   @@map("message_hidden")
+  @@schema("messenger")
+}
+
+/// One sealed emoji per person per message (MA-DEC-037).
+model MessageReaction {
+  messageId  String   @map("message_id") @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  ciphertext Bytes
+  wrappedKey Bytes    @map("wrapped_key")
+  keyId      String   @map("key_id") @db.VarChar(32)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  message    Message  @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([messageId, accountId])
+  @@map("reaction")
+  @@schema("messenger")
+}
+
+/// Messages pinned for both members of a conversation (MA-DEC-037).
+model PinnedMessage {
+  conversationId    String       @map("conversation_id") @db.Uuid
+  messageId         String       @map("message_id") @db.Uuid
+  pinnedByAccountId String       @map("pinned_by_account_id") @db.Uuid
+  pinnedAt          DateTime     @default(now()) @map("pinned_at") @db.Timestamptz(3)
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message           Message      @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([conversationId, messageId])
+  @@map("pinned_message")
+  @@schema("messenger")
+}
+
+/// MA-DEC-038: encrypted bytes in private storage; several attachments may share one.
+model MediaObject {
+  id             String       @id @db.Uuid
+  ownerAccountId String       @map("owner_account_id") @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  clientUploadId String       @map("client_upload_id") @db.Uuid
+  kind           String       @db.VarChar(8)
+  state          String       @default("PENDING") @db.VarChar(12)
+  scanState      String       @default("PENDING") @map("scan_state") @db.VarChar(12)
+  failure        String?      @db.VarChar(32)
+  size           BigInt
+  receivedParts  Int          @default(0) @map("received_parts")
+  revision       Int          @default(1)
+  ciphertext     Bytes?
+  wrappedKey     Bytes?       @map("wrapped_key")
+  keyId          String?      @map("key_id") @db.VarChar(32)
+  attempts       Int          @default(0) @db.SmallInt
+  claimedUntil   DateTime?    @map("claimed_until") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
+  expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(3)
+  purgedAt       DateTime?    @map("purged_at") @db.Timestamptz(3)
+  attachments    Attachment[]
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([ownerAccountId, clientUploadId], map: "media_object_owner_client_upload_id_key")
+  @@index([ownerAccountId, state], map: "media_object_owner_state_idx")
+  @@map("media_object")
+  @@schema("messenger")
+}
+
+model Attachment {
+  id             String      @id @db.Uuid
+  messageId      String      @map("message_id") @db.Uuid
+  objectId       String      @map("object_id") @db.Uuid
+  conversationId String      @map("conversation_id") @db.Uuid
+  sequence       BigInt
+  kind           String      @db.VarChar(8)
+  position       Int         @db.SmallInt
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  message        Message     @relation(fields: [messageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  object         MediaObject @relation(fields: [objectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([messageId, position], map: "attachment_message_id_position_key")
+  @@index([objectId], map: "attachment_object_id_idx")
+  @@map("attachment")
   @@schema("messenger")
 }
 
@@ -510,4 +624,104 @@ model Shop {
 
   @@map("shop")
   @@schema("marketplace")
+}
+
+/// MA-DEC-039: a person's own account preferences (localization, sign-in alerts).
+model AccountPreference {
+  accountId    String   @id @map("account_id") @db.Uuid
+  language     String   @default("en") @db.VarChar(8)
+  region       String?  @db.VarChar(2)
+  timeZone     String?  @map("time_zone") @db.VarChar(64)
+  dateFormat   String   @default("AUTO") @map("date_format") @db.VarChar(8)
+  timeFormat   String   @default("AUTO") @map("time_format") @db.VarChar(8)
+  signInAlerts Boolean  @default(false) @map("sign_in_alerts")
+  version      Int      @default(1)
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("account_preference")
+  @@schema("identity")
+}
+
+/// MA-DEC-040: an Office workspace. Account ids come from Identity's public contract.
+model Workspace {
+  id              String                @id @db.Uuid
+  ownerAccountId  String                @unique(map: "workspace_owner_account_id_key") @map("owner_account_id") @db.Uuid
+  name            String                @db.VarChar(80)
+  description     String                @default("") @db.VarChar(500)
+  language        String                @default("en") @db.VarChar(8)
+  region          String?               @db.VarChar(2)
+  timeZone        String?               @map("time_zone") @db.VarChar(64)
+  invitePolicy    String                @default("ADMINS") @map("invite_policy") @db.VarChar(8)
+  memberDirectory String                @default("MEMBERS") @map("member_directory") @db.VarChar(8)
+  version         Int                   @default(1)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime              @default(now()) @map("updated_at") @db.Timestamptz(3)
+  members         WorkspaceMember[]
+  invitations     WorkspaceInvitation[]
+  auditEvents     WorkspaceAuditEvent[]
+
+  @@map("workspace")
+  @@schema("organizations")
+}
+
+model WorkspaceMember {
+  workspaceId String    @map("workspace_id") @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  role        String    @db.VarChar(8)
+  joinedAt    DateTime  @default(now()) @map("joined_at") @db.Timestamptz(3)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([workspaceId, accountId])
+  @@index([accountId], map: "workspace_member_account_id_idx")
+  @@map("workspace_member")
+  @@schema("organizations")
+}
+
+model WorkspaceInvitation {
+  id           String    @id @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  inviteeEmail String    @map("invitee_email") @db.VarChar(254)
+  /// The account Identity found for the address when invited, if any.
+  inviteeAccountId String? @map("invitee_account_id") @db.Uuid
+  role         String    @db.VarChar(8)
+  invitedBy    String    @map("invited_by") @db.Uuid
+  state        String    @default("PENDING") @db.VarChar(10)
+  acceptedBy   String?   @map("accepted_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  decidedAt    DateTime? @map("decided_at") @db.Timestamptz(3)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("workspace_invitation")
+  @@schema("organizations")
+}
+
+model WorkspaceAuditEvent {
+  id              String    @id @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
+  actorAccountId  String    @map("actor_account_id") @db.Uuid
+  action          String    @db.VarChar(40)
+  targetAccountId String?   @map("target_account_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("workspace_audit_event")
+  @@schema("organizations")
+}
+
+/// Support and feedback requests from Settings (MA-DEC-039/040).
+model SupportRequest {
+  id          String   @id @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  workspaceId String?  @map("workspace_id") @db.Uuid
+  category    String   @db.VarChar(12)
+  subject     String   @db.VarChar(120)
+  body        String   @db.VarChar(4000)
+  state       String   @default("OPEN") @db.VarChar(8)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([accountId, createdAt(sort: Desc)], map: "support_request_account_idx")
+  @@map("support_request")
+  @@schema("support")
 }

@@ -19,6 +19,8 @@ import {
   Res,
   UseFilters,
 } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { Request, Response } from 'express';
 import type { z } from 'zod';
 import type { IdentityAccess, Principal } from '../identity/access.js';
@@ -28,6 +30,7 @@ import { MessengerRoute } from '../security.js';
 import { callTimeouts, iceServersFor, type CallService } from './calls.js';
 import { MessengerError, messengerMessages, messengerStatus } from './errors.js';
 import type { MessengerLimits } from './limits.js';
+import type { MessageInteractions } from './interactions.js';
 import type { MessengerService } from './messenger.service.js';
 import {
   CALLS,
@@ -39,10 +42,14 @@ import {
 } from './realtime.js';
 import type { OutboxRelay } from './relay.js';
 import { schemas } from './rules.js';
+import type { MediaService } from './media.js';
+import { contentDisposition } from './media-types.js';
 import { voiceMimeTypes } from './voice.js';
 
 export const OUTBOX_RELAY = Symbol('OUTBOX_RELAY');
 export const MESSENGER_LIMITS = Symbol('MESSENGER_LIMITS');
+export const MESSENGER_MEDIA = Symbol('MESSENGER_MEDIA');
+export const MESSENGER_INTERACTIONS = Symbol('MESSENGER_INTERACTIONS');
 
 /** Contract envelope; `reason` is a stable refinement with no personal data. */
 @Catch()
@@ -87,6 +94,10 @@ function id(value: string): string {
 /** Path of the voice upload route, for the raw body parser and the CSRF guard (server.ts). */
 export const voiceUploadPath = /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/voice-messages\/?$/i;
 export { voiceMimeTypes };
+/** Parts and posters of an upload (MA-DEC-038): raw bytes of one non-safelisted type. */
+export const mediaUploadPath =
+  /^\/api\/v1\/messenger\/uploads\/[0-9a-f-]{36}\/(parts\/\d{1,5}|poster)\/?$/i;
+export const mediaUploadType = 'application/octet-stream';
 
 /** One `bytes=start-end` range of a body `size` long, or null when there is none to honor. */
 export function byteRange(
@@ -127,7 +138,9 @@ export class MessengerController {
     @Inject(SOCKET_TICKETS) private readonly tickets: SocketTickets,
     @Inject(OUTBOX_RELAY) private readonly relay: OutboxRelay,
     @Inject(MESSENGER_LIMITS) private readonly limits: MessengerLimits,
+    @Inject(MESSENGER_INTERACTIONS) private readonly interactions: MessageInteractions,
     @Optional() @Inject(CALLS) private readonly calls: CallService | null = null,
+    @Optional() @Inject(MESSENGER_MEDIA) private readonly mediaService: MediaService | null = null,
   ) {}
 
   private async principal(req: Request, res: Response): Promise<Principal> {
@@ -204,6 +217,20 @@ export class MessengerController {
     const principal = await this.principal(req, res);
     await this.limits.consume('ticket', principal.accountId);
     return { ...(await this.tickets.issue(principal)), path: socketPath };
+  }
+
+  /** The people the caller blocked (Settings › Privacy & Security). */
+  @Get('messenger/blocks')
+  async blocks(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const principal = await this.principal(req, res);
+    return { items: await this.messenger.blockedPeople(principal) };
+  }
+
+  /** What the caller's own uploads take in storage (Settings › Data & Storage). */
+  @Get('messenger/storage')
+  async storage(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const principal = await this.principal(req, res);
+    return this.messenger.storageUsage(principal);
   }
 
   @Post('messenger/blocks')
@@ -339,13 +366,19 @@ export class MessengerController {
     @Req() req: Request,
     @Res() res: Response,
     @Param('id') messageId: string,
+    @Query() query: unknown,
   ): Promise<void> {
     const principal = await this.principal(req, res);
+    const { download } = parse(schemas.mediaQuery, query);
     const { mimeType, data } = await this.messenger.voiceAudio(principal, id(messageId));
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Content-Disposition', 'inline');
+    const extension = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+    res.setHeader(
+      'Content-Disposition',
+      download ? contentDisposition('attachment', `voice-message.${extension}`) : 'inline',
+    );
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     const range = byteRange(req.headers.range, data.length);
     if (range === 'invalid') {
@@ -361,6 +394,189 @@ export class MessengerController {
     }
     res.status(200).setHeader('Content-Length', String(data.length));
     res.end(req.method === 'HEAD' ? undefined : data);
+  }
+
+  // ─── media and files (MA-DEC-038) ──────────────────────────────────────────
+
+  private get media(): MediaService {
+    if (!this.mediaService) throw new MessengerError('DEPENDENCY_UNAVAILABLE', 'MEDIA_UNAVAILABLE');
+    return this.mediaService;
+  }
+
+  /** Limits and accepted types, so a client can say no before sending anything. */
+  @Get('messenger/media/config')
+  async mediaConfig(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.principal(req, res);
+    return this.media.limits();
+  }
+
+  @Post('conversations/:id/uploads')
+  async startUpload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.media.start(
+      principal,
+      id(conversationId),
+      parse(schemas.upload, body),
+    );
+    res.status(result.created ? 201 : 200);
+    return { upload: result.upload };
+  }
+
+  @Get('messenger/uploads/:id')
+  async upload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    return { upload: await this.media.status(principal, id(uploadId)) };
+  }
+
+  /** One part: raw bytes of at most 4 MB (server.ts), with their SHA-256 in the query. */
+  @Put('messenger/uploads/:id/parts/:part')
+  async uploadPart(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+    @Param('part') part: string,
+    @Query() query: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const { sha256 } = parse(schemas.uploadPart, query);
+    const data: unknown = req.body;
+    if (!Buffer.isBuffer(data)) throw new MessengerError('VALIDATION_FAILED', 'WRONG_PART');
+    return {
+      upload: await this.media.part(
+        principal,
+        id(uploadId),
+        parse(schemas.partNumber, part),
+        sha256,
+        data,
+      ),
+    };
+  }
+
+  @Put('messenger/uploads/:id/poster')
+  async uploadPoster(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    const data: unknown = req.body;
+    if (!Buffer.isBuffer(data)) throw new MessengerError('VALIDATION_FAILED', 'WRONG_PART');
+    return { upload: await this.media.poster(principal, id(uploadId), data) };
+  }
+
+  /** The file is whole: 202, checking goes on in the background (`upload.updated`). */
+  @Post('messenger/uploads/:id/complete')
+  @HttpCode(202)
+  async completeUpload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+    @Body() body: unknown,
+  ) {
+    parse(schemas.empty, body);
+    const principal = await this.principal(req, res);
+    return { upload: await this.media.complete(principal, id(uploadId)) };
+  }
+
+  @Delete('messenger/uploads/:id')
+  @HttpCode(204)
+  async cancelUpload(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') uploadId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    await this.media.cancel(principal, id(uploadId));
+  }
+
+  /** Sends ready uploads as one message. Same answers as a text send. */
+  @Post('conversations/:id/media-messages')
+  async sendMedia(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.media.send(principal, id(conversationId), parse(schemas.media, body));
+    res.status(result.created ? 201 : 200);
+    this.publish();
+    return { message: result.message };
+  }
+
+  /** A POST like message search: file names people look for must not end up in access logs. */
+  @Post('conversations/:id/media')
+  @HttpCode(200)
+  async gallery(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.media.gallery(principal, id(conversationId), parse(schemas.gallery, body));
+  }
+
+  /**
+   * An attachment, decrypted for a member who can see its message, whole or one byte range.
+   * Authorized on every request and never cached. Files are always downloads of an opaque
+   * type; only pictures written anew, video and audio may show inside a page.
+   */
+  @Get('messages/:id/attachments/:attachmentId/:variant')
+  async attachment(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('id') messageId: string,
+    @Param('attachmentId') attachmentId: string,
+    @Param('variant') variant: string,
+    @Query() query: unknown,
+  ): Promise<void> {
+    const principal = await this.principal(req, res);
+    const { download } = parse(schemas.mediaQuery, query);
+    const file = await this.media.file(
+      principal,
+      id(messageId),
+      id(attachmentId),
+      parse(schemas.mediaVariant, variant),
+    );
+    const { kind, name } = file.attachment;
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader(
+      'Content-Disposition',
+      contentDisposition(download || kind === 'file' ? 'attachment' : 'inline', name),
+    );
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (file.sha256) res.setHeader('Repr-Digest', `sha-256=:${file.sha256}:`);
+    const range = byteRange(req.headers.range, file.size);
+    if (range === 'invalid') {
+      res.status(416).setHeader('Content-Range', `bytes */${file.size}`).end();
+      return;
+    }
+    const start = range ? range.start : 0;
+    const end = range ? range.end + 1 : file.size;
+    res.status(range ? 206 : 200);
+    if (range) res.setHeader('Content-Range', `bytes ${start}-${end - 1}/${file.size}`);
+    res.setHeader('Content-Length', String(end - start));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    // Reads ahead only as fast as the client takes it; stops when the client goes away.
+    await pipeline(Readable.from(file.stream(start, end), { highWaterMark: 1 }), res).catch(() =>
+      res.destroy(),
+    );
   }
 
   @Post('conversations/:id/receipts')
@@ -402,7 +618,196 @@ export class MessengerController {
     @Query() query: unknown,
   ) {
     const principal = await this.principal(req, res);
-    await this.messenger.remove(principal, id(messageId), parse(schemas.deleteScope, query).scope);
+    await this.messenger.remove(
+      principal,
+      [id(messageId)],
+      parse(schemas.deleteScope, query).scope,
+    );
+    this.publish();
+  }
+
+  // ─── private messaging completion (MA-DEC-037) ─────────────────────────────
+
+  /** What other people can find and see about the caller: only the fields sent change. */
+  @Patch('messenger/settings')
+  async settings(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const profile = await this.messenger.saveSettings(principal, parse(schemas.settings, body));
+    this.publish();
+    return { profile };
+  }
+
+  /** Message search. A POST, so the words never appear in a URL or an access log. */
+  @Post('messenger/search')
+  @HttpCode(200)
+  async searchMessages(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.interactions.search(principal, parse(schemas.messageSearch, body));
+  }
+
+  /** Edits, deletions and reactions missed since a cursor. */
+  @Get('conversations/:id/changes')
+  async changes(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Query() query: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.interactions.changes(
+      principal,
+      id(conversationId),
+      parse(schemas.changes, query).cursor,
+    );
+  }
+
+  @Get('conversations/:id/pins')
+  async pins(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    return this.interactions.pins(principal, id(conversationId));
+  }
+
+  @Patch('conversations/:id/preferences')
+  async preferences(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const conversation = await this.interactions.setPreferences(
+      principal,
+      id(conversationId),
+      parse(schemas.conversationPreferences, body),
+    );
+    this.publish();
+    return { conversation };
+  }
+
+  @Put('conversations/:id/draft')
+  async draft(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.saveDraft(
+      principal,
+      id(conversationId),
+      parse(schemas.draft, body),
+    );
+    this.publish();
+    return result;
+  }
+
+  /** Clears the caller's own copy of the history; the other member keeps theirs. */
+  @Post('conversations/:id/clear')
+  @HttpCode(200)
+  async clear(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') conversationId: string,
+    @Body() body: unknown,
+  ) {
+    parse(schemas.empty, body);
+    const principal = await this.principal(req, res);
+    const conversation = await this.interactions.clear(principal, id(conversationId));
+    this.publish();
+    return { conversation };
+  }
+
+  @Post('messages/forward')
+  @HttpCode(200)
+  async forward(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.forward(principal, parse(schemas.forward, body));
+    this.publish();
+    return result;
+  }
+
+  @Post('messages/delete')
+  @HttpCode(204)
+  async removeMany(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const { messageIds, scope } = parse(schemas.bulkDelete, body);
+    await this.messenger.remove(principal, messageIds, scope);
+    this.publish();
+  }
+
+  @Put('messages/:id/reaction')
+  async react(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.react(
+      principal,
+      id(messageId),
+      parse(schemas.reaction, body).emoji,
+    );
+    this.publish();
+    return result;
+  }
+
+  @Delete('messages/:id/reaction')
+  @HttpCode(200)
+  async unreact(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    const result = await this.interactions.react(principal, id(messageId), null);
+    this.publish();
+    return result;
+  }
+
+  @Put('messages/:id/pin')
+  @HttpCode(204)
+  async pin(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+    @Body() body: unknown,
+  ) {
+    parse(schemas.empty, body);
+    const principal = await this.principal(req, res);
+    await this.interactions.pin(principal, id(messageId), true);
+    this.publish();
+  }
+
+  @Delete('messages/:id/pin')
+  @HttpCode(204)
+  async unpin(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') messageId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    await this.interactions.pin(principal, id(messageId), false);
     this.publish();
   }
 }

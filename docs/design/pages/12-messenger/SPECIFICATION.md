@@ -3,6 +3,7 @@
 - **Page ID:** DSG-12
 - **2026-12-07:** the owner authorized a frontend-only Chat preview at `/chat` with development fixtures and supplied four approved desktop dark references (private, group, channel, AI) in [`approved-2026-12-07/`](approved-2026-12-07/). See the [authorization record](../../../architecture/CHAT_UI_AUTHORIZATION_2026-12-07.md). Light and phone compositions are derived from them; backend messaging stays unauthorized.
 - **Status (before 2026-12-07):** PLANNING_ONLY; visual references REFERENCE_AVAILABLE (4/4), MISSING_REFERENCE (0/4); LOW_RESOLUTION; REVIEW_REQUIRED; implementation NOT_AUTHORIZED.
+- **2026-12-12:** message actions, reactions, pins, search, chat options and privacy settings were added to the private chat in the existing layout and tokens; the states are in [MA-DEC-037](../../../architecture/MESSENGER_PRIVATE_COMPLETION_2026-12-12.md). No new reference images exist for them: their look is derived.
 - **Priority:** P0
 - **Responsible domain:** Messenger with translation
 - **Proposed route:** `/messages` (not an approved public route).

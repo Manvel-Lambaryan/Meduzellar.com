@@ -5,6 +5,7 @@ import {
   Module,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
+  Optional,
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type { IdentityAccess } from '../identity/access.js';
@@ -13,9 +14,17 @@ import { connectRedis } from '../identity/protection.js';
 import { OwnerDatabaseService } from '../owner-database.service.js';
 import { CallService } from './calls.js';
 import { MessageContent } from './content.js';
-import { MESSENGER_LIMITS, MessengerController, OUTBOX_RELAY } from './messenger.controller.js';
+import { MessageInteractions } from './interactions.js';
+import {
+  MESSENGER_INTERACTIONS,
+  MESSENGER_LIMITS,
+  MESSENGER_MEDIA,
+  MessengerController,
+  OUTBOX_RELAY,
+} from './messenger.controller.js';
 import type { MessengerConfig } from './messenger.config.js';
 import { MessengerLimits } from './limits.js';
+import { MediaService } from './media.js';
 import { ProfileService } from '../professional-network/public.js';
 import { MessengerService } from './messenger.service.js';
 import {
@@ -42,6 +51,7 @@ class MessengerLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(OUTBOX_RELAY) private readonly relay: OutboxRelay,
     @Inject(MESSENGER_ACCESS) private readonly access: IdentityAccess,
     @Inject(MESSENGER_SERVICE) private readonly messenger: MessengerService,
+    @Optional() @Inject(MESSENGER_MEDIA) private readonly media: MediaService | null = null,
   ) {}
 
   /**
@@ -50,6 +60,7 @@ class MessengerLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
    * are logged without details and never stop the API.
    */
   onApplicationBootstrap(): void {
+    this.media?.run();
     this.unsubscribe = this.access.onAccountActive((accountId) =>
       this.messenger.ensureProfile(accountId).then(
         () => undefined,
@@ -69,6 +80,7 @@ class MessengerLifecycle implements OnApplicationBootstrap, OnModuleDestroy {
   onModuleDestroy(): void {
     this.unsubscribe?.();
     this.relay.stop();
+    this.media?.stop();
     this.redis.disconnect();
   }
 }
@@ -84,6 +96,8 @@ export class MessengerModule {
     redis: Redis = connectRedis(config.redisUrl, 'messenger'),
     professionalProfiles = false,
   ): DynamicModule {
+    // Media finishes in the background: its events are published at once through this.
+    let relay: OutboxRelay | undefined;
     return {
       module: MessengerModule,
       controllers: [MessengerController],
@@ -126,6 +140,30 @@ export class MessengerModule {
             ),
         },
         {
+          provide: MESSENGER_INTERACTIONS,
+          inject: [MESSENGER_SERVICE],
+          useFactory: (service: MessengerService) => new MessageInteractions(service),
+        },
+        {
+          // Media and files (MA-DEC-038); null where they are off (production).
+          provide: MESSENGER_MEDIA,
+          inject: [MESSENGER_SERVICE],
+          useFactory: (service: MessengerService) =>
+            config.media
+              ? new MediaService(
+                  service,
+                  config.media,
+                  (event, objectId, detail) =>
+                    log.log(`${event} ${objectId}${detail ? ` ${detail}` : ''}`),
+                  () => relay?.kick(),
+                  (error) =>
+                    log.warn(
+                      `Media processing failed (${error instanceof Error ? error.name : 'error'})`,
+                    ),
+                )
+              : null,
+        },
+        {
           // One-to-one voice calls (MA-DEC-036); null where they are off (production).
           provide: CALLS,
           inject: [MessengerStore, MESSENGER_SERVICE, MESSENGER_LIMITS],
@@ -145,16 +183,22 @@ export class MessengerModule {
         MessengerGateway,
         {
           provide: OUTBOX_RELAY,
-          inject: [MessengerStore, MESSENGER_SERVICE, MessengerGateway],
+          inject: [MessengerStore, MESSENGER_SERVICE, MessengerGateway, MESSENGER_MEDIA],
           useFactory: (
             store: MessengerStore,
             service: MessengerService,
             gateway: MessengerGateway,
+            media: MediaService | null,
           ) => {
-            const relay = new OutboxRelay(store, service, gateway, (error) =>
-              log.warn(
-                `Outbox relay pass failed (${error instanceof Error ? error.name : 'error'})`,
-              ),
+            relay = new OutboxRelay(
+              store,
+              service,
+              gateway,
+              (error) =>
+                log.warn(
+                  `Outbox relay pass failed (${error instanceof Error ? error.name : 'error'})`,
+                ),
+              media ? (accountId, uploadId) => media.uploadFor(accountId, uploadId) : null,
             );
             relay.start();
             return relay;

@@ -126,11 +126,15 @@ function ModalDialog({ onClose }: { onClose: () => void }) {
     const element = dialog.current;
     if (!element) return;
     if (!element.open) element.showModal();
-    element.querySelector<HTMLInputElement>('input')?.focus();
     return () => {
       if (element.open) element.close();
     };
   }, []);
+
+  // Also when the field appears after the dialog: opened before messaging had loaded.
+  useLayoutEffect(() => {
+    dialog.current?.querySelector<HTMLInputElement>('input')?.focus();
+  }, [phase]);
 
   return (
     <dialog
@@ -164,7 +168,9 @@ function ModalDialog({ onClose }: { onClose: () => void }) {
           <PeopleSearch onOpened={onClose} />
         ) : (
           <p className={styles.dialogNote}>
-            Private messaging isn’t available right now. Try again in a moment.
+            {phase === 'loading'
+              ? 'Loading…'
+              : 'Private messaging isn’t available right now. Try again in a moment.'}
           </p>
         )}
       </div>
@@ -265,9 +271,11 @@ function useOpenPerson(onOpened?: () => void) {
         setProblem(
           result.error.reason === 'PROFILE_REQUIRED'
             ? 'Set up your profile first.'
-            : result.status === 429
-              ? 'Too many new chats. Wait a moment and try again.'
-              : 'You can’t start a chat with this person.',
+            : result.error.reason === 'NOT_ACCEPTING_CHATS'
+              ? 'This person isn’t accepting new chats.'
+              : result.status === 429
+                ? 'Too many new chats. Wait a moment and try again.'
+                : 'You can’t start a chat with this person.',
         );
     },
     [opening, openWith, onOpened, router],

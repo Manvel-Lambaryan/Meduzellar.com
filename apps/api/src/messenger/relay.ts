@@ -1,11 +1,15 @@
 import type { MessengerService, OutboxType } from './messenger.service.js';
 import type { MessengerStore } from './store.js';
 
+export type UploadReader = (accountId: string, uploadId: string) => Promise<unknown>;
+
 /** Where events go: one account's sockets (all its tabs and devices). */
 export type RealtimeSink = {
   toAccount(accountId: string, event: string, payload: unknown): void;
   /** A block between these accounts was added or removed: drop cached typing targets. */
   blockChanged?(accountIds: readonly string[]): void;
+  /** This person changed who may see them online or typing (MA-DEC-037). */
+  privacyChanged?(accountId: string): void;
 };
 
 type Emission = { accountId: string; event: string; payload: unknown };
@@ -29,6 +33,8 @@ export class OutboxRelay {
     private readonly service: MessengerService,
     private readonly sink: RealtimeSink,
     private readonly onError: (error: unknown) => void = () => {},
+    /** An upload as its owner sees it (MA-DEC-038); absent where media is off. */
+    private readonly upload: UploadReader | null = null,
   ) {}
 
   /** Starts the safety-net poll (events from requests on other instances or after a crash). */
@@ -88,6 +94,8 @@ export class OutboxRelay {
             String(row.payload.accountId),
             String(row.payload.otherAccountId),
           ]);
+        if (row.type === 'profile.updated')
+          this.sink.privacyChanged?.(String(row.payload.accountId));
         for (const emission of await this.emissionsFor(row))
           this.sink.toAccount(emission.accountId, emission.event, emission.payload);
       } catch (error) {
@@ -116,25 +124,75 @@ export class OutboxRelay {
       }
       case 'message.created':
       case 'message.updated':
-      case 'message.deleted': {
+      case 'message.deleted':
+      case 'reaction.changed': {
         const message = await this.store.read((client) =>
           client.message.findUnique({
             where: { id: String(payload.messageId) },
             include: {
               hiddenFor: { select: { accountId: true } },
-              conversation: { select: { members: { select: { accountId: true } } } },
+              conversation: {
+                select: { members: { select: { accountId: true, clearedSequence: true } } },
+              },
             },
           }),
         );
         if (!message) return [];
         const hidden = new Set(message.hiddenFor.map((h) => h.accountId));
-        return message.conversation.members
-          .filter((member) => !hidden.has(member.accountId))
-          .map((member) => ({
+        const out: Emission[] = [];
+        for (const member of message.conversation.members) {
+          // Nothing about a message the member hid or cleared away.
+          if (hidden.has(member.accountId) || message.sequence <= member.clearedSequence) continue;
+          const view = await this.service.oneView(message, member.accountId);
+          out.push({
             accountId: member.accountId,
             event: row.type,
-            payload: { message: this.service.messageView(message, member.accountId) },
-          }));
+            payload:
+              row.type === 'reaction.changed'
+                ? {
+                    conversationId,
+                    messageId: view.id,
+                    reactions: view.reactions,
+                    reactionVersion: view.reactionVersion,
+                  }
+                : { message: view },
+          });
+        }
+        return out;
+      }
+      case 'pins.changed': {
+        const conversation = await this.store.read((client) =>
+          client.conversation.findUnique({
+            where: { id: conversationId },
+            select: { pinsVersion: true, members: { select: { accountId: true } } },
+          }),
+        );
+        // Only that something changed: each member reads the pins they may see.
+        return (conversation?.members ?? []).map((member) => ({
+          accountId: member.accountId,
+          event: 'pins.changed',
+          payload: { conversationId, version: conversation!.pinsVersion },
+        }));
+      }
+      case 'conversation.updated': {
+        const accountId = String(payload.accountId);
+        const conversation = await this.service
+          .conversationFor({ accountId, sessionId: '' }, conversationId)
+          .catch(() => null);
+        return conversation
+          ? [{ accountId, event: 'conversation.updated', payload: { conversation } }]
+          : [];
+      }
+      case 'profile.updated': {
+        const accountId = String(payload.accountId);
+        const profile = await this.service.profileOf(accountId);
+        return profile ? [{ accountId, event: 'profile.updated', payload: { profile } }] : [];
+      }
+      case 'upload.updated': {
+        // Only the uploader's own sockets: state and name, no storage address.
+        const accountId = String(payload.accountId);
+        const upload = await this.upload?.(accountId, String(payload.uploadId));
+        return upload ? [{ accountId, event: 'upload.updated', payload: { upload } }] : [];
       }
       case 'message.hidden':
         return [
@@ -151,14 +209,22 @@ export class OutboxRelay {
             select: { accountId: true },
           }),
         );
+        const reader = String(payload.accountId);
+        const own = await this.service.ownReceipt(reader, conversationId);
         return members.map((member) => ({
           accountId: member.accountId,
           event: 'receipt.updated',
           payload: {
             conversationId,
-            accountId: payload.accountId,
-            delivered: payload.delivered,
-            read: payload.read,
+            accountId: reader,
+            // The reader's other tabs get their real cursors and unread count. The other member
+            // gets only what the reader shares (MA-DEC-037).
+            ...(member.accountId === reader
+              ? own
+              : {
+                  delivered: payload.delivered,
+                  read: payload.sharedRead ?? 0,
+                }),
           },
         }));
       }

@@ -1,0 +1,207 @@
+.handle {
+  display: none;
+}
+@media (min-width: 48rem) {
+  .handle {
+    display: block;
+    grid-area: sidebar;
+    justify-self: end;
+    align-self: stretch;
+    position: relative;
+    z-index: 2;
+    margin-inline-end: calc(-1 * var(--gap));
+    width: var(--gap);
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .handle::before {
+    content: '';
+    position: absolute;
+    inset: 40% calc(50% - 1.5px);
+    background: var(--line-strong);
+    border-radius: 5px;
+  }
+  .handle:hover::before,
+  .handle:focus-visible::before,
+  .handle:active::before {
+    background: var(--accent);
+    inset-block: 5%;
+  }
+  .resized[data-view] {
+    grid-template-columns: 4.5rem var(--chat-list-width) minmax(0, 1fr);
+  }
+}
+@media (min-width: 48rem) and (max-width: 64rem) {
+  .resized[data-view] {
+    grid-template-columns: 4rem var(--chat-list-width) minmax(0, 1fr);
+  }
+}
+button.manage,
+.bulk button {
+  display: grid;
+  place-items: center;
+  min-width: 2.25rem;
+  height: 2.5rem;
+  border-radius: 0.8rem;
+  color: var(--muted);
+}
+button.manage {
+  margin-inline-start: auto;
+}
+button.manage:hover,
+.bulk button:hover,
+.recent a:hover {
+  background: var(--raised);
+  color: var(--accent);
+}
+.bulk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0.6rem 0.35rem;
+  flex: none;
+  border-block: 1px solid var(--line);
+  font-size: 0.8rem;
+}
+.bulk svg,
+button.manage svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.bulk button:disabled,
+.options button:disabled {
+  opacity: 0.5;
+}
+.options {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+  font-size: 0.92rem;
+  min-width: 0;
+}
+.options label,
+.options footer {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 2.65rem;
+  cursor: pointer;
+}
+.options input,
+.entry input {
+  accent-color: var(--accent-fill);
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+}
+.options select,
+.options button {
+  min-height: 2.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.8rem;
+  background: var(--raised);
+  color: var(--ink);
+  padding: 0.45rem 0.7rem;
+}
+.options select {
+  margin-left: auto;
+  max-width: 55%;
+}
+.options footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 0.65rem;
+}
+.options footer button:last-child {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+.options fieldset {
+  border: 1px solid var(--line);
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+  border-radius: 0.85rem;
+  padding: 0.65rem;
+  overflow-wrap: anywhere;
+}
+.options small,
+.recent summary {
+  color: var(--muted);
+}
+.recent {
+  margin: 0 0.9rem 0.3rem;
+  max-height: 22dvh;
+  overflow: auto;
+  flex: none;
+  font-size: 0.84rem;
+}
+.recent summary,
+.recent a,
+.recent button {
+  cursor: pointer;
+  padding: 0.55rem 0.25rem;
+}
+.recent a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent button,
+.draft {
+  color: var(--accent);
+}
+.entry[data-density='Compact'] {
+  min-block-size: 3.25rem;
+  padding-block: 0.2rem;
+  gap: 0.4rem;
+}
+.entry[data-density='Comfortable'] {
+  min-block-size: 5.35rem;
+  padding-block: 0.9rem;
+}
+label.entry {
+  cursor: pointer;
+}
+label.entry:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.entry[data-checked='true'] {
+  background: var(--glow);
+  border-color: var(--accent);
+}
+.entry[aria-current='page'] .draft {
+  color: inherit;
+}
+.type,
+.draft {
+  margin-inline-end: 0.35rem;
+  font-size: 0.78rem;
+}
+.type svg,
+.kind svg {
+  width: 0.94rem;
+  height: 0.94rem;
+  vertical-align: middle;
+}
+.kind {
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .handle::before {
+    transition: inset-block 0.15s;
+  }
+}
+
+@media (pointer: coarse) {
+  button.manage,
+  .bulk button {
+    min-height: 2.75rem;
+  }
+}
+.entry[data-density] [data-size='large'] {
+  max-inline-size: 3.5rem;
+}

@@ -17,10 +17,22 @@ const policies = {
   send: { points: 30, duration: 10 },
   // Voice uploads are larger: a tighter cap on top of `send` (MA-DEC-035).
   voice: { points: 40, duration: 600 },
+  // Media (MA-DEC-038): starting, finishing or giving up an upload; one request per 4 MB
+  // part; pictures in a long chat and the ranges a video player asks for.
+  upload: { points: 240, duration: 600 },
+  uploadPart: { points: 600, duration: 600 },
+  mediaRead: { points: 1500, duration: 60 },
+  gallery: { points: 120, duration: 60 },
   // Voice calls (MA-DEC-036): a call rings another person, so ringing is capped hard.
   call: { points: 6, duration: 60 },
   callHour: { points: 40, duration: 3600 },
   change: { points: 60, duration: 60 },
+  // MA-DEC-037. Forwarding spends one point per copy made; search decrypts, so it is capped.
+  forward: { points: 100, duration: 60 },
+  reaction: { points: 60, duration: 60 },
+  messageSearch: { points: 60, duration: 60 },
+  draft: { points: 120, duration: 60 },
+  preference: { points: 60, duration: 60 },
   receipts: { points: 240, duration: 60 },
   report: { points: 10, duration: 3600 },
   block: { points: 30, duration: 3600 },
@@ -48,9 +60,9 @@ export class MessengerLimits {
     }
   }
 
-  async consume(name: MessengerLimitName, accountId: string): Promise<void> {
+  async consume(name: MessengerLimitName, accountId: string, points = 1): Promise<void> {
     try {
-      await this.limiters.get(name)!.consume(accountId);
+      await this.limiters.get(name)!.consume(accountId, points);
     } catch (error) {
       if (error instanceof RateLimiterRes) {
         throw new MessengerError(
