@@ -34,6 +34,18 @@ export function createLogger(destination?: pino.DestinationStream) {
 
 const base = createLogger();
 
+/**
+ * What failed, safe to log: the error's class, its code and the model it was about. Never its
+ * message, which can quote values from a query.
+ */
+export function failureName(error: unknown): string {
+  const { code, meta } = (error ?? {}) as { code?: unknown; meta?: { modelName?: unknown } };
+  const word = (value: unknown) =>
+    typeof value === 'string' && /^\w{1,60}$/.test(value) ? value : '';
+  const type = word(error instanceof Error ? error.constructor.name : undefined) || 'Error';
+  return [type, word(code), word(meta?.modelName)].filter(Boolean).join(' ');
+}
+
 export class SafeLogger implements LoggerService {
   log(message: unknown, context?: string): void {
     base.info({ context }, String(message));
