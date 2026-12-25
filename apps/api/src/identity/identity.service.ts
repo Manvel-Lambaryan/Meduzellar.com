@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import type { Account } from '../generated/prisma/client.js';
+import { failureName } from '../logger.js';
 import type { MessageSender } from '../notifications/messaging.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import { AccountActivation, type Requirement } from './activation.js';
@@ -51,6 +53,7 @@ export class IdentityService {
   private readonly codes: VerificationCodes;
   private readonly audit: IdentityAudit;
   private readonly activation: AccountActivation;
+  private readonly log = new Logger('Identity');
 
   constructor(
     private readonly config: IdentityConfig,
@@ -1051,25 +1054,32 @@ export class IdentityService {
     return { revoked };
   }
 
-  /** After a password sign-in: an email when the person keeps sign-in alerts on. */
+  /**
+   * After a password sign-in: an email when the person keeps sign-in alerts on. The session
+   * already exists, so a failure here is logged and never fails the sign-in.
+   */
   private async signInAlert(accountId: string, email: string, ctx: RequestContext) {
-    const preference = await this.store.read((client) =>
-      client.accountPreference.findUnique({
-        where: { accountId },
-        select: { signInAlerts: true },
-      }),
-    );
-    if (!(preference?.signInAlerts ?? preferenceDefaults.signInAlerts)) return;
-    await deliver(this.email, {
-      channel: 'email',
-      to: email,
-      purpose: 'SECURITY_NOTICE',
-      ...identityEmails.signInAlert(
-        this.config.publicOrigin,
-        deviceName(ctx.userAgent),
-        new Date().toISOString().slice(0, 16).replace('T', ' '),
-      ),
-    });
+    try {
+      const preference = await this.store.read((client) =>
+        client.accountPreference.findUnique({
+          where: { accountId },
+          select: { signInAlerts: true },
+        }),
+      );
+      if (!(preference?.signInAlerts ?? preferenceDefaults.signInAlerts)) return;
+      await deliver(this.email, {
+        channel: 'email',
+        to: email,
+        purpose: 'SECURITY_NOTICE',
+        ...identityEmails.signInAlert(
+          this.config.publicOrigin,
+          deviceName(ctx.userAgent),
+          new Date().toISOString().slice(0, 16).replace('T', ' '),
+        ),
+      });
+    } catch (error) {
+      this.log.warn(`Sign-in alert not sent: ${failureName(error)} (${ctx.correlationId})`);
+    }
   }
 }
 
