@@ -1,4 +1,44 @@
-import { OwnerDatabaseError, classify, ownerPoolSize } from './owner-database.service';
+import { Logger } from '@nestjs/common';
+import type { DatabaseOwner } from './database-owners';
+import {
+  OwnerDatabaseError,
+  OwnerDatabaseService,
+  classify,
+  ownerPoolSize,
+} from './owner-database.service';
+
+describe('owner database pool budget', () => {
+  const settings = {
+    MDZ_DATABASE_LOCAL: '1',
+    MDZ_DATABASE_API_OWNER_POOLS: '2',
+    MDZ_DATABASE_CONNECTION_LIMIT: '20',
+    MDZ_DATABASE_API_REPLICAS: '1',
+    MDZ_DATABASE_WORKER_CONNECTIONS: '0',
+    MDZ_DATABASE_RESERVED_CONNECTIONS: '1',
+    MDZ_DATABASE_IDENTITY_URL: 'postgresql://mdz_api_identity@127.0.0.1:1/test',
+    MDZ_DATABASE_MARKETPLACE_URL: 'postgresql://mdz_api_marketplace@127.0.0.1:1/test',
+    MDZ_DATABASE_MESSENGER_URL: 'postgresql://mdz_api_messenger@127.0.0.1:1/test',
+  };
+  const before = { ...process.env };
+  beforeAll(() => Logger.overrideLogger(false));
+  beforeEach(() => Object.assign(process.env, settings));
+  afterEach(() => {
+    process.env = { ...before };
+  });
+
+  it('keeps one pool for Identity, whichever module asks first', async () => {
+    const database = new OwnerDatabaseService();
+    // No server: only the budget is under test.
+    jest
+      .spyOn(database as unknown as { start: () => Promise<unknown> }, 'start')
+      .mockResolvedValue({ client: {} });
+    const use = (owner: DatabaseOwner) => database.withOwner(owner, () => Promise.resolve(owner));
+
+    await expect(use('marketplace')).resolves.toBe('marketplace');
+    await expect(use('messenger')).rejects.toMatchObject({ kind: 'UNAVAILABLE' });
+    await expect(use('identity')).resolves.toBe('identity');
+  });
+});
 
 describe('owner database pool size', () => {
   it('defaults to one connection and accepts a bounded positive integer', () => {
