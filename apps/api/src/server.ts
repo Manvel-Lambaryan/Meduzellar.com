@@ -19,7 +19,7 @@ import {
 import { mediaLimits } from './messenger/media-types.js';
 import { MessengerIoAdapter } from './messenger/realtime.js';
 import { voiceLimits, voiceMimeTypes } from './messenger/voice.js';
-import { SafeLogger } from './logger.js';
+import { failureName, SafeLogger } from './logger.js';
 import { marketplaceEnabled } from './marketplace/enabled.js';
 import { workspacesEnabled } from './organizations/enabled.js';
 import { professionalProfileEnabled } from './professional-network/enabled.js';
@@ -36,6 +36,25 @@ import { readIngress, requireWebProxy, trustVercelEdge } from './web-proxy.js';
 const studioUploadPath = /^\/api\/v1\/ai\/studio\/knowledge\/upload\/?$/i;
 
 /**
+ * An optional module with wrong settings is off, and that is logged. It must not stop the API,
+ * and with it sign-in: only the API, ingress and Identity settings do that. The settings checks
+ * raise plain errors that name settings, never their values; any other error is logged by its
+ * kind only.
+ */
+function off(module: string, error: unknown): undefined {
+  const plain = error instanceof Error && error.constructor === Error;
+  new SafeLogger().error(`${module} is off: ${plain ? error.message : failureName(error)}`);
+}
+
+function orOff<T>(module: string, read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    return off(module, error);
+  }
+}
+
+/**
  * Builds and initializes the API without listening: `main.ts` listens on loopback locally,
  * and the Vercel Function (`api/index.mjs`) hands each request to the Express instance.
  */
@@ -46,11 +65,16 @@ export async function createApi(
   const ingress = readIngress(env);
   // Identity is opt-in; without it the API keeps its read-only infrastructure surface.
   const identity = env.IDENTITY_ENABLED === '1' ? readIdentityConfig(env) : undefined;
-  const messenger = await loadMessengerConfig(env, identity);
-  const profiles = professionalProfileEnabled(env, identity !== undefined);
-  const marketplace = marketplaceEnabled(env, identity !== undefined);
-  const workspaces = workspacesEnabled(env, identity !== undefined);
-  const ai = readAiConfig(env, identity !== undefined);
+  // Every module below is optional: wrong settings switch that module off, not the API.
+  const withIdentity = identity !== undefined;
+  const messenger = await loadMessengerConfig(env, identity).catch((error: unknown) =>
+    off('Messenger', error),
+  );
+  const profiles =
+    orOff('Professional profiles', () => professionalProfileEnabled(env, withIdentity)) ?? false;
+  const marketplace = orOff('Marketplace', () => marketplaceEnabled(env, withIdentity)) ?? false;
+  const workspaces = orOff('Workspaces', () => workspacesEnabled(env, withIdentity)) ?? false;
+  const ai = orOff('The AI Assistant', () => readAiConfig(env, withIdentity));
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.create(identity, messenger, profiles, marketplace, workspaces, ai),
     {

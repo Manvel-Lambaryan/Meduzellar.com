@@ -1,8 +1,9 @@
-import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { databaseOwners, type DatabaseOwner } from './database-owners.js';
 import { PrismaClient } from './generated/prisma/client.js';
+import { failureName } from './logger.js';
 
 function configuredInteger(key: string, minimum: number): number {
   const raw = process.env[key];
@@ -155,6 +156,7 @@ interface OwnerResources {
 export class OwnerDatabaseService implements OnModuleDestroy {
   private readonly active = new Map<DatabaseOwner, Promise<OwnerResources>>();
   private stopping = false;
+  private readonly log = new Logger('Database');
 
   async withOwner<T>(
     owner: DatabaseOwner,
@@ -166,12 +168,16 @@ export class OwnerDatabaseService implements OnModuleDestroy {
     let current = this.active.get(owner);
     if (!current) {
       const capacity = ownerCapacity();
-      if (this.active.size >= capacity.owners) {
+      // One pool is kept for Identity: no other module may leave sign-in without one.
+      const kept = owner === 'identity' || this.active.has('identity') ? 0 : 1;
+      if (this.active.size + kept >= capacity.owners) {
+        this.log.warn(`No database pool is left for ${owner} (MDZ_DATABASE_API_OWNER_POOLS)`);
         throw new OwnerDatabaseError('UNAVAILABLE');
       }
       const url = connectionFor(owner);
-      current = this.start(url, capacity.poolSize).catch(() => {
+      current = this.start(url, capacity.poolSize).catch((error: unknown) => {
         this.active.delete(owner);
+        this.log.error(`The ${owner} database did not connect: ${failureName(error)}`);
         throw new OwnerDatabaseError('UNAVAILABLE');
       });
       this.active.set(owner, current);
@@ -188,7 +194,12 @@ export class OwnerDatabaseService implements OnModuleDestroy {
     } catch (error) {
       // Domain decisions raised inside the operation pass through unchanged.
       if (error instanceof DomainError) throw error;
-      throw classify(error);
+      const failure = classify(error);
+      // Callers only learn the kind, so the cause is recorded here (a missing table, say).
+      if (failure.kind === 'FAILED' || failure.kind === 'UNAVAILABLE') {
+        this.log.error(`The ${owner} database failed: ${failureName(error)}`);
+      }
+      throw failure;
     }
   }
 

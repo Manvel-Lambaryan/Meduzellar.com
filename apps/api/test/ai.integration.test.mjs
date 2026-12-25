@@ -274,6 +274,40 @@ describe('answers and limits', () => {
   });
 });
 
+test('wrong settings of optional modules turn them off and leave sign-in working', async () => {
+  const { email } = await account();
+  // Each of these settings used to stop the whole API at startup, sign-in included.
+  const wrong = await createApi({
+    ...process.env,
+    GEMINI_MODEL: 'gemini-pro',
+    MESSENGER_ENABLED: '1',
+    MESSENGER_KEK: '',
+  });
+  await wrong.app.listen(0, '127.0.0.1');
+  try {
+    const call = browser(() => `http://127.0.0.1:${wrong.app.getHttpServer().address().port}`);
+    assert.equal((await call('GET', 'ai/status')).status, 404);
+    const signedIn = await call('POST', 'auth/sessions', {
+      body: { email, password: 'correct horse battery' },
+    });
+    assert.equal(signedIn.status, 201, signedIn.text);
+    assert.equal((await call('GET', 'auth/account')).status, 200);
+  } finally {
+    await wrong.app.close();
+  }
+  // Without Identity every optional module's settings are wrong; the API still starts.
+  const bare = await createApi({
+    ...process.env,
+    IDENTITY_ENABLED: '0',
+    AI_ASSISTANT_ENABLED: '1',
+    MARKETPLACE_ENABLED: '1',
+    MESSENGER_ENABLED: '1',
+    PROFESSIONAL_PROFILE_ENABLED: '1',
+    WORKSPACES_ENABLED: '1',
+  });
+  await bare.app.close();
+});
+
 test('without the flag the assistant has no routes', async () => {
   const off = await createApi({ ...process.env, AI_ASSISTANT_ENABLED: '0' });
   await off.app.listen(0, '127.0.0.1');

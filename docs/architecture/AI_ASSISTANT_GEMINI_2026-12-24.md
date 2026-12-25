@@ -1,7 +1,8 @@
 # AI Assistant on Google Gemini: decision and implementation (MA-DEC-043, 2026-12-24)
 
-**Status:** owner-requested, development only. The API refuses to start with the assistant on
-when `NODE_ENV=production` or on Vercel. Billing, paid models, other providers, server-side
+**Status:** owner-requested, development only. With `NODE_ENV=production` or on Vercel the
+assistant stays off: the API logs that and keeps running (until 2026-12-25 the whole API,
+sign-in included, refused to start instead). Billing, paid models, other providers, server-side
 history, production use and real user data stay unauthorized.
 
 ## What exists

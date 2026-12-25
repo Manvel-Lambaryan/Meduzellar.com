@@ -11,6 +11,7 @@ import {
   HttpCode,
   HttpException,
   Inject,
+  Logger,
   Param,
   Post,
   Req,
@@ -19,6 +20,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { z } from 'zod';
+import { failureName } from '../logger.js';
 import { errorBody } from '../safe-exception.filter.js';
 import { OwnerDatabaseError } from '../owner-database.service.js';
 import { IdentityRoute } from '../security.js';
@@ -79,6 +81,11 @@ export class IdentityExceptionFilter implements ExceptionFilter {
       return;
     }
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
+    if (status >= 500) {
+      new Logger('Identity').error(
+        `Request failed: ${failureName(exception)} (${String(correlationId)})`,
+      );
+    }
     response.status(status).json(errorBody(status, correlationId));
   }
 }

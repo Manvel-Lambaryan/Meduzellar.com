@@ -665,6 +665,22 @@ describe('sign-in and sessions', () => {
     assert.equal(list.items.filter((item) => item.current).length, 1);
   });
 
+  test('a failing sign-in alert never fails the sign-in', async () => {
+    const account = await activeAccount();
+    // As on a database where the preference migrations have not been applied.
+    await admin.query('REVOKE SELECT ON identity.account_preference FROM mdz_api_identity');
+    try {
+      const signedIn = await a.identity.signIn(
+        { email: account.email, password: 'correct horse battery' },
+        null,
+        ctx(),
+      );
+      assert.equal((await a.sessions.resolve(signedIn.session.token)).kind, 'FULL');
+    } finally {
+      await admin.query('GRANT SELECT ON identity.account_preference TO mdz_api_identity');
+    }
+  });
+
   test('one address guessing locks only itself; its victim still signs in from elsewhere', async () => {
     const account = await activeAccount();
     const attacker = { ...ctx(), ip: '10.200.0.1' };
