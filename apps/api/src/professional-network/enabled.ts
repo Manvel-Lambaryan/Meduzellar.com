@@ -1,6 +1,6 @@
 /**
- * B-03a is authorized for development only (owner 2026-12-08). Off unless asked for, and the
- * API refuses to start with it in production.
+ * B-03a is authorized for development only (owner 2026-12-08). Off unless asked for; asked for
+ * in production, this throws and the module stays off (server.ts).
  */
 export function professionalProfileEnabled(
   env: Record<string, string | undefined>,
