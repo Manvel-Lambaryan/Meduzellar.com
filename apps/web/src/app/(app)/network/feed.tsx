@@ -1,432 +1,691 @@
 'use client';
-
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
-import { Icon } from '../../../components/shell/icons';
-import { copyLink, toast } from '../../../components/shell/toast';
-import {
-  Avatar,
-  Button,
-  Dialog,
-  LinkButton,
-  MoreMenu,
-  Tabs,
-  Tag,
-  cx,
-  ui,
-} from '../../../components/shell/ui';
-import {
-  answerRequest,
-  connectLabel,
-  mustPerson,
-  network,
-  posts as samplePosts,
-  projectById,
-  projects,
-  toggleConnect,
-  toggleFollow,
-  toggleSaved,
-  type Post,
-} from '../../../demo/network';
-import { me, people } from '../../../demo/people';
-import { toggled } from '../../../demo/store';
+import { useEffect, useRef, useState } from 'react';
+import { api, type AccountStatus } from '../../(auth)/api';
+import { useTheme } from '../../../components/theme/theme';
+import { Dialog, Tabs } from '../../../components/shell/ui';
+import { network, posts, mustPerson, projectById } from '../../../demo/network';
+import { me } from '../../../demo/people';
 import { NetworkFrame } from './frame';
-import styles from './network.module.css';
+import { Composer } from './_feed/composer';
+import { ServerFeed } from './_feed/server-feed';
+import { ProtectedPost } from './_feed/protected-post';
+import { PostCard, Rail } from './_feed/cards';
+import { day, type Reaction } from './_feed/rules';
+import {
+  streams,
+  historyFor,
+  inStream,
+  initialQuery,
+  select,
+  type Query,
+  type Stream,
+  type Signals,
+} from './_feed/streams';
+import s from './_feed/feed.module.css';
 
-const feeds = ['For you', 'Following', 'Projects', 'Collaboration'] as const;
-type Feed = (typeof feeds)[number];
-type Attachment = 'photo' | 'project' | 'repository';
-
-export function NetworkFeed() {
-  const state = network.use();
-  const [feed, setFeed] = useState<Feed>('For you');
-  const all = [...state.posts, ...samplePosts];
-  const shown = all.filter((post) =>
-    feed === 'Following'
-      ? state.following.includes(post.author) || state.connections.includes(post.author)
-      : feed === 'Projects'
-        ? Boolean(post.project)
-        : feed === 'Collaboration'
-          ? post.tags?.includes('Collaboration')
-          : true,
-  );
-  return (
-    <NetworkFrame tab="feed" title="Network" chips mascot>
-      <div className={styles.columns}>
-        <div>
-          <h1 className={cx(styles.unseen, ui.deskOnly)}>Network feed</h1>
-          <Composer />
-          <Tabs
-            label="Feed"
-            tabs={feeds}
-            value={feed}
-            onChange={setFeed}
-            className={cx(styles.feedTabs, ui.deskOnly)}
-          />
-          {shown.map((post, index) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              open={index === 0 && feed === 'For you'}
-              rest={post.id === 'resilient-apis'}
-            />
-          ))}
-        </div>
-        <Rail />
-      </div>
-    </NetworkFrame>
-  );
+const tabs = ['For You', 'Following', 'Projects'] as const;
+const types = ['Update', 'Project', 'Repository', 'Article', 'Poll', 'Achievement', 'Repost'];
+function freshViews() {
+  const connection = (
+    navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+  ).connection;
+  const limit = connection?.saveData || connection?.effectiveType?.includes('2g') ? 5 : 10;
+  const view = () => ({ query: initialQuery(), input: '', limit, scroll: 0 });
+  return { Recommended: view(), Latest: view(), Following: view(), Projects: view() };
 }
-
-function Composer() {
-  const [text, setText] = useState('');
-  const [attached, setAttached] = useState<Attachment | null>(null);
-  const [picking, setPicking] = useState<Attachment | null>(null);
-  const ready = text.trim().length > 0;
-
-  function publish(event: FormEvent) {
-    event.preventDefault();
-    if (!ready) return;
-    const post: Post = {
-      id: `mine-${Date.now()}`,
-      author: me.id,
-      when: 'now',
-      text: text.trim(),
-      likes: 0,
-      comments: [],
-      ...(attached === 'project' || attached === 'repository' ? { project: 'relay-kit' } : {}),
-    };
-    network.set(({ posts }) => ({ posts: [post, ...posts] }));
-    setText('');
-    setAttached(null);
-    toast('Posted to your connections.');
+type Snapshot = {
+  stream: Stream;
+  mode: 'Recommended' | 'Latest';
+  views: ReturnType<typeof freshViews>;
+  at: number;
+};
+function restore(key: string, now: number) {
+  const fallback: Snapshot = {
+    stream: 'Recommended',
+    mode: 'Recommended',
+    views: freshViews(),
+    at: now,
+  };
+  if (location.hash) return fallback;
+  try {
+    const parsed: Snapshot = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (
+      !parsed ||
+      !streams.includes(parsed.stream) ||
+      !['Recommended', 'Latest'].includes(parsed.mode) ||
+      !(now >= parsed.at && now - parsed.at < 1800000)
+    )
+      return fallback;
+    for (const name of streams) {
+      const v = parsed.views[name];
+      if (
+        !Number.isFinite(v.scroll) ||
+        v.scroll < 0 ||
+        typeof v.input !== 'string' ||
+        v.input.length > 200 ||
+        !Number.isInteger(v.limit) ||
+        v.limit < 1 ||
+        v.limit > 100
+      )
+        return fallback;
+      for (const field of Object.keys(initialQuery()) as (keyof Query)[]) {
+        const value = v.query[field];
+        if (
+          Array.isArray(initialQuery()[field])
+            ? !(Array.isArray(value) && value.every((x) => typeof x === 'string'))
+            : typeof value !== 'string'
+        )
+          return fallback;
+      }
+    }
+    return parsed;
+  } catch {
+    return fallback;
   }
-  const options: [Attachment, 'image' | 'layers' | 'branch', string][] = [
-    ['photo', 'image', 'Photo'],
-    ['project', 'layers', 'Project'],
-    ['repository', 'branch', 'Repository'],
-  ];
-  return (
-    <form className={styles.composer} onSubmit={publish} aria-label="Share an update">
-      <div className={styles.write}>
-        <Avatar face={me} className={styles.composerAvatar} />
-        <textarea
-          className={ui.deskOnly}
-          aria-label="Share an update, a project or a question"
-          placeholder="Share an update, a project or a question"
-          value={text}
-          rows={2}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <input
-          className={ui.phoneOnly}
-          aria-label="Share an update"
-          placeholder="Share an update"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <button type="submit" className={cx(styles.phonePost, ui.phoneOnly)} disabled={!ready}>
-          Post
-        </button>
-      </div>
-      {attached ? (
-        <p className={styles.attached}>
-          {attached === 'photo' ? 'Sample photo attached' : 'relay-kit attached'}
-          <button type="button" aria-label="Remove attachment" onClick={() => setAttached(null)}>
-            <Icon name="close" size={14} />
-          </button>
-        </p>
-      ) : null}
-      <div className={cx(styles.composerFoot, ui.deskOnly)}>
-        {options.map(([id, icon, label]) => (
-          <Button key={id} kind="text" icon={icon} onClick={() => setPicking(id)}>
-            {label}
-          </Button>
-        ))}
-        <span className={styles.audience}>Visible to your connections</span>
-        <Button type="submit" kind="primary" disabled={!ready}>
-          Post
-        </Button>
-      </div>
-      <Dialog
-        open={picking !== null}
-        onClose={() => setPicking(null)}
-        title={picking === 'photo' ? 'Add a photo' : 'Add a project'}
-        footer={
-          <Button
-            kind="primary"
-            size="lg"
-            onClick={() => {
-              setAttached(picking);
-              setPicking(null);
-            }}
-          >
-            {picking === 'photo' ? 'Attach sample photo' : 'Attach relay-kit'}
-          </Button>
-        }
-      >
-        <p>Uploads are simulated in this concept. No file is read or sent.</p>
-      </Dialog>
-    </form>
-  );
 }
-
-function PostCard({
-  post,
-  open: startOpen,
-  rest,
-}: {
-  post: Post;
-  open: boolean;
-  /** Left out of the phone feed. */
-  rest: boolean;
-}) {
+const distinct = (values: string[]) => Array.from(new Set(values));
+function samples(now: number) {
+  return posts.map((post) => {
+    const person = mustPerson(post.author),
+      project = post.project ? projectById(post.project) : undefined;
+    return {
+      post,
+      id: post.id,
+      author: person.id,
+      office: false,
+      name: person.name,
+      username: person.id,
+      title: project?.name ?? '',
+      text: post.text,
+      topic: distinct([...(post.tags ?? []), ...(project?.topics ?? []), ...person.tags]),
+      skills: person.tags,
+      technology: project ? [project.language] : [],
+      project: post.project,
+      owner: project?.owner,
+      created: now - parseInt(post.when, 10) * (post.when.endsWith('h') ? day / 24 : day),
+      likes: post.likes,
+      comments: post.comments.length,
+      types: [project ? 'Project' : 'Update'],
+      format: project ? 'Combined' : 'Text only',
+      language: 'English',
+    };
+  });
+}
+function Workspace({ storage }: { storage: string }) {
   const state = network.use();
-  const author = mustPerson(post.author);
-  const project = post.project ? projectById(post.project) : undefined;
-  const comments = [...post.comments, ...(state.comments[post.id] ?? [])];
-  const liked = state.liked.includes(post.id);
-  const savedId = `post:${post.id}`;
-  const saved = state.saved.some((item) => item.id === savedId);
-  const [open, setOpen] = useState(startOpen);
-  const [reply, setReply] = useState('');
-  const interested = state.interested.includes(post.id);
-  const profile = author.id === me.id ? '/network/me' : `/network/profiles/${author.id}`;
-
-  function comment(event: FormEvent) {
-    event.preventDefault();
-    if (!reply.trim()) return;
-    network.set(({ comments: all }) => ({
-      comments: {
-        ...all,
-        [post.id]: [...(all[post.id] ?? []), { author: me.id, text: reply.trim() }],
+  const [server, setServer] = useState(false);
+  useEffect(() => {
+    try {
+      setServer(sessionStorage.getItem(storage + ':server-mode') === '1');
+    } catch {
+      /* The server view remains available in this mount. */
+    }
+  }, [storage]);
+  function openServer(value: boolean) {
+    setServer(value);
+    try {
+      sessionStorage.setItem(storage + ':server-mode', value ? '1' : '0');
+    } catch {
+      /* The mode remains available in this mount. */
+    }
+  }
+  const [now] = useState(Date.now);
+  const [entries] = useState(() => samples(now));
+  const key = storage + ':views';
+  const [initial] = useState(() => restore(key, now));
+  const [mode, setMode] = useState(initial.mode);
+  const [stream, setStream] = useState<Stream>(initial.stream);
+  const [views, setViews] = useState(initial.views);
+  const current = views[stream],
+    { input, query } = current;
+  const [choices, setChoices] = useState<Record<string, Reaction | undefined>>({});
+  const [history, setHistory] = useState<ReturnType<typeof historyFor>>([]);
+  const [remember, setRemember] = useState(() => {
+    try {
+      return sessionStorage.getItem(storage + ':history-disabled') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  function rememberSearches(value: boolean) {
+    setRemember(value);
+    setHistory([]);
+    try {
+      sessionStorage.setItem(storage + ':history-disabled', value ? '0' : '1');
+      if (!value) sessionStorage.removeItem(key);
+    } catch {
+      /* The in-memory preference still applies. */
+    }
+  }
+  const [prefs, setPrefs] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [weights, setWeights] = useState<Record<string, number>>({});
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [undo, setUndo] = useState<{
+    weights: typeof weights;
+    hidden: string[];
+    label: string;
+  } | null>(null);
+  const [actions, setActions] = useState<Signals['actions']>([]);
+  const scroll = useRef<number | null>(current.scroll || null);
+  const position = useRef(current.scroll);
+  const latest = useRef({ views, mode, stream, remember });
+  useEffect(() => {
+    latest.current = { views, mode, stream, remember };
+  }, [views, mode, stream, remember]);
+  useEffect(() => {
+    const track = () => {
+      if (!document.hidden) position.current = window.scrollY;
+    };
+    function persist() {
+      const { views, mode, stream, remember } = latest.current;
+      try {
+        if (!remember) {
+          sessionStorage.removeItem(key);
+          return;
+        }
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({
+            views: { ...views, [stream]: { ...views[stream], scroll: position.current } },
+            mode,
+            stream,
+            at: Date.now(),
+          }),
+        );
+      } catch {
+        /* Optional position recovery. Navigation remains usable. */
+      }
+    }
+    window.addEventListener('scroll', track, { passive: true });
+    window.addEventListener('pagehide', persist);
+    return () => {
+      window.removeEventListener('scroll', track);
+      window.removeEventListener('pagehide', persist);
+      persist();
+    };
+  }, [key]);
+  const signals: Signals = {
+    me: me.id,
+    following: state.following,
+    connected: state.connections,
+    skills: me.tags,
+    interests: [],
+    hidden,
+    weights,
+    actions,
+  };
+  const source = entries.filter((e) => inStream(e, stream, signals));
+  const topics = distinct(source.flatMap((e) => e.topic));
+  const ranked = select(source, stream, query, signals, now);
+  const change = (patch: Partial<Query>) =>
+    setViews((prev) => ({
+      ...prev,
+      [stream]: {
+        ...prev[stream],
+        limit: freshViews()[stream].limit,
+        query: { ...prev[stream].query, ...patch },
       },
     }));
-    setReply('');
+  const search = (value: string) =>
+    setViews((prev) => ({ ...prev, [stream]: { ...prev[stream], input: value } }));
+  function switchView(next: Stream) {
+    if (next === stream) return;
+    const y = window.scrollY;
+    scroll.current = views[next].scroll;
+    position.current = scroll.current;
+    setViews((prev) => ({ ...prev, [stream]: { ...prev[stream], scroll: y } }));
+    setStream(next);
   }
-  function share() {
-    copyLink(`/network#${post.id}`);
+  useEffect(() => {
+    if (scroll.current !== null) {
+      window.scrollTo(0, scroll.current);
+      scroll.current = null;
+    }
+  }, [stream]);
+  useEffect(() => {
+    const hash = location.hash.slice(1);
+    if (posts.some((p) => p.id === hash)) document.getElementById(hash)?.scrollIntoView();
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(
+      () =>
+        setViews((prev) => ({
+          ...prev,
+          [stream]: {
+            ...prev[stream],
+            limit: prev[stream].query.q === input ? prev[stream].limit : freshViews()[stream].limit,
+            query: { ...prev[stream].query, q: input },
+          },
+        })),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [stream, input]);
+  useEffect(() => {
+    if (undo) {
+      const timer = setTimeout(() => setUndo(null), 15000);
+      return () => clearTimeout(timer);
+    }
+  }, [undo]);
+  const dropdown = (
+    key: 'author' | 'people' | 'range' | 'topic' | 'technology' | 'language' | 'sort',
+    label: string,
+    options: string[],
+  ) => (
+    <label>
+      {label}
+      <select value={query[key]} onChange={(e) => change({ [key]: e.target.value })}>
+        <option value="">{key === 'sort' ? (query.q ? 'Most relevant' : 'Default') : 'All'}</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {key === 'author' ? mustPerson(o).name : key === 'range' && Number(o) ? o + ' days' : o}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const multiple = (key: 'types' | 'format', label: string, options: string[]) => (
+    <details>
+      <summary>
+        {label} ({query[key].length})
+      </summary>
+      {options.map((o) => (
+        <label key={o}>
+          <input
+            type="checkbox"
+            checked={query[key].includes(o)}
+            onChange={(e) =>
+              change({
+                [key]: e.target.checked ? [...query[key], o] : query[key].filter((v) => v !== o),
+              })
+            }
+          />
+          {o}
+        </label>
+      ))}
+    </details>
+  );
+  const reset = () => {
+    search('');
+    change(initialQuery());
+  };
+  if (server) {
+    return (
+      <div className={s.serverLayout}>
+        <div className={s.center}>
+          <button onClick={() => openServer(false)}>Open Network preview</button>
+          <Composer storage={storage} />
+          <ProtectedPost />
+          <ServerFeed resumeKey={storage + ':server-position'} />
+        </div>
+      </div>
+    );
   }
   return (
-    <article
-      id={post.id}
-      className={styles.post}
-      data-rest={rest || undefined}
-      aria-label={`Post by ${author.name}`}
-    >
-      <header>
-        <Avatar face={author} />
-        <div className={styles.byline}>
-          <Link href={profile}>{author.name}</Link>
-          <p>{author.headline}</p>
+    <div className={s.layout}>
+      <button
+        className={s.collapse}
+        aria-controls="feed-controls"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        Search &amp; feed controls
+      </button>
+      <aside
+        className={s.controls}
+        id="feed-controls"
+        data-expanded={expanded}
+        aria-label="Feed controls"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (remember) setHistory(historyFor(history, Date.now(), input));
+          }}
+        >
+          <input
+            type="search"
+            aria-label="Search this feed"
+            placeholder="Search this feed"
+            maxLength={200}
+            list="feed-suggestions"
+            value={input}
+            onChange={(e) => search(e.target.value)}
+          />
+          <datalist id="feed-suggestions">
+            {input.trim().length >= 2 &&
+              input === query.q &&
+              distinct([...topics, ...source.flatMap((e) => [e.name, e.title, ...e.technology])])
+                .filter((t) => t.toLowerCase().includes(input.trim().toLowerCase()))
+                .slice(0, 8)
+                .map((t) => <option key={t}>{t}</option>)}
+          </datalist>
+        </form>
+        <details>
+          <summary>Filters &amp; sorting</summary>
+          {multiple('types', 'Post type', types)}
+          {dropdown('people', 'Posted by', ['People', 'Offices'])}
+          {dropdown('author', 'Author', distinct(source.map((e) => e.author)))}
+          {dropdown('range', 'Date', ['today', '7', '30', '365', 'custom'])}
+          {query.range === 'custom' && (
+            <>
+              <label>
+                From
+                <input
+                  type="date"
+                  value={query.from}
+                  max={query.to}
+                  onChange={(e) => change({ from: e.target.value })}
+                />
+              </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  min={query.from}
+                  value={query.to}
+                  onChange={(e) => change({ to: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+          {multiple('format', 'Format', ['Text only', 'Images', 'Videos', 'Combined'])}
+          {dropdown('topic', 'Topic', topics)}
+          {dropdown('technology', 'Technology', distinct(source.flatMap((e) => e.technology)))}
+          {dropdown('language', 'Language', distinct(source.map((e) => e.language)))}
+          {dropdown('sort', 'Sort by', [
+            'Most relevant',
+            'Latest',
+            'Most reactions',
+            'Most discussed',
+          ])}
+          <button onClick={reset}>Reset filters</button>
+        </details>
+        <details>
+          <summary>Recent searches</summary>
+          <label>
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => {
+                rememberSearches(e.target.checked);
+              }}
+            />
+            Remember this session
+          </label>
+          {history.map((h) => (
+            <div className={s.row} key={h.text}>
+              <button onClick={() => search(h.text)}>{h.text}</button>
+              <button
+                aria-label={'Forget ' + h.text}
+                onClick={() => setHistory(history.filter((item) => item !== h))}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          {!!history.length && <button onClick={() => setHistory([])}>Clear all</button>}
+        </details>
+        <button onClick={() => setPrefs(true)}>Feed preferences</button>
+        <div className={s.shortcuts}>
+          <Link href="/network/connections">
+            Invitations ({state.requests.length}) &amp; people
+          </Link>
+          <Link href="/network/discover">Discover projects</Link>
         </div>
-        <time>{post.when}</time>
-        <MoreMenu
-          className={ui.deskOnly}
-          label={`More about the post by ${author.name}`}
-          items={[
-            { label: 'Copy link', icon: 'link', onSelect: share },
-            {
-              label: state.following.includes(author.id)
-                ? `Unfollow ${author.name}`
-                : `Follow ${author.name}`,
-              icon: 'person',
-              onSelect: () => toggleFollow(author.id),
-            },
-            {
-              label: 'Report post',
-              icon: 'flag',
-              onSelect: () => toast('Thanks. In this concept nothing is sent.'),
-            },
-          ]}
+      </aside>
+      <div className={s.center}>
+        <div className={s.row}>
+          <p className={s.note}>Network preview · Sample posts and interactions.</p>
+          <button onClick={() => openServer(true)}>Open server Feed</button>
+        </div>
+        <Composer storage={storage} />
+        <ProtectedPost />
+        <Tabs
+          label="Feed"
+          tabs={tabs}
+          value={stream === 'Following' || stream === 'Projects' ? stream : 'For You'}
+          onChange={(v) => switchView(v === 'For You' ? mode : v)}
         />
-      </header>
-      {post.phoneText ? (
-        <>
-          <p className={cx(styles.text, ui.deskOnly)}>{post.text}</p>
-          <p className={cx(styles.text, ui.phoneOnly)}>{post.phoneText}</p>
-        </>
-      ) : (
-        <p className={styles.text}>{post.text}</p>
-      )}
-      {project ? (
-        <Link href={`/network/projects/${project.id}`} className={styles.repo}>
-          <Icon name="branch" size={20} />
-          <span>
-            <strong>{project.name}</strong>
-            <span className={ui.deskOnly}>{project.text}</span>
-            <span className={ui.phoneOnly}>
-              {project.language}, {project.stars} stars, {project.forks} forks
-            </span>
-          </span>
-          <span className={cx(styles.repoMeta, ui.deskOnly)}>
-            <span>{project.language}</span>
-            <span>★ {project.stars}</span>
-            <span>{project.forks} forks</span>
-          </span>
-        </Link>
-      ) : null}
-      {post.tags ? (
-        <div className={styles.tagRow}>
-          <span>
-            {post.tags.map((tag, index) => (
-              <Tag key={tag} tone={index === 0 ? 'blue' : 'plain'}>
-                {tag}
-              </Tag>
-            ))}
-          </span>
-          <Button
-            aria-pressed={interested}
+        <div className={s.meta}>
+          {stream === mode && (
+            <select
+              aria-label="For You order"
+              value={mode}
+              onChange={(e) => {
+                const v = e.target.value === 'Latest' ? 'Latest' : 'Recommended';
+                setMode(v);
+                switchView(v);
+              }}
+            >
+              <option>Recommended</option>
+              <option>Latest</option>
+            </select>
+          )}
+          <small role="status">{input !== query.q ? 'Searching…' : ranked.length + ' posts'}</small>
+          {JSON.stringify(query) !== JSON.stringify(initialQuery()) && (
+            <button onClick={reset}>Reset filters</button>
+          )}
+        </div>
+        {undo && (
+          <div role="status" className={s.row}>
+            {undo.label}
+            <button
+              onClick={() => {
+                setWeights(undo.weights);
+                setHidden(undo.hidden);
+                setUndo(null);
+              }}
+            >
+              Undo
+            </button>
+          </div>
+        )}
+        {!ranked.length && (
+          <section className={s.card}>
+            <h2>
+              {source.length
+                ? 'No matching posts'
+                : stream === 'Following'
+                  ? 'Follow accounts to see their posts'
+                  : stream === 'Projects'
+                    ? 'Follow projects to see updates'
+                    : 'No posts to show'}
+            </h2>
+            {source.length ? (
+              <button onClick={reset}>Reset filters</button>
+            ) : (
+              <Link href="/network/discover">Discover people and projects</Link>
+            )}
+            {hidden.length > 0 && (
+              <button
+                onClick={() => {
+                  setHidden([]);
+                  setUndo(null);
+                }}
+              >
+                Show hidden posts
+              </button>
+            )}
+          </section>
+        )}
+        {ranked.slice(0, current.limit).map(({ item, reasons }) => (
+          <PostCard
+            key={item.id}
+            post={item.post}
+            why={reasons}
+            storage={storage}
+            topic={(topic) => {
+              search('');
+              change({ topic });
+            }}
+            preferences={() => setPrefs(true)}
+            choices={choices}
+            choose={(id, next) => {
+              setChoices({ ...choices, [id]: next });
+              if (next && item.topic[0])
+                setActions([
+                  ...actions.slice(-99),
+                  { at: Date.now(), topic: item.topic[0], kind: 'react' },
+                ]);
+            }}
+            feedback={(label) => {
+              setUndo({ weights, hidden, label });
+              if (label === 'Hide post' || label === 'Not interested')
+                setHidden([...hidden, item.id]);
+              if (label !== 'Hide post')
+                setWeights({
+                  ...weights,
+                  ...Object.fromEntries(item.topic.map((t) => [t, label === 'Show more' ? 1 : -1])),
+                });
+            }}
+          />
+        ))}
+        {ranked.length > 0 && ranked.length <= current.limit && <small>End of feed</small>}
+        {ranked.length > current.limit && (
+          <button
             onClick={() =>
-              network.set(({ interested: list }) => ({ interested: toggled(list, post.id) }))
+              setViews({
+                ...views,
+                [stream]: { ...current, limit: current.limit + freshViews()[stream].limit },
+              })
             }
           >
-            {interested ? 'Interest sent' : 'I am interested'}
-          </Button>
+            Load more
+          </button>
+        )}
+      </div>
+      <Rail />
+      <Dialog
+        className={s.sheet}
+        title="Feed preferences"
+        open={prefs}
+        onClose={() => setPrefs(false)}
+      >
+        <div className={s.stack}>
+          <h3>How Feed works</h3>
+          <p>
+            Recommended balances recent posts, connections, follows, skills, reactions and new
+            authors. Latest is chronological. Search and followed streams ignore preference scores.
+            Reset keeps follows, reactions and hidden posts.
+          </p>
+          {distinct([...entries.flatMap((e) => e.topic), ...types]).map((t) => (
+            <label key={t}>
+              {t}
+              <select
+                value={weights[t] ?? 0}
+                onChange={(e) => {
+                  setUndo(null);
+                  setWeights({ ...weights, [t]: Number(e.target.value) });
+                }}
+              >
+                <option value={1}>See more</option>
+                <option value={0}>Default</option>
+                <option value={-1}>See less</option>
+              </select>
+            </label>
+          ))}
+          <button
+            onClick={() => {
+              setWeights({});
+              setActions([]);
+              setUndo(null);
+            }}
+          >
+            Reset preferences
+          </button>
         </div>
-      ) : null}
-      <footer className={styles.actions}>
-        <button
-          type="button"
-          aria-pressed={liked}
-          aria-label={`Like, ${post.likes + (liked ? 1 : 0)}`}
-          onClick={() => network.set(({ liked: list }) => ({ liked: toggled(list, post.id) }))}
-        >
-          <Icon name="like" size={16} />
-          {post.likes + (liked ? 1 : 0)}
-        </button>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={`Comments, ${comments.length}`}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <Icon name="comment" size={16} />
-          {comments.length}
-        </button>
-        <button type="button" className={ui.deskOnly} onClick={share}>
-          <Icon name="share" size={16} />
-          Share
-        </button>
-        <button type="button" aria-pressed={saved} onClick={() => toggleSaved(savedId)}>
-          <Icon name="bookmark" size={16} />
-          Save
-        </button>
-      </footer>
-      {open ? (
-        <section
-          className={cx(styles.comments, startOpen && styles.autoOpen)}
-          aria-label="Comments"
-        >
-          {comments.map((item, index) => {
-            const person = mustPerson(item.author);
-            return (
-              <div key={index} className={styles.comment}>
-                <Avatar face={person} size={32} />
-                <div>
-                  <strong>{person.name}</strong>
-                  <p>{item.text}</p>
-                </div>
-              </div>
-            );
-          })}
-          <form className={styles.reply} onSubmit={comment}>
-            <Avatar face={me} size={32} />
-            <input
-              aria-label="Write a comment"
-              placeholder="Write a comment"
-              value={reply}
-              onChange={(event) => setReply(event.target.value)}
-            />
-            <Button type="submit">Comment</Button>
-          </form>
-        </section>
-      ) : null}
-    </article>
+      </Dialog>
+    </div>
   );
 }
 
-const suggestions = [
-  { person: people.daniel, line: '4 mutual connections' },
-  { person: people.yuki, line: people.yuki.headline },
-  { person: people.maria, line: 'UX researcher, Lisbon' },
-];
-
-function Rail() {
-  const state = network.use();
+export function NetworkFeed() {
+  const { theme } = useTheme();
+  const [account, setAccount] = useState<string | null>(null);
+  const [attempt, retry] = useState(0);
+  const [checking, setChecking] = useState(true);
+  const [failure, setFailure] = useState('');
+  const workspace = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failure)
+      workspace.current
+        ?.querySelectorAll<HTMLDialogElement>('dialog[open]')
+        .forEach((dialog) => dialog.close());
+  }, [failure]);
+  useEffect(() => {
+    let version = 0;
+    function verify() {
+      const request = ++version;
+      setChecking(true);
+      if (document.hidden) return;
+      function unavailable() {
+        if (request !== version) return;
+        setFailure(
+          navigator.onLine
+            ? 'Unable to verify your account.'
+            : 'Offline. Reconnect to verify access.',
+        );
+        setChecking(false);
+      }
+      if (!navigator.onLine) {
+        unavailable();
+        return;
+      }
+      void api<AccountStatus>('account')
+        .then((r) => {
+          if (request !== version) return;
+          if (!r.ok && r.status !== 401 && r.status !== 403) {
+            unavailable();
+            return;
+          }
+          const id =
+            r.ok && r.data.state === 'ACTIVE' && r.data.requirements?.length === 0
+              ? r.data.accountId
+              : '';
+          setAccount(id);
+          setChecking(false);
+          setFailure(id ? '' : 'An active account is required.');
+        })
+        .catch(unavailable);
+    }
+    verify();
+    const events = ['online', 'offline', 'focus', 'pageshow'];
+    events.forEach((event) => window.addEventListener(event, verify));
+    document.addEventListener('visibilitychange', verify);
+    return () => {
+      version++;
+      events.forEach((event) => window.removeEventListener(event, verify));
+      document.removeEventListener('visibilitychange', verify);
+    };
+  }, [attempt]);
   return (
-    <aside className={cx(styles.rail, ui.deskOnly)} aria-label="People and projects">
-      {state.requests.length ? (
-        <section>
-          <header>
-            <h2>Invitations</h2>
-            <Link href="/network/connections?show=requests">See all</Link>
-          </header>
-          {state.requests.map((id) => {
-            const person = mustPerson(id);
-            return (
-              <div key={id} className={styles.invite}>
-                <Avatar face={person} />
-                <div>
-                  <Link href={`/network/profiles/${id}`}>{person.name}</Link>
-                  <p>{person.headline}</p>
-                  <p>{person.mutual} mutual connections</p>
-                  <span>
-                    <Button kind="primary" onClick={() => answerRequest(id, true)}>
-                      Accept
-                    </Button>
-                    <Button onClick={() => answerRequest(id, false)}>Ignore</Button>
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      ) : null}
-      <section>
-        <h2>People you may know</h2>
-        <ul className={styles.small}>
-          {suggestions.map(({ person, line }) => (
-            <li key={person.id}>
-              <Avatar face={person} />
-              <div>
-                <Link href={`/network/profiles/${person.id}`}>{person.name}</Link>
-                <p>{line}</p>
-              </div>
-              <Button onClick={() => toggleConnect(person.id)}>
-                {connectLabel(state, person.id)}
-              </Button>
-            </li>
-          ))}
-        </ul>
-        <LinkButton
-          href="/network/discover"
-          kind="link"
-          end="arrowRight"
-          className={styles.moreLink}
-        >
-          Discover more people
-        </LinkButton>
-      </section>
-      <section>
-        <h2>Projects to follow</h2>
-        <ul className={cx(styles.small, styles.projects)}>
-          {projects.map((project) => (
-            <li key={project.id}>
-              <Icon name="branch" size={20} className={styles.projectIcon} />
-              <div>
-                <Link href={`/network/projects/${project.id}`}>{project.name}</Link>
-                <p>
-                  {project.language}, ★ {project.stars}
-                </p>
-              </div>
-              <Button onClick={() => toggleFollow(`project:${project.id}`)}>
-                {state.following.includes(`project:${project.id}`) ? 'Following' : 'Follow'}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </aside>
+    <NetworkFrame tab="feed" title="Network" chips mascot className={s.root}>
+      <div className={s.surface} data-mode={theme}>
+        {checking ? (
+          <div role="status" className={s.loading}>
+            Checking Feed access…
+          </div>
+        ) : failure ? (
+          <div role="alert">
+            {failure} <button onClick={() => retry(attempt + 1)}>Retry</button>
+          </div>
+        ) : null}
+        {account && (
+          <div
+            ref={workspace}
+            className={checking || failure ? s.locked : undefined}
+            inert={checking || !!failure}
+          >
+            <Workspace
+              key={account}
+              storage={'mdz-feed:v1:' + encodeURIComponent(account) + ':personal'}
+            />
+          </div>
+        )}
+      </div>
+    </NetworkFrame>
   );
 }

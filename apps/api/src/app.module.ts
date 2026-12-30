@@ -4,6 +4,7 @@ import type { AiConfig } from './ai/ai.config.js';
 import { AiModule } from './ai/ai.module.js';
 import { DatabaseHealthService } from './database-health.service.js';
 import { DatabaseModule } from './database.module.js';
+import { FeedModule } from './feed/feed.module.js';
 import { HealthController } from './health.controller.js';
 import type { IdentityConfig } from './identity/identity.config.js';
 import { IdentityModule } from './identity/identity.module.js';
@@ -34,6 +35,7 @@ export class AppModule {
           ? [MessengerModule.register(messenger, undefined, professionalProfile)]
           : []),
         ...(identity && professionalProfile ? [ProfileModule] : []),
+        ...(identity && professionalProfile ? [FeedModule] : []),
         ...(identity && marketplace ? [MarketplaceModule] : []),
         ...(identity && workspaces ? [OrganizationsModule] : []),
         ...(identity && ai ? [AiModule.register(ai)] : []),

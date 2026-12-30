@@ -1055,3 +1055,434 @@ model AiUsage {
   @@map("usage_record")
   @@schema("custom_ai")
 }
+
+/// Network Feed. External identifiers are resolved through domain contracts only.
+model FeedPost {
+  feedbackReceipts FeedFeedbackReceipt[]
+  id String @id @db.Uuid
+  authorKind String @map("author_kind")
+  authorId String @map("author_id") @db.Uuid
+  body String
+  primaryKind String @map("primary_kind")
+  visibility String
+  comments String
+  downloads Boolean
+  state String
+  version Int
+  contentVersion Int @map("content_version")
+  pinned Boolean
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  items FeedItem[] @relation("FeedItemOwner")
+  discussion FeedComment[] @relation("FeedCommentOwner")
+  reactions FeedPostReaction[] @relation("FeedPostReactionOwner")
+  reposts FeedRepost[] @relation("FeedRepostOwner")
+  originalLink FeedRepost? @relation("FeedRepostTarget")
+  poll FeedPoll? @relation("FeedPollOwner")
+  sourceDraft FeedDraft? @relation("FeedDraftOwner")
+  feedback FeedFeedback[] @relation("FeedFeedbackOwner")
+  signals FeedSignal[] @relation("FeedSignalOwner")
+  translations FeedTranslation[] @relation("FeedTranslationOwner")
+  audits FeedAudit[] @relation("FeedAuditOwner")
+  requests FeedRequest[] @relation("FeedRequestOwner")
+  events FeedEvent[] @relation("FeedEventOwner")
+  @@index([createdAt, id], map: "feed_post_idx_0")
+  @@index([authorKind, authorId, state, createdAt, id], map: "feed_post_idx_1")
+  @@index([visibility, state, createdAt, id], map: "feed_post_idx_2")
+  @@index([state, deletedAt], map: "feed_post_idx_3")
+  @@index([state, archivedAt], map: "feed_post_idx_4")
+  @@map("feed_post")
+  @@schema("professional_network")
+}
+
+model FeedItem {
+  postId String @map("post_id") @db.Uuid
+  position Int
+  kind String
+  ref String
+  metadata Json
+  isPrimary Boolean @map("is_primary")
+  post FeedPost @relation("FeedItemOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([postId, position])
+  @@unique([postId, kind, ref], map: "feed_item_idx_0")
+  @@index([kind, ref], map: "feed_item_idx_1")
+  @@map("feed_item")
+  @@schema("professional_network")
+}
+
+model FeedComment {
+  language String? @db.VarChar(32)
+  id String @id @db.Uuid
+  postId String @map("post_id") @db.Uuid
+  parentId String? @map("parent_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  body String
+  code String?
+  hidden Boolean
+  pin Int?
+  version Int
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedCommentOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  parent FeedComment? @relation("FeedCommentTarget", fields: [postId, parentId], references: [postId, id], onDelete: Cascade, onUpdate: NoAction)
+  replies FeedComment[] @relation("FeedCommentTarget")
+  commentImages FeedCommentImage[] @relation("FeedCommentImageOwner")
+  commentReactions FeedCommentReaction[] @relation("FeedCommentReactionOwner")
+  translations FeedTranslation[] @relation("FeedTranslationTarget")
+  events FeedEvent[] @relation("FeedEventTarget")
+  @@unique([postId, id], map: "feed_comment_idx_0")
+  @@index([postId, parentId, createdAt, id], map: "feed_comment_idx_1")
+  @@unique([postId, pin], map: "feed_comment_idx_2")
+  @@index([actorKind, actorId], map: "feed_comment_idx_3")
+  @@map("feed_comment")
+  @@schema("professional_network")
+}
+
+model FeedCommentImage {
+  commentId String @map("comment_id") @db.Uuid
+  position Int
+  ref String @db.Uuid
+  comment FeedComment @relation("FeedCommentImageOwner", fields: [commentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([commentId, position])
+  @@index([ref], map: "feed_comment_image_asset")
+  @@map("feed_comment_image")
+  @@schema("professional_network")
+}
+
+model FeedPostReaction {
+  postId String @map("post_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  kind String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedPostReactionOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([postId, actorKind, actorId])
+  @@index([actorKind, actorId], map: "feed_post_reaction_idx_0")
+  @@index([postId, createdAt, actorId], map: "feed_post_reaction_cursor")
+  @@map("feed_post_reaction")
+  @@schema("professional_network")
+}
+
+model FeedCommentReaction {
+  commentId String @map("comment_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  kind String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  comment FeedComment @relation("FeedCommentReactionOwner", fields: [commentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([commentId, actorKind, actorId])
+  @@index([actorKind, actorId], map: "feed_comment_reaction_idx_0")
+  @@index([commentId, createdAt, actorId], map: "feed_comment_reaction_cursor")
+  @@map("feed_comment_reaction")
+  @@schema("professional_network")
+}
+
+model FeedRepost {
+  id String @id @db.Uuid
+  postId String @map("post_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  kind String
+  wrapperId String? @map("wrapper_id") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedRepostOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  wrapper FeedPost? @relation("FeedRepostTarget", fields: [wrapperId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@unique([wrapperId], map: "feed_repost_idx_0")
+  @@index([postId], map: "feed_repost_idx_1")
+  @@map("feed_repost")
+  @@schema("professional_network")
+}
+
+model FeedPoll {
+  postId String @id @map("post_id") @db.Uuid
+  question String
+  multiple Boolean
+  days Int
+  deadline DateTime @db.Timestamptz(3)
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(3)
+  locked Boolean
+  version Int
+  post FeedPost @relation("FeedPollOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  options FeedOption[] @relation("FeedOptionOwner")
+  votes FeedVote[] @relation("FeedVoteOwner")
+  selectionMode FeedSelection[] @relation("PollMode")
+  @@unique([postId, multiple], map: "feed_poll_mode")
+  @@index([deadline], map: "feed_poll_idx_0")
+  @@map("feed_poll")
+  @@schema("professional_network")
+}
+
+model FeedOption {
+  postId String @map("post_id") @db.Uuid
+  position Int
+  label String
+  poll FeedPoll @relation("FeedOptionOwner", fields: [postId], references: [postId], onDelete: Cascade, onUpdate: NoAction)
+  selections FeedSelection[] @relation("FeedSelectionTarget")
+  @@id([postId, position])
+  @@unique([postId, label], map: "feed_option_idx_0")
+  @@map("feed_option")
+  @@schema("professional_network")
+}
+
+model FeedVote {
+  postId String @map("post_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  version Int
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  poll FeedPoll @relation("FeedVoteOwner", fields: [postId], references: [postId], onDelete: Cascade, onUpdate: NoAction)
+  selections FeedSelection[] @relation("FeedSelectionOwner")
+  @@id([postId, actorKind, actorId])
+  @@map("feed_vote")
+  @@schema("professional_network")
+}
+
+model FeedSelection {
+  multiple Boolean
+  poll FeedPoll @relation("PollMode", fields: [postId, multiple], references: [postId, multiple], onDelete: Cascade, onUpdate: NoAction)
+  postId String @map("post_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  position Int
+  vote FeedVote @relation("FeedSelectionOwner", fields: [postId, actorKind, actorId], references: [postId, actorKind, actorId], onDelete: Cascade, onUpdate: NoAction)
+  option FeedOption @relation("FeedSelectionTarget", fields: [postId, position], references: [postId, position], onDelete: Cascade, onUpdate: NoAction)
+  @@id([postId, actorKind, actorId, position])
+  @@index([postId, position], map: "feed_selection_idx_0")
+  @@map("feed_selection")
+  @@schema("professional_network")
+}
+
+model FeedDraft {
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  disposition String @default("active")
+  warnedAt DateTime? @map("warned_at") @db.Timestamptz(3)
+  events FeedDraftEvent[]
+  @@index([actorKind,actorId,updatedAt,id],map:"feed_draft_cursor")
+  id String @id @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  employeeId String? @map("employee_id") @db.Uuid
+  scope String
+  payload Json
+  version Int
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  quarantineUntil DateTime? @map("quarantine_until") @db.Timestamptz(3)
+  publishedId String? @map("published_id") @db.Uuid
+  post FeedPost? @relation("FeedDraftOwner", fields: [publishedId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  draftMedias FeedDraftMedia[] @relation("FeedDraftMediaOwner")
+  @@index([actorKind, actorId, updatedAt], map: "feed_draft_idx_0")
+  @@index([employeeId, scope], map: "feed_draft_idx_1")
+  @@index([expiresAt], map: "feed_draft_idx_2")
+  @@index([quarantineUntil], map: "feed_draft_idx_3")
+  @@unique([publishedId], map: "feed_draft_idx_4")
+  @@map("feed_draft")
+  @@schema("professional_network")
+}
+
+model FeedDraftMedia {
+  draftId String @map("draft_id") @db.Uuid
+  ref String @db.Uuid
+  bytes BigInt
+  complete Boolean
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  draft FeedDraft @relation("FeedDraftMediaOwner", fields: [draftId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([draftId, ref])
+  @@index([complete, updatedAt], map: "feed_draft_media_idx_0")
+  @@index([ref], map: "feed_draft_media_asset")
+  @@map("feed_draft_media")
+  @@schema("professional_network")
+}
+
+model FeedPreference {
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  kind String
+  subject String
+  weight Int
+  @@id([actorKind, actorId, kind, subject])
+  @@map("feed_preference")
+  @@schema("professional_network")
+}
+
+model FeedFeedback {
+  postId String @map("post_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  kind String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedFeedbackOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([postId, actorKind, actorId, kind])
+  @@index([actorKind, actorId, kind], map: "feed_feedback_idx_0")
+  @@map("feed_feedback")
+  @@schema("professional_network")
+}
+
+model FeedSignal {
+  id String @id @db.Uuid
+  postId String @map("post_id") @db.Uuid
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  kind String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedSignalOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([actorKind, actorId, createdAt], map: "feed_signal_idx_0")
+  @@map("feed_signal")
+  @@schema("professional_network")
+}
+
+model FeedSearch {
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  term String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  @@id([actorKind, actorId, term])
+  @@index([actorKind, actorId, createdAt], map: "feed_search_idx_0")
+  @@index([createdAt], map: "feed_search_idx_1")
+  @@map("feed_search")
+  @@schema("professional_network")
+}
+
+model FeedTranslation {
+  id String @id @db.Uuid
+  postId String @map("post_id") @db.Uuid
+  commentId String? @map("comment_id") @db.Uuid
+  version Int
+  language String
+  ref String @db.Uuid
+  post FeedPost @relation("FeedTranslationOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  comment FeedComment? @relation("FeedTranslationTarget", fields: [postId, commentId], references: [postId, id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([postId, commentId, version, language], map: "feed_translation_idx_0")
+  @@map("feed_translation")
+  @@schema("professional_network")
+}
+
+model FeedAudit {
+  postId String @map("post_id") @db.Uuid
+  version Int
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  employeeId String? @map("employee_id") @db.Uuid
+  action String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedAuditOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([postId, version])
+  @@map("feed_audit")
+  @@schema("professional_network")
+}
+
+model FeedRequest {
+  actorKind String @map("actor_kind")
+  actorId String @map("actor_id") @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  fingerprint String
+  postId String @map("post_id") @db.Uuid
+  version Int
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedRequestOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([actorKind, actorId, requestId])
+  @@index([postId], map: "feed_request_idx_0")
+  @@map("feed_request")
+  @@schema("professional_network")
+}
+
+model FeedEvent {
+  sourceId String? @map("source_id") @db.Uuid
+  recipientId String? @map("recipient_id") @db.Uuid
+  eventKey String? @unique(map: "feed_event_key") @map("event_key")
+  id String @id @db.Uuid
+  postId String @map("post_id") @db.Uuid
+  commentId String? @map("comment_id") @db.Uuid
+  kind String
+  version Int
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  post FeedPost @relation("FeedEventOwner", fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  comment FeedComment? @relation("FeedEventTarget", fields: [postId, commentId], references: [postId, id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([processedAt, createdAt], map: "feed_event_idx_0")
+  @@index([postId, version], map: "feed_event_idx_1")
+  @@index([commentId], map: "feed_event_comment")
+  @@map("feed_event")
+  @@schema("professional_network")
+}
+
+/// Private Feed storage references and a resumable upload session. Never stores bytes.
+model FeedMedia {
+  id String @id @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+  ownerKind String @map("owner_kind")
+  requestId String @map("request_id") @db.Uuid
+  mime String
+  bytes Int
+  received Int @default(0)
+  digest String
+  state String
+  job String? @db.Uuid
+  attempts Int @default(0)
+  failure String?
+  outputs Json?
+  metadata Json @default("{}")
+  touched DateTime @default(now()) @db.Timestamptz(3)
+  cleaned Boolean @default(false)
+  @@unique([ownerKind,ownerId,requestId])
+  @@index([state,touched],map:"feed_media_due")
+  @@map("feed_media")
+  @@schema("professional_network")
+}
+
+model FeedDraftChunk {
+  ownerId String @map("owner_id") @db.Uuid
+  transferId String @map("transfer_id") @db.Uuid
+  part Int
+  body String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@id([ownerId,transferId,part])
+  @@index([createdAt],map:"feed_draft_chunk_expiry")
+  @@map("feed_draft_chunk")
+  @@schema("professional_network")
+}
+
+model FeedDraftEvent {
+  draftId String @map("draft_id") @db.Uuid
+  version Int
+  kind String
+  actorId String? @map("actor_id") @db.Uuid
+  at DateTime @default(now()) @db.Timestamptz(3)
+  draft FeedDraft @relation(fields:[draftId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+  @@id([draftId,version,kind])
+  @@map("feed_draft_event")
+  @@schema("professional_network")
+}
+
+model FeedFeedbackReceipt {
+  actorId String @map("actor_id") @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  postId String @map("post_id") @db.Uuid
+  kind String
+  previous String?
+  applied Boolean
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  undone Boolean @default(false)
+  post FeedPost @relation(fields:[postId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+  @@id([actorId,requestId])
+  @@index([actorId,postId,createdAt],map:"feed_feedback_receipt_post")
+  @@index([createdAt],map:"feed_feedback_receipt_expiry")
+  @@map("feed_feedback_receipt")
+  @@schema("professional_network")
+}
+
+model FeedCursor {
+  id        String   @id @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  context   String
+  state     Json
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt], map: "feed_cursor_expires")
+  @@index([ownerId, context], map: "feed_cursor_owner_context")
+  @@map("feed_cursor")
+  @@schema("professional_network")
+}

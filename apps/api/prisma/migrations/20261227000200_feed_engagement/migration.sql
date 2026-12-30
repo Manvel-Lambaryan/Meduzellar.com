@@ -1,0 +1,17 @@
+BEGIN;
+SET LOCAL ROLE mdz_owner_professional_network;
+ALTER TABLE professional_network.feed_comment ADD COLUMN language varchar(32);
+ALTER TABLE professional_network.feed_event ADD COLUMN source_id uuid, ADD COLUMN recipient_id uuid, ADD COLUMN event_key text;
+CREATE UNIQUE INDEX feed_event_key ON professional_network.feed_event(event_key);
+CREATE INDEX feed_event_comment ON professional_network.feed_event(comment_id);
+CREATE INDEX feed_comment_reaction_cursor ON professional_network.feed_comment_reaction(comment_id,created_at,actor_id);
+CREATE INDEX feed_post_reaction_cursor ON professional_network.feed_post_reaction(post_id,created_at,actor_id);
+GRANT UPDATE(comments) ON professional_network.feed_post TO mdz_api_professional_network;
+GRANT SELECT,INSERT,DELETE ON professional_network.feed_post_reaction,professional_network.feed_comment_reaction,professional_network.feed_comment,professional_network.feed_comment_image,professional_network.feed_repost,professional_network.feed_vote,professional_network.feed_selection TO mdz_api_professional_network;
+GRANT UPDATE(kind) ON professional_network.feed_post_reaction,professional_network.feed_comment_reaction TO mdz_api_professional_network;
+GRANT UPDATE(body,code,language,hidden,pin,updated_at,version) ON professional_network.feed_comment TO mdz_api_professional_network;
+GRANT SELECT,INSERT ON professional_network.feed_poll,professional_network.feed_option TO mdz_api_professional_network;
+GRANT UPDATE(locked,closed_at,version) ON professional_network.feed_poll TO mdz_api_professional_network;
+GRANT DELETE ON professional_network.feed_event,professional_network.feed_translation TO mdz_api_professional_network;
+GRANT SELECT(comment_id) ON professional_network.feed_translation TO mdz_api_professional_network;
+COMMIT;
