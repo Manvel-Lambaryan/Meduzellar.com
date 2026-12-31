@@ -168,7 +168,12 @@ export function ConversationInformation({
             </div>
             <div className={s.actions}>
               {actions.map(([label, icon, run]) => (
-                <button key={label} onClick={run}>
+                <button
+                  key={label}
+                  onClick={run}
+                  // Closed to messages (block, restriction, inactive account) is closed to calls.
+                  disabled={label === 'Voice Call' && !conversation.canSend}
+                >
                   <Icon name={icon} />
                   {label}
                 </button>

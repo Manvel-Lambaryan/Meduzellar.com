@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, rm, open, unlink } from 'node:fs/promises';
+import { mkdtemp, rm, open, unlink, stat, readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -138,9 +138,16 @@ export async function processAsset(
               : null;
     if (!mime || mime !== input.mime) throw Error('FORMAT');
     const config = { limitInputPixels: limits.upload.pixels, failOn: 'warning' as const };
-    async function image(path: string, variant: string, edge: number) {
+    // A headerless frame is given in memory with `raw`: the decoder cannot work its layout
+    // out, and does not accept it from a file path.
+    async function image(
+      path: string | Buffer,
+      variant: string,
+      edge: number,
+      raw?: { width: number; height: number; channels: 4 },
+    ) {
       const out = dir + '/' + variant + '.webp';
-      const info = await sharp(path, config)
+      const info = await sharp(path, raw ? { ...config, raw } : config)
         .timeout({ seconds: 25 })
         .rotate()
         .resize(edge, edge, { fit: 'inside', withoutEnlargement: true })
@@ -173,7 +180,14 @@ export async function processAsset(
           ['--as=3221225472', '--cpu=180', '--fsize=500000000', '--', program, ...args],
           {
             cwd: dir,
-            env: { HOME: dir, PATH: '/usr/bin', GST_REGISTRY: dir + '/registry', LC_ALL: 'C' },
+            // A closed environment for the sandboxed tool; the cast only satisfies typings that
+            // require NODE_ENV (Next's, in the test compilation).
+            env: {
+              HOME: dir,
+              PATH: '/usr/bin',
+              GST_REGISTRY: dir + '/registry',
+              LC_ALL: 'C',
+            } as unknown as NodeJS.ProcessEnv,
             timeout: 120000,
             killSignal: 'SIGKILL',
             maxBuffer: 65536,
@@ -267,7 +281,10 @@ export async function processAsset(
           dir + '/master.webm',
           String(frame),
         ]);
-        await image(dir + '/poster.png', 'poster', 1280);
+        // The frame has the master's verified size: four bytes a pixel, no row padding.
+        const { width, height } = plan[0]!;
+        const frameData = await rawFrame(dir + '/poster.rgba', width, height);
+        await image(frameData.pixels, 'poster', 1280, frameData.raw);
       } catch {
         /* Poster failure never invalidates verified playback. */
       }
@@ -277,6 +294,11 @@ export async function processAsset(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+/** The headerless RGBA frame and its layout; refused when its size is not exactly that. */
+export async function rawFrame(path: string, width: number, height: number) {
+  if ((await stat(path)).size !== width * height * 4) throw Error('POSTER_FRAME');
+  return { pixels: await readFile(path), raw: { width, height, channels: 4 as const } };
 }
 // Only fixed local files enter the isolated GStreamer subprocess. No shell or user URI.
 const gst = `
@@ -308,12 +330,15 @@ print(json.dumps(dict(width=w,height=h,duration=d.get_duration()/Gst.SECOND,vide
 const posterScript =
   gst +
   `
-p=Gst.parse_launch("filesrc location=master.webm ! matroskademux ! vp8dec ! videoconvert ! pngenc snapshot=true ! filesink location=poster.png")
+p=Gst.parse_launch("filesrc location=master.webm ! matroskademux ! vp8dec ! videoconvert ! video/x-raw,format=RGBA ! appsink name=s sync=false max-buffers=1")
 p.set_state(Gst.State.PAUSED)
-p.get_state(5*Gst.SECOND)
-if float(sys.argv[2]):p.seek_simple(Gst.Format.TIME,Gst.SeekFlags.FLUSH|Gst.SeekFlags.ACCURATE,int(float(sys.argv[2])*Gst.SECOND))
-p.set_state(Gst.State.PLAYING)
-msg=p.get_bus().timed_pop_filtered(10*Gst.SECOND,Gst.MessageType.EOS|Gst.MessageType.ERROR)
+assert p.get_state(5*Gst.SECOND)[0]==Gst.StateChangeReturn.SUCCESS
+if float(sys.argv[2]):
+  assert p.seek_simple(Gst.Format.TIME,Gst.SeekFlags.FLUSH|Gst.SeekFlags.ACCURATE,int(float(sys.argv[2])*Gst.SECOND))
+  assert p.get_state(10*Gst.SECOND)[0]==Gst.StateChangeReturn.SUCCESS
+sample=p.get_by_name('s').emit('pull-preroll')
+assert sample
+b=sample.get_buffer()
+with open('poster.rgba','wb') as f:f.write(b.extract_dup(0,b.get_size()))
 p.set_state(Gst.State.NULL)
-assert msg and msg.type==Gst.MessageType.EOS
 `;

@@ -18,6 +18,8 @@ import {
 } from './delivery-state';
 import { TranslatedText, type TranslationClient, type TranslationScope } from './translated-text';
 import s from './feed.module.css';
+import { AuthorByline, useCards } from '../_people/author';
+import { ShareButton } from '../_sharing/share-button';
 
 const names = {
   recommended: 'Recommended',
@@ -114,6 +116,9 @@ export function ServerFeed({
       >,
   );
   const current = states[view];
+  const cards = useCards(
+    current.posts.filter((post) => post.author.kind === 'person').map((post) => post.author.id),
+  );
   const translationRef = useRef(translation);
   useEffect(() => {
     translationRef.current = translation;
@@ -1179,6 +1184,7 @@ export function ServerFeed({
           return (
             <article className={s.card} key={p.id} data-feed-post={p.id}>
               {i === current.posts.length - 3 && <div ref={marker} />}
+              <AuthorByline author={p.author} card={cards.get(p.author.id)} />
               <TranslatedText
                 original={p.text}
                 resource={{
@@ -1204,6 +1210,7 @@ export function ServerFeed({
                 }}
               />
               <Link href={'/network#' + p.id}>Open post</Link>
+              {p.state === 'active' && p.visibility !== 'Only Me' && <ShareButton postId={p.id} />}
               {!!p.reasons.length && (
                 <details>
                   <summary>Why am I seeing this post?</summary>

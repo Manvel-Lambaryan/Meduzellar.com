@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MessageView } from './api';
+import { pendingVisibility } from './thread';
 import { useMessenger } from './messenger-state';
 
 export type MessageSearch = {
   /** `idle`: fewer than two characters. */
   status: 'idle' | 'loading' | 'ready' | 'error';
+  generation?: number;
   items: MessageView[];
   /** Older messages are still unsearched. */
   more: boolean;
@@ -21,7 +23,8 @@ const chain = 5;
  * requests follow by themselves, then the person decides.
  */
 export function useMessageSearch(query: string, conversationId?: string, enabled = true) {
-  const { searchMessages } = useMessenger();
+  const { searchMessages, visibility, conversations, threads } = useMessenger();
+  const generation = visibility.generation;
   const term = query.normalize('NFC').trim().replace(/\s+/g, ' ');
   const active = enabled && [...term].length >= 2;
   const [state, setState] = useState<MessageSearch>(idle);
@@ -33,7 +36,7 @@ export function useMessageSearch(query: string, conversationId?: string, enabled
       controller.current?.abort();
       const current = new AbortController();
       controller.current = current;
-      setState({ status: 'loading', items: found, more: false, problem: '' });
+      setState({ generation, status: 'loading', items: found, more: false, problem: '' });
       let next = from;
       let items = found;
       for (let step = 0; step < chain; step++) {
@@ -48,6 +51,7 @@ export function useMessageSearch(query: string, conversationId?: string, enabled
         if (current.signal.aborted) return;
         if (!result.ok) {
           setState({
+            generation,
             status: 'error',
             items,
             more: false,
@@ -63,9 +67,9 @@ export function useMessageSearch(query: string, conversationId?: string, enabled
         if (!next || items.length > found.length) break;
       }
       cursor.current = next;
-      setState({ status: 'ready', items, more: next !== null, problem: '' });
+      setState({ generation, status: 'ready', items, more: next !== null, problem: '' });
     },
-    [conversationId, searchMessages, term],
+    [conversationId, searchMessages, term, generation],
   );
 
   useEffect(() => {
@@ -83,8 +87,17 @@ export function useMessageSearch(query: string, conversationId?: string, enabled
   }, [active, run]);
 
   const loadMore = useCallback(() => {
-    if (state.status === 'ready' && cursor.current) void run(cursor.current, state.items);
-  }, [run, state]);
+    if (state.generation === generation && state.status === 'ready' && cursor.current)
+      void run(cursor.current, state.items);
+  }, [run, state, generation]);
 
-  return { term: active ? term : '', state, loadMore };
+  const items = (state.generation === generation ? state.items : []).flatMap((item) => {
+    if (pendingVisibility(threads[item.conversationId]?.changeCursor)) return [];
+    const message = visibility.clean(
+      item,
+      conversations.find((row) => row.id === item.conversationId)?.clearedSequence,
+    );
+    return message?.state === 'VISIBLE' ? [message] : [];
+  });
+  return { term: active ? term : '', state: { ...state, items }, loadMore };
 }

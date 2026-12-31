@@ -13,17 +13,29 @@ import { FeedController } from './controller.js';
 import { FeedMediaController } from './media.controller.js';
 import { FeedRepository } from './repository.js';
 import { FeedNotifications } from './notifications.js';
+import { BLOCKING_SOURCE, type BlockingSource } from '../contracts/blocking.js';
+import { BlockingModule } from '../messenger/public.js';
+import {
+  RELATIONSHIP_SERVICE,
+  RelationshipsModule,
+  type RelationshipService,
+} from '../professional-network/public.js';
+import { NetworkAudience } from './audience.js';
+import { NetworkCandidateAccess } from './candidate-provider.js';
 import { FeedService } from './service.js';
+import { SharedPostController } from './shared-posts.controller.js';
 
 @Module({
+  imports: [BlockingModule, RelationshipsModule],
   controllers: [
     FeedController,
     FeedMediaController,
     FeedDraftController,
     PostTransferController,
     DiscoveryController,
+    SharedPostController,
   ],
-  exports: [FeedNotifications],
+  exports: [FeedNotifications, FeedService],
   providers: [
     {
       provide: FeedNotifications,
@@ -52,9 +64,24 @@ import { FeedService } from './service.js';
     },
     {
       provide: FeedService,
-      inject: [FeedRepository, IDENTITY_ACCESS],
-      useFactory: (repo: FeedRepository, identity: IdentityAccess) =>
-        new FeedService(repo, undefined, {}, undefined, new FeedPrivacy(undefined, identity)),
+      inject: [FeedRepository, IDENTITY_ACCESS, BLOCKING_SOURCE, RELATIONSHIP_SERVICE],
+      useFactory: (
+        repo: FeedRepository,
+        identity: IdentityAccess,
+        blocking: BlockingSource,
+        relationships: RelationshipService,
+      ) => {
+        const audience = new NetworkAudience(
+          new NetworkCandidateAccess(identity, relationships, blocking, repo),
+        );
+        return new FeedService(
+          repo,
+          audience,
+          {},
+          undefined,
+          new FeedPrivacy(audience, identity, blocking),
+        );
+      },
     },
   ],
 })

@@ -420,3 +420,33 @@ test.describe('private messaging (MA-DEC-037)', () => {
     await expect(page.getByTestId('replying')).toBeVisible();
   });
 });
+
+test.describe('calls follow messaging eligibility', () => {
+  test.beforeEach(async ({ context }) => {
+    await context.addCookies([
+      { name: 'mdz_e2e', value: 'active', domain: '127.0.0.1', path: '/', httpOnly: true },
+    ]);
+  });
+
+  for (const canSend of [true, false])
+    test(`voice and video are ${canSend ? 'offered' : 'closed'} when canSend is ${canSend}`, async ({
+      page,
+    }) => {
+      const conversation = { ...liveConversation, canSend };
+      await open(page, {
+        [`GET conversations`]: { items: [conversation], nextCursor: null },
+        [`GET conversations/${liveChat.id}`]: { conversation },
+      });
+      // The row has arrived once the composer, or its refusal, is on screen.
+      await expect(page.getByTestId('cannot-send')).toHaveCount(canSend ? 0 : 1);
+      for (const name of ['Voice call', 'Video call'])
+        await expect(page.getByRole('button', { name, exact: true })).toBeEnabled({
+          enabled: canSend,
+        });
+      expect(await violations(page)).toEqual([]);
+      await page.getByTestId('peer-profile-button').click();
+      await expect(
+        page.getByRole('dialog').getByRole('button', { name: 'Voice Call' }),
+      ).toBeEnabled({ enabled: canSend });
+    });
+});

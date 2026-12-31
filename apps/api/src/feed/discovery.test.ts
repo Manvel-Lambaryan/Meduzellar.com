@@ -10,6 +10,9 @@ import { FeedPrivacy, type Scope } from './privacy.js';
 import { packPlan, planItems, type Item } from './discovery-cursor.js';
 import { pageRequest, refreshRequest } from './discovery-contract.js';
 import { decayed, fresh, rank, ranking, type Candidate } from './ranking.js';
+
+// Every relationship snapshot must say who is blocked; these fixtures block nobody.
+const noBlocks = { blockedPeople: [] as string[], blockedOffices: [] as string[] };
 declare function createFeedDatabase(): MemoryDatabase;
 type Connection = {
   query: (sql: string, args?: unknown[]) => Promise<{ rows: unknown[]; affectedRows?: number }>;
@@ -104,6 +107,7 @@ describe('discovery on the Feed migration chain', () => {
   let hasFollow = true;
   const relationships: AudienceResolver = {
     eligible: async (id) => ({
+      ...noBlocks,
       publicAuthors: [owner.accountId, viewer.accountId],
       connections: [],
       following: id === viewer.accountId && hasFollow ? [owner.accountId] : [],
@@ -422,6 +426,7 @@ describe('discovery on the Feed migration chain', () => {
     );
     const benchFeed = new FeedService(repo, {
       eligible: async () => ({
+        ...noBlocks,
         publicAuthors: authors,
         following: authors.slice(0, 6),
         connections: authors.slice(6, 12),
@@ -734,6 +739,7 @@ describe('discovery on the Feed migration chain', () => {
       );
       const clusterFeed = new FeedService(repo, {
         eligible: async () => ({
+          ...noBlocks,
           publicAuthors: authors,
           following: authors.slice(0, 8),
           connections: [],
@@ -975,6 +981,7 @@ describe('discovery on the Feed migration chain', () => {
       repo,
       new FeedService(repo, {
         eligible: async () => ({
+          ...noBlocks,
           publicAuthors: block ? [] : [owner.accountId],
           connections: [],
           following: block ? [] : [owner.accountId],

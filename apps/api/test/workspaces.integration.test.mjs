@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
+import { URL } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 
 const port = process.env.MDZ_TEST_DB_PORT ?? '5432';
@@ -34,7 +35,7 @@ Object.assign(process.env, {
   MDZ_DATABASE_API_REPLICAS: '1',
   MDZ_DATABASE_WORKER_CONNECTIONS: '0',
   MDZ_DATABASE_RESERVED_CONNECTIONS: '1',
-  REDIS_URL: 'redis://127.0.0.1:6379/12',
+  REDIS_URL: new URL('/12', process.env.MDZ_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379').href,
   IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
   IDENTITY_DATA_KEY: 'b2'.repeat(32),
   EMAIL_ADAPTER: 'file',

@@ -6,6 +6,10 @@
     // Node10 resolution cannot read the `exports` of this ESM-only package.
     "paths": { "unpdf": ["./apps/api/node_modules/unpdf/dist/index.d.mts"] },
     "types": ["node", "jest"],
+    // Web modules under test use browser types (RequestInit, window).
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // The web suites import .tsx modules.
+    "jsx": "react-jsx",
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true
   }

@@ -24,6 +24,9 @@ import {
 import { FeedService } from './service.js';
 import { Posts, type Sql } from './repository.js';
 
+// Every relationship snapshot must say who is blocked; these fixtures block nobody.
+const noBlocks = { blockedPeople: [] as string[], blockedOffices: [] as string[] };
+
 const owner = { kind: 'active', intent: 'USER', accountId: randomUUID() } as const;
 const other = { ...owner, accountId: randomUUID() };
 const guest = { kind: 'anonymous' } as const;
@@ -81,6 +84,7 @@ describe('isolated Feed SQL', () => {
   const feed = new FeedService(repo);
   const authorized: AudienceResolver = {
     eligible: async () => ({
+      ...noBlocks,
       publicAuthors: [owner.accountId],
       connections: [],
       following: [],
@@ -454,7 +458,11 @@ describe('isolated Feed SQL', () => {
     await expect(pins([], [a, b, e])).rejects.toThrow();
     await expect(pins([a, b, d], [f])).rejects.toThrow();
     await pins([a, b, d], [e, a, b]);
-    const roots = (await get(owner, id, { action: 'comments', size: '3', sort: 'TOP' })) as {
+    const roots = (await get(owner, id, {
+      action: 'comments',
+      size: '3',
+      sort: 'TOP',
+    })) as unknown as {
       items: { id: string }[];
       nextCursor: string;
     };
@@ -742,7 +750,11 @@ describe('isolated Feed SQL', () => {
     expect(await offerFeedNotice(notices, one, shared)).toBe('acknowledged');
     expect(offers.mock.calls[0]).toEqual(offers.mock.calls[1]);
     expect(await get(owner, id, { action: 'notification-thread', commentId: deep })).toEqual({
-      items: [root, reply, deep].map((id) => ({ id, text: 'Hello' })),
+      items: [root, reply, deep].map((id) => ({
+        id,
+        text: 'Hello',
+        author: { kind: 'person', id: expect.any(String) },
+      })),
     });
     block = true;
     expect(

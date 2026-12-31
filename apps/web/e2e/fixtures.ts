@@ -109,6 +109,10 @@ export const test = base.extend<{
             },
           });
 
+        // Network notices on the notifications page: nothing to tell by default.
+        if (url.endsWith('/api/v1/network/people/notices'))
+          return route.fulfill({ json: { items: [], unread: 0 } });
+
         const messenger = messengerAnswer(route.request());
 
         return messenger

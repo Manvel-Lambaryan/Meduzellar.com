@@ -4,11 +4,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { AppShell } from '../../components/shell/app-shell';
 import { ThemeProvider, useTheme } from '../../components/theme/theme';
-import { findConversation, listedSamples } from './fixtures';
+import { findConversation } from './fixtures';
 import { ConversationView } from './conversation-view';
 import { ChatProvider, PreviewContext } from './chat-state';
 import { ConversationSidebar } from './conversation-sidebar';
 import { MessengerProvider, useMessenger } from './live/messenger-state';
+import { unreadChats } from './live/thread';
 import { NavigationRail } from './navigation-rail';
 import { useSidebarWidth } from './personalization/resize';
 import styles from './chat.module.css';
@@ -89,9 +90,6 @@ function ChatFrame({ children }: { children: ReactNode }) {
       router.push('/chat');
     },
   };
-  const unreadChats =
-    conversations.filter((item) => !item.archived && (item.unread > 0 || item.markedUnread))
-      .length + listedSamples.filter((item) => item.unread > 0 && !readSamples.has(item.id)).length;
   return (
     <AppShell
       active="messages"
@@ -99,7 +97,7 @@ function ChatFrame({ children }: { children: ReactNode }) {
       fit
       frame
       quietPhone={!!selectedId}
-      unreadChats={unreadChats}
+      unreadChats={owner ? unreadChats(conversations) : 0}
     >
       <div
         className={[styles.app, sidebar.className].join(' ')}

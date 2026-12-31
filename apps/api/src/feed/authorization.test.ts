@@ -13,6 +13,9 @@ import { FeedNotifications } from './notifications.js';
 import { DraftService, type OfficeDraftAccess } from './draft-service.js';
 import { draftQuery } from './draft-contract.js';
 
+// Every relationship snapshot must say who is blocked; these fixtures block nobody.
+const noBlocks = { blockedPeople: [] as string[], blockedOffices: [] as string[] };
+
 type Connection = {
   query(sql: string, values?: unknown[]): Promise<{ rows: unknown[]; affectedRows?: number }>;
 };
@@ -29,6 +32,7 @@ const viewer = user();
 const control = user();
 const people = [author, viewer, control].map(({ accountId }) => accountId);
 const scope = {
+  ...noBlocks,
   publicAuthors: people,
   connections: [],
   following: [],
@@ -296,7 +300,7 @@ describe('Feed read authorization in isolated PostgreSQL-compatible storage', ()
     };
     const identity = {
       activeAccounts: async (ids: readonly string[]) =>
-        new Set(ids.filter((id) => people.includes(id))),
+        new Set(ids.filter((id) => (people as string[]).includes(id))),
     };
     const feed = new FeedService(
       repo,

@@ -48,6 +48,8 @@ export const profilePatch = z
     openToCollaboration: z.boolean(),
     /** MA-DEC-034: show status, specializations and skills in Messenger. */
     shareInMessenger: z.boolean(),
+    /** D10: the same details on Network surfaces; a separate choice. */
+    shareInNetwork: z.boolean(),
     step: z.number().int().min(1).max(5),
   })
   .partial()

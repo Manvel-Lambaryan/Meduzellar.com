@@ -2,9 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { feedApi, type CompletedPoll, type TextPost } from './api';
 import s from './feed.module.css';
+import { AuthorByline, useCards } from '../_people/author';
+import { ShareButton } from '../_sharing/share-button';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-type Thread = { id: string; text: string }[];
+type Thread = { id: string; text: string; author?: TextPost['author'] }[];
 type State =
   | { kind: 'none' | 'checking' | 'unavailable' | 'poll-checking' | 'poll-unavailable' }
   | {
@@ -23,6 +25,13 @@ export function ProtectedPost() {
   const [highlight, setHighlight] = useState(false);
   const target = useRef<HTMLElement>(null);
   const close = useRef<() => void>(() => {});
+  const cards = useCards(
+    state.kind === 'ready'
+      ? [state.post.author, ...state.thread.flatMap((comment) => comment.author ?? [])]
+          .filter((author) => author.kind === 'person')
+          .map((author) => author.id)
+      : [],
+  );
   useEffect(() => {
     let position: { x: number; y: number; focus: HTMLElement | null } | undefined;
     let pending: AbortController | undefined;
@@ -216,6 +225,7 @@ export function ProtectedPost() {
         }
       }}
     >
+      <AuthorByline author={state.post.author} card={cards.get(state.post.author.id)} />
       <p className={s.body}>{state.post.text}</p>
       {state.post.linked?.map((link, index) => (
         <p key={index}>{link.available ? link.title : 'Attachment unavailable.'}</p>
@@ -269,6 +279,9 @@ export function ProtectedPost() {
                 aria-label={selected ? 'Linked comment' : undefined}
                 data-target-highlight={selected && highlight ? '' : undefined}
               >
+                {comment.author && (
+                  <AuthorByline author={comment.author} card={cards.get(comment.author.id)} />
+                )}
                 <p className={s.body}>{comment.text}</p>
               </li>
             );
@@ -294,6 +307,7 @@ export function ProtectedPost() {
         </button>
       )}
       {copied && <span role="status">Link copied</span>}
+      {state.post.visibility !== 'Only Me' && <ShareButton postId={state.post.id} />}
     </article>
   );
 }

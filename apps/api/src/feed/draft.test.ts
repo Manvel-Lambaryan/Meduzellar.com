@@ -210,9 +210,16 @@ describe('isolated cloud drafts', () => {
     expect(result[0]).toMatchObject({ kind: 'draft', target: null, actor: null });
     expect(JSON.stringify(result)).not.toContain('Confidential warning fixture');
     expect(await notices.prepare(other, refs)).toEqual([]);
-    const renewed = await drafts.act(owner, key, { action: 'keep', version: saved.version });
+    const renewed = await drafts.act(owner, key, {
+      action: 'keep',
+      version: (saved as { version: number }).version,
+    });
     expect(await notices.prepare(owner, refs)).toEqual([]);
-    await drafts.act(owner, key, { action: 'delete', version: renewed.version!, confirmed: true });
+    await drafts.act(owner, key, {
+      action: 'delete',
+      version: renewed.version!,
+      confirmed: true,
+    });
   });
   test('server clock warning, keep, exact expiration and idempotent cleanup', async () => {
     const id = randomUUID();

@@ -19,7 +19,8 @@
     "test:integration:workspaces": "tsc -p tsconfig.json && node --test test/workspaces.integration.test.mjs",
     "test:ai": "tsc -p tsconfig.json && node --test test/ai.test.mjs",
     "test:integration:ai": "tsc -p tsconfig.json && node --test test/ai.integration.test.mjs",
-    "test:integration:ai-studio": "tsc -p tsconfig.json && node --test test/ai-studio.integration.test.mjs"
+    "test:integration:ai-studio": "tsc -p tsconfig.json && node --test test/ai-studio.integration.test.mjs",
+    "test:integration:network": "tsc -p tsconfig.json && node --test --test-force-exit --test-concurrency=1 test/network.integration.test.mjs"
   },
   "dependencies": {
     "@google/genai": "3.12.0",

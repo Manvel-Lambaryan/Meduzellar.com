@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpException,
   Inject,
+  Logger,
   Optional,
   Param,
   Patch,
@@ -241,7 +242,17 @@ export class MessengerController {
     @Body() body: unknown,
   ) {
     const principal = await this.principal(req, res);
-    await this.messenger.setBlock(principal, parse(schemas.block, body).accountId, true);
+    const { accountId } = parse(schemas.block, body);
+    await this.messenger.setBlock(principal, accountId, true);
+    // End a call between the two now: the relay event can be lost. It stays the retry, so a
+    // failure here does not undo or fail the block that is already saved.
+    await this.calls
+      ?.endBetween([principal.accountId, accountId])
+      .catch((error) =>
+        new Logger('Messenger').warn(
+          `Ending a blocked call failed (${error instanceof Error ? error.name : 'error'})`,
+        ),
+      );
     this.publish();
   }
 
@@ -254,6 +265,40 @@ export class MessengerController {
   ) {
     const principal = await this.principal(req, res);
     await this.messenger.setBlock(principal, id(accountId), false);
+    this.publish();
+  }
+
+  /** Restrict Messages (messaging only; blocking is `messenger/blocks`). */
+  @Get('messenger/restrictions')
+  async restrictions(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const principal = await this.principal(req, res);
+    return { items: await this.messenger.restrictedPeople(principal) };
+  }
+
+  @Post('messenger/restrictions')
+  @HttpCode(204)
+  async restrict(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const principal = await this.principal(req, res);
+    const { accountId } = parse(schemas.block, body);
+    await this.messenger.setRestriction(principal, accountId, true);
+    this.publish();
+    // A failure is reported, so the client repeats the request; repeating is safe.
+    await this.calls?.endBetween([principal.accountId, accountId]);
+  }
+
+  @Delete('messenger/restrictions/:accountId')
+  @HttpCode(204)
+  async unrestrict(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param('accountId') accountId: string,
+  ) {
+    const principal = await this.principal(req, res);
+    await this.messenger.setRestriction(principal, id(accountId), false);
     this.publish();
   }
 

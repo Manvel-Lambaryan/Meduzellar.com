@@ -16,6 +16,7 @@ import {
 } from '../../../demo/network';
 import type { Person } from '../../../demo/people';
 import { toggled } from '../../../demo/store';
+import { MemberSearch } from './_people/member-search';
 import { NetworkFrame } from './frame';
 import styles from './network.module.css';
 
@@ -112,6 +113,7 @@ export function Discover() {
           />
         </div>
         {chips}
+        <MemberSearch query={query} />
         <div className={styles.discover}>
           <section aria-label="People">
             <header className={styles.countRow}>

@@ -40,6 +40,8 @@ type Draft = {
   openToCollaboration: boolean;
   /** MA-DEC-034: status, specializations and skills on the Messenger profile; off by default. */
   shareInMessenger: boolean;
+  /** D10: the same details on Network; its own choice, off by default. */
+  shareInNetwork: boolean;
 };
 type Profile = Draft & { onboardingState: OnboardingState; step: number; version: number };
 
@@ -75,6 +77,7 @@ const toDraft = (profile: Profile): Draft => ({
   openToFreelance: profile.openToFreelance,
   openToCollaboration: profile.openToCollaboration,
   shareInMessenger: profile.shareInMessenger,
+  shareInNetwork: profile.shareInNetwork ?? false,
 });
 
 function Choice({
@@ -629,16 +632,23 @@ function Flow() {
         ) : null}
         {step === 5 ? (
           <fieldset className={styles.chips} aria-describedby="share-in-messenger-hint">
-            <legend>Messenger</legend>
+            <legend>Who else sees this</legend>
             <Choice
               checked={draft.shareInMessenger}
               onChange={() => update({ shareInMessenger: !draft.shareInMessenger })}
             >
               Show my status, specializations and skills on my Messenger profile
             </Choice>
+            <Choice
+              checked={draft.shareInNetwork}
+              onChange={() => update({ shareInNetwork: !draft.shareInNetwork })}
+            >
+              Show them on my Network profile and next to my posts
+            </Choice>
             <p id="share-in-messenger-hint">
-              Off unless you switch it on. People who can find you in Messenger will see these
-              details. Your work preferences and availability always stay private.
+              Each is off unless you switch it on, and one does not switch on the other. People who
+              can find you there will see these details. Your work preferences and availability
+              always stay private.
             </p>
           </fieldset>
         ) : null}

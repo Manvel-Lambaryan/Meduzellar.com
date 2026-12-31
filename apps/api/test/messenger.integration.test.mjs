@@ -5,6 +5,7 @@
  */
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
+import { URL } from 'node:url';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
@@ -13,15 +14,24 @@ import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 
+// The local services by default; MDZ_TEST_DB_PORT and MDZ_TEST_REDIS_URL select others.
+const dbPort = process.env.MDZ_TEST_DB_PORT ?? '5432';
+const testRedisUrl = (database) => {
+  const url = new URL(process.env.MDZ_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379');
+  url.pathname = `/${database}`;
+  return url.href;
+};
+
 Object.assign(process.env, {
   MDZ_DATABASE_LOCAL: '1',
-  MDZ_DATABASE_IDENTITY_URL: 'postgresql://mdz_api_identity@127.0.0.1:5432/meduzellar_test',
-  MDZ_DATABASE_MESSENGER_URL: 'postgresql://mdz_api_messenger@127.0.0.1:5432/meduzellar_test',
+  MDZ_DATABASE_IDENTITY_URL: `postgresql://mdz_api_identity@127.0.0.1:${dbPort}/meduzellar_test`,
+  MDZ_DATABASE_MESSENGER_URL: `postgresql://mdz_api_messenger@127.0.0.1:${dbPort}/meduzellar_test`,
   // Shared professional summaries on person cards (MA-DEC-034).
-  MDZ_DATABASE_PROFESSIONAL_NETWORK_URL:
-    'postgresql://mdz_api_professional_network@127.0.0.1:5432/meduzellar_test',
+  MDZ_DATABASE_PROFESSIONAL_NETWORK_URL: `postgresql://mdz_api_professional_network@127.0.0.1:${dbPort}/meduzellar_test`,
   MDZ_DATABASE_API_OWNER_POOLS: '3',
-  MDZ_DATABASE_OWNER_POOL_MAX: '4',
+  // One connection per owner, as in the default deployment: a nested second
+  // connection request inside an open transaction fails here instead of passing.
+  MDZ_DATABASE_OWNER_POOL_MAX: '1',
   MDZ_DATABASE_CONNECTION_LIMIT: '20',
   MDZ_DATABASE_API_REPLICAS: '1',
   MDZ_DATABASE_WORKER_CONNECTIONS: '0',
@@ -164,6 +174,8 @@ function gatewayWith(localSockets) {
     }),
     serverSideEmit: (event, ids) => serverSide.push({ event, ids }),
     on: () => {},
+    // No Redis adapter here: nothing to wait for before publishing.
+    sockets: { adapter: {} },
   };
   return { gateway, emitted, serverSide };
 }
@@ -182,7 +194,7 @@ before(async () => {
   const config = readIdentityConfig({
     IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
     IDENTITY_DATA_KEY: 'b2'.repeat(32),
-    REDIS_URL: 'redis://127.0.0.1:6379/13',
+    REDIS_URL: testRedisUrl(13),
     SMS_ADAPTER: 'none',
     IDENTITY_PHONE_REQUIRED: '1',
   });
@@ -215,7 +227,7 @@ before(async () => {
     new LocalVoiceStorage(voiceDir),
   );
   interactions = new MessageInteractions(messenger);
-  admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
+  admin = new pg.Client({ connectionString: `postgresql://127.0.0.1:${dbPort}/meduzellar_test` });
   await admin.connect();
 });
 
@@ -530,6 +542,28 @@ describe('people discovery (MA-DEC-027)', () => {
       ctx(),
     );
     assert.notEqual(pending.session.kind, 'FULL');
+  });
+
+  // 01.R.4: must hold under a `C` database locale too, where plain lower() folds ASCII only.
+  test('Armenian and Russian names are found in any letter case', async () => {
+    const me = await user();
+    const hy = await user({ name: 'Մարտիրոսյան' });
+    const ru = await user({ name: 'Мартиросян' });
+    for (const [typed, found] of [
+      ['մարտ', hy],
+      ['ՄԱՐՏ', hy],
+      ['Մարտիրոսյան', hy],
+      ['март', ru],
+      ['МАРТ', ru],
+    ]) {
+      // As the controller does: the query schema lower-cases and normalizes.
+      const { q } = schemas.search.parse({ q: typed });
+      const { items } = await messenger.searchPeople(me.principal, { q });
+      assert.ok(
+        items.some((item) => item.accountId === found.principal.accountId),
+        typed,
+      );
+    }
   });
 
   test('from one letter, any case, any script; ranked exact, prefix, word, substring', async () => {
@@ -1306,6 +1340,27 @@ describe('voice calls (MA-DEC-036)', () => {
     );
   });
 
+  // The outbox can lose `block.changed` (01.R.3): the block request must end the call itself.
+  test('blocking over HTTP ends the ongoing call even if no relay event arrives', async () => {
+    const { a, b, conversation, aSocket, bSocket } = await pair();
+    const controller = new MessengerController(
+      access,
+      messenger,
+      null,
+      { kick: async () => {} },
+      messenger.limits,
+      null,
+      calls,
+      null,
+    );
+    const invited = await calls.invite(a.principal, aSocket, conversation.id);
+    await calls.accept(b.principal, bSocket, invited.callId);
+    const { req, res } = http(b.token);
+    await controller.block(req, res, { accountId: a.principal.accountId });
+    assert.equal((await row(invited.callId)).state, 'ENDED');
+    assert.equal(await calls.get(invited.callId), null);
+  });
+
   test('a block while ringing makes answering fail; a lost tab ends the call after a grace period', async () => {
     const { a, b, conversation, aSocket, bSocket } = await pair();
     const invited = await calls.invite(a.principal, aSocket, conversation.id);
@@ -1468,7 +1523,7 @@ describe('blocks and reports', () => {
     assert.equal(edited.revision, 2);
   });
 
-  test('a block drops cached typing targets, on this and other instances (F-12)', async () => {
+  test('a block stops typing before relay invalidation, including on other instances (F-12)', async () => {
     const a = await user();
     const b = await user();
     const conversation = await messenger.openPrivate(a.principal, b.principal.accountId);
@@ -1482,18 +1537,20 @@ describe('blocks and reports', () => {
       ).length;
     await gateway.typingStart(socketA, { conversationId: conversation.id });
     assert.equal(typingToB(), 1, 'typing reaches the other member');
-    assert.ok(socketA.data.targets.has(conversation.id), 'and its target is cached');
+    assert.equal(socketA.data.targets.size, 0, 'no permission survives publication');
     // B blocks A; the relay publishes the change to the gateway.
     await messenger.setBlock(b.principal, a.principal.accountId, true);
+    await gateway.typingStart(socketA, { conversationId: conversation.id });
+    assert.equal(typingToB(), 1, 'blocked even before the relay runs');
     await new OutboxRelay(store, messenger, gateway).kick();
-    assert.equal(socketA.data.targets.size, 0, 'the cached target is gone');
+    assert.equal(socketA.data.targets.size, 0, 'no pending targets remain');
     assert.deepEqual(serverSide, [
       { event: 'mz:typing-forget', ids: [b.principal.accountId, a.principal.accountId] },
     ]);
     await gateway.typingStart(socketA, { conversationId: conversation.id });
     await gateway.typingStop(socketA, { conversationId: conversation.id });
     assert.equal(typingToB(), 1, 'no typing reaches the blocker after the block');
-    // Unblocking clears the cached "nobody" too, so typing works again at once.
+    // A fresh lookup permits typing after unblock.
     await messenger.setBlock(b.principal, a.principal.accountId, false);
     await new OutboxRelay(store, messenger, gateway).kick();
     await gateway.typingStart(socketA, { conversationId: conversation.id });
@@ -1683,6 +1740,67 @@ describe('private messaging completion (MA-DEC-037)', () => {
     while ((await relay.flush()) > 0);
     assert.deepEqual(errors, []);
     return [...events];
+  }
+
+  // 01.R.1: one bulk "delete for me" can give thousands of rows the same hiddenAt.
+  for (const total of [1001, 1005, 2005]) {
+    test(`${total} messages hidden at one instant all reach the other device`, async (t) => {
+      const { a, b, id } = await chat();
+      // The clones below cannot be decrypted: leave no event for a later relay run.
+      t.after(() =>
+        admin.query(
+          'UPDATE messenger.outbox_event SET published_at = now() WHERE published_at IS NULL',
+        ),
+      );
+      const target = await say(a, id, 'zebrafinch hidden');
+      const reply = await say(a, id, 'still here', { replyToMessageId: target.id });
+      await interactions.pin(b.principal, target.id, true);
+      const { changeCursor } = await historyOf(b, id);
+      // The bulk is cloned from the sealed original: its content is never opened for b.
+      await admin.query(
+        `INSERT INTO messenger.message
+         SELECT (jsonb_populate_record(m, jsonb_build_object(
+                  'id', gen_random_uuid(), 'sequence', g, 'client_message_id', gen_random_uuid()))).*
+           FROM messenger.message m, generate_series(3, $2::int + 1) g WHERE m.id = $1`,
+        [target.id, total],
+      );
+      await admin.query('UPDATE messenger.conversation SET last_sequence = $2 WHERE id = $1', [
+        id,
+        total + 1,
+      ]);
+      const { rowCount } = await admin.query(
+        `INSERT INTO messenger.message_hidden (message_id, account_id, hidden_at)
+         SELECT id, $2, date_trunc('milliseconds', now()) FROM messenger.message
+          WHERE conversation_id = $1 AND id <> $3`,
+        [id, b.principal.accountId, reply.id],
+      );
+      assert.equal(rowCount, total);
+
+      const seen = [];
+      let cursor = changeCursor;
+      for (let page = 0; page < 10; page++) {
+        const answer = await interactions.changes(b.principal, id, cursor);
+        seen.push(...answer.hiddenIds);
+        cursor = schemas.changes.parse({ cursor: answer.cursor }).cursor;
+        if (!answer.hasMore) break;
+      }
+      assert.equal(seen.length, total);
+      assert.equal(new Set(seen).size, total);
+      assert.equal(cursor.split('.').length, 2, 'a finished walk drops its page boundary');
+
+      const history = await historyOf(b, id);
+      assert.deepEqual(
+        history.items.map((m) => [m.id, m.reply.state, m.reply.excerpt, m.reply.senderAccountId]),
+        [[reply.id, 'UNAVAILABLE', null, null]],
+        'only the reply is left, and its quote says nothing',
+      );
+      assert.equal((await interactions.pins(b.principal, id)).items.length, 0);
+      const found = await interactions.search(b.principal, { q: 'zebrafinch', conversationId: id });
+      assert.deepEqual(found.items, []);
+      assert.equal((await viewOf(b, id)).lastMessage.id, reply.id);
+      // The other member's copy is untouched.
+      assert.equal((await interactions.pins(a.principal, id)).items.length, 1);
+    });
   }
 
   test('a reply quotes the original as it is now: edited, deleted, or hidden for this viewer', async () => {
@@ -2111,7 +2229,7 @@ describe('private messaging completion (MA-DEC-037)', () => {
     await presence.disconnect(b.principal.accountId, tab);
   });
 
-  test('a privacy change is announced to contacts and drops cached typing targets', async () => {
+  test('a privacy change is announced to contacts and stops typing', async () => {
     const { a, b, id } = await chat();
     const socket = fakeSocket(b.principal);
     const tab = `s-${unique()}`;
@@ -2293,6 +2411,40 @@ describe('media and files (MA-DEC-038)', () => {
       .withExif({ IFD0: { Model: 'SecretPhoneModel' } })
       .jpeg()
       .toBuffer();
+
+  test('a restriction or a block stops voice, new uploads and sending a finished one', async () => {
+    const { a, b, conversation } = await people();
+    const finished = await ready(a, conversation, 'FILE', 'a.txt', Buffer.from('finished before'));
+    const spoken = () => ({
+      clientMessageId: randomUUID(),
+      durationMs: 2400,
+      waveform: Buffer.from([10, 200, 255, 0]).toString('base64url'),
+      contentType: 'audio/webm;codecs=opus',
+      audio: Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(200, 7)]),
+    });
+    const peer = a.principal.accountId;
+    for (const close of [
+      (open) => messenger.setRestriction(b.principal, peer, open),
+      (open) => messenger.setBlock(b.principal, peer, open),
+    ]) {
+      await close(true);
+      for (const who of [a, b])
+        await assert.rejects(messenger.sendVoice(who.principal, conversation.id, spoken()), {
+          code: 'FORBIDDEN',
+        });
+      await assert.rejects(begin(a, conversation, 'FILE', 'b.txt', Buffer.from('new')), {
+        code: 'FORBIDDEN',
+      });
+      await assert.rejects(post(a, conversation, [finished.id]), { code: 'FORBIDDEN' });
+      const { rows } = await admin.query(
+        'SELECT count(*)::int AS n FROM messenger.message WHERE conversation_id = $1',
+        [conversation.id],
+      );
+      assert.equal(rows[0].n, 0);
+      await close(false);
+    }
+    assert.ok((await post(a, conversation, [finished.id])).created, 'allowed again afterwards');
+  });
 
   test('files arrive byte for byte; names, keys and bytes are sealed at rest; events stay private', async () => {
     const { a, b, conversation } = await people();
@@ -2914,5 +3066,1298 @@ describe('media and files (MA-DEC-038)', () => {
     await assert.rejects(get(outsider, 'bytes=0-1'), is('NOT_FOUND'));
     await assert.rejects(get({ token: 'nobody' }), is('UNAUTHENTICATED'));
     await assert.rejects(get(b, undefined, '../content'), is('VALIDATION_FAILED'));
+  });
+});
+
+describe('outbox leases (01.R.3)', () => {
+  const lease = 300;
+  const expired = () => sleep(lease + 100);
+  const never = () => new Promise(() => {});
+
+  /** A relay with its own sink, as one more API instance would have. */
+  function worker(extra = {}) {
+    const out = [];
+    const errors = [];
+    const sink = {
+      toAccount: (accountId, event, payload) => out.push({ accountId, event, payload }),
+    };
+    Object.assign(sink, extra);
+    const relay = new OutboxRelay(store, messenger, sink, (e) => errors.push(e), null, lease);
+    return { relay, out, errors, sink };
+  }
+  async function drain() {
+    const { relay } = worker();
+    await admin.query(
+      'UPDATE messenger.outbox_event SET published_at = now() WHERE published_at IS NULL',
+    );
+    await relay.flush();
+  }
+  async function chat() {
+    const a = await user();
+    const b = await user();
+    const { id } = await messenger.openPrivate(a.principal, b.principal.accountId);
+    await drain();
+    return { a, b, id };
+  }
+  const say = async (who, id, text) =>
+    (await messenger.send(who.principal, id, { clientMessageId: randomUUID(), text })).message;
+  const pending = async () =>
+    (
+      await admin.query(
+        'SELECT id, type, claimed_until FROM messenger.outbox_event WHERE published_at IS NULL ORDER BY created_at',
+      )
+    ).rows;
+  const created = (out, messageId) =>
+    out.filter((e) => e.event === 'message.created' && e.payload.message.id === messageId);
+  /** Waits until something is under a claim. */
+  async function claimed() {
+    for (let n = 0; n < 100; n++) {
+      if ((await pending()).some((row) => row.claimed_until)) return;
+      await sleep(5);
+    }
+    throw new Error('nothing was claimed');
+  }
+
+  test('a relay that dies right after the claim, or before publishing, loses nothing', async () => {
+    for (const die of [
+      (relay) => void relay.claim(50),
+      (relay) => {
+        relay.publishRow = never;
+        void relay.flush();
+      },
+    ]) {
+      const { a, id } = await chat();
+      const message = await say(a, id, 'survives');
+      const dead = worker();
+      die(dead.relay);
+      await claimed();
+      const next = worker(); // a restarted process
+      assert.equal(await next.relay.flush(), 0, 'the lease is still held');
+      assert.equal(next.out.length, 0);
+      await expired();
+      while ((await next.relay.flush()) > 0);
+      assert.equal(created(next.out, message.id).length, 2);
+      assert.equal(created(dead.out, message.id).length, 0);
+      assert.equal((await pending()).length, 0);
+    }
+  });
+
+  test('dying after publishing but before completing publishes again, never loses', async () => {
+    const { a, id } = await chat();
+    const message = await say(a, id, 'twice');
+    const dead = worker({ confirm: never });
+    void dead.relay.flush();
+    await claimed();
+    await sleep(100);
+    assert.equal(created(dead.out, message.id).length, 2);
+    assert.ok((await pending()).length > 0, 'not marked before the transport confirmed');
+    await expired();
+    const next = worker();
+    while ((await next.relay.flush()) > 0);
+    assert.equal(created(next.out, message.id).length, 2, 'the duplicate clients de-duplicate');
+    assert.equal((await pending()).length, 0);
+  });
+
+  test('a transport that is down or does not confirm keeps the events pending', async () => {
+    const { a, id } = await chat();
+    const message = await say(a, id, 'held');
+    let up = false;
+    let confirms = false;
+    const one = worker({
+      ready: () => up,
+      confirm: async () => {
+        if (!confirms) throw new Error('no reply');
+      },
+    });
+    assert.equal(await one.relay.flush(), 0);
+    assert.ok(
+      (await pending()).every((row) => row.claimed_until === null),
+      'nothing claimed',
+    );
+    up = true;
+    assert.equal(await one.relay.flush(), 0);
+    assert.equal(one.errors.length, 1);
+    assert.ok((await pending()).length > 0);
+    confirms = true;
+    await expired();
+    while ((await one.relay.flush()) > 0);
+    assert.equal((await pending()).length, 0);
+    assert.equal(created(one.out, message.id).length, 4);
+  });
+
+  test('concurrent relays publish every event once between them', async () => {
+    const { a, b, id } = await chat();
+    const messages = [];
+    for (let n = 0; n < 15; n++) messages.push(await say(n % 2 ? a : b, id, `m${n}`));
+    const workers = Array.from({ length: 4 }, () => worker());
+    await Promise.all(
+      workers.map(async ({ relay }) => {
+        while ((await relay.flush(3)) > 0);
+      }),
+    );
+    const all = workers.flatMap((w) => w.out);
+    for (const message of messages) assert.equal(created(all, message.id).length, 2);
+    assert.equal((await pending()).length, 0);
+    assert.deepEqual(
+      workers.flatMap((w) => w.errors),
+      [],
+    );
+  });
+
+  test('a stale relay cannot complete a claim another relay has taken over', async () => {
+    const { a, id } = await chat();
+    await say(a, id, 'fenced');
+    let finishFirst;
+    let finishSecond;
+    const first = worker({ confirm: () => new Promise((done) => (finishFirst = done)) });
+    const second = worker({ confirm: () => new Promise((done) => (finishSecond = done)) });
+    const stale = first.relay.flush();
+    while (!finishFirst) await sleep(5);
+    await expired();
+    const current = second.relay.flush();
+    while (!finishSecond) await sleep(5);
+    const before = await pending();
+    finishFirst();
+    assert.equal(await stale, 0, 'the old token completes nothing');
+    assert.deepEqual(await pending(), before, 'and changes nothing');
+    finishSecond();
+    assert.ok((await current) > 0);
+    assert.equal((await pending()).length, 0);
+  });
+
+  test('a stalled relay leaves what was reassigned; a slow one keeps renewing', async () => {
+    const { a, id } = await chat();
+    const messages = [];
+    for (let n = 0; n < 4; n++) messages.push(await say(a, id, `s${n}`));
+    // Stalls longer than the lease inside its first event.
+    const stalled = worker();
+    const other = worker();
+    const publish = stalled.relay.publishRow.bind(stalled.relay);
+    let taken = false;
+    stalled.relay.publishRow = async (row) => {
+      if (!taken) {
+        taken = true;
+        await expired();
+        while ((await other.relay.flush()) > 0);
+      }
+      return publish(row);
+    };
+    assert.equal(await stalled.relay.flush(), 0);
+    for (const message of messages) assert.equal(created(other.out, message.id).length, 2);
+    assert.ok(stalled.out.length <= 2, 'only the event already in hand');
+    assert.equal((await pending()).length, 0);
+
+    // Slow, but never longer than a third of the lease per event: nobody takes anything.
+    for (let n = 4; n < 10; n++) messages.push(await say(a, id, `s${n}`));
+    const slow = worker();
+    const rival = worker();
+    const step = slow.relay.publishRow.bind(slow.relay);
+    slow.relay.publishRow = async (row) => {
+      await sleep(lease / 2.5);
+      assert.equal(await rival.relay.flush(), 0);
+      return step(row);
+    };
+    while ((await slow.relay.flush()) > 0);
+    assert.equal(rival.out.length, 0);
+    for (const message of messages.slice(4)) assert.equal(created(slow.out, message.id).length, 2);
+    assert.equal((await pending()).length, 0);
+  });
+
+  test('a retry checks permissions as they are then, not as they were', async () => {
+    const { a, b, id } = await chat();
+    const hidden = await say(a, id, 'hidden before the retry');
+    const gone = await say(a, id, 'deleted before the retry');
+    await messenger.setBlock(a.principal, b.principal.accountId, true);
+    await worker().relay.claim(50); // claimed, then the process died
+    await messenger.setBlock(a.principal, b.principal.accountId, false);
+    await messenger.remove(b.principal, [hidden.id], 'me');
+    await messenger.remove(a.principal, [gone.id], 'everyone');
+    await expired();
+    const calls = [];
+    const next = worker({ blockChanged: (ids, blocked) => void calls.push(blocked) });
+    while ((await next.relay.flush()) > 0);
+    assert.deepEqual(
+      created(next.out, hidden.id).map((e) => e.accountId),
+      [a.principal.accountId],
+    );
+    for (const event of created(next.out, gone.id)) assert.equal(event.payload.message.text, null);
+    const blocks = next.out.filter((e) => e.event === 'block.changed');
+    assert.ok(blocks.length >= 1);
+    for (const event of blocks) assert.equal(event.payload.blocked, false, 'no stale block');
+    assert.ok(calls.length >= 1 && calls.every((blocked) => blocked === false), 'no call is ended');
+  });
+
+  test('a failing event is kept, backed off, and does not hold up the others', async () => {
+    const other = await chat();
+    const { a, b } = await chat();
+    await messenger.setBlock(a.principal, b.principal.accountId, true);
+    let works = false;
+    const one = worker({
+      blockChanged: async () => {
+        if (!works) throw new Error('call store unavailable');
+      },
+    });
+    const sent = await say(other.a, other.id, 'not held up');
+    while ((await one.relay.flush()) > 0);
+    assert.equal(created(one.out, sent.id).length, 2);
+    const left = await pending();
+    assert.ok(left.length > 0 && left.every((row) => row.type === 'block.changed'));
+    assert.ok(one.errors.length > 0);
+    works = true;
+    await expired();
+    while ((await one.relay.flush()) > 0);
+    assert.equal((await pending()).length, 0);
+  });
+});
+
+describe('platform blocking (Option C)', () => {
+  const { MessengerBlockingSource } = require('../dist/messenger/blocking-source.js');
+  const { FeedService } = require('../dist/feed/service.js');
+  const { FeedRepository } = require('../dist/feed/repository.js');
+  const { FeedPrivacy } = require('../dist/feed/privacy.js');
+  const signal = new globalThis.AbortController().signal;
+  const id = (person) => person.principal.accountId;
+  const source = () => new MessengerBlockingSource(store, access);
+  const block = (who, whom) => messenger.setBlock(who.principal, id(whom), true);
+  const unblock = (who, whom) => messenger.setBlock(who.principal, id(whom), false);
+  const states = async (viewer, people) => {
+    const answer = await source().blockStates(
+      { viewer: id(viewer), candidates: people.map(id) },
+      signal,
+    );
+    assert.equal(answer.kind, 'answer');
+    return answer.results.map((result) => result.state);
+  };
+  const revision = (person) => source().currentRevision(id(person));
+  const count = async (person) => Number((await revision(person)).split(':')[1]);
+
+  async function chat() {
+    const a = await user();
+    const b = await user();
+    const conversation = await messenger.openPrivate(a.principal, id(b));
+    return { a, b, conversation: conversation.id };
+  }
+  const say = (who, conversation, text, clientMessageId = randomUUID()) =>
+    messenger.send(who.principal, conversation, { clientMessageId, text });
+  const stored = async (conversation) =>
+    Number(
+      (
+        await admin.query(
+          'SELECT count(*)::int n FROM messenger.message WHERE conversation_id = $1',
+          [conversation],
+        )
+      ).rows[0].n,
+    );
+  /** True while the promise has neither resolved nor rejected. */
+  async function pending(promise, ms = 250) {
+    const marker = Symbol('pending');
+    return (
+      (await Promise.race([
+        promise.then(
+          () => null,
+          () => null,
+        ),
+        sleep(ms).then(() => marker),
+      ])) === marker
+    );
+  }
+  /** A second connection that holds a transaction open, as a concurrent request would. */
+  async function holding(statements, run) {
+    const other = new pg.Client({
+      connectionString: `postgresql://127.0.0.1:${dbPort}/meduzellar_test`,
+    });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      for (const [text, values] of statements) await other.query(text, values);
+      return await run(() => other.query('COMMIT'));
+    } finally {
+      await other.end();
+    }
+  }
+  const lockProfiles = (mode, a, b) => [
+    `SELECT account_id FROM messenger.profile WHERE account_id IN ($1, $2)
+      ORDER BY account_id FOR ${mode}`,
+    [id(a), id(b)],
+  ];
+
+  test('the source reads forward, reverse and mutual blocks from the one block table', async () => {
+    const [me, forward, reverse, both, clear] = [
+      await user(),
+      await user(),
+      await user(),
+      await user(),
+      await user(),
+    ];
+    const people = [forward, reverse, both, clear];
+    await block(me, forward);
+    await block(reverse, me);
+    await block(me, both);
+    await block(both, me);
+    assert.deepEqual(await states(me, people), ['blocked', 'blocked', 'blocked', 'not-blocked']);
+    // Removing my own block leaves the other person's block in force.
+    await unblock(me, both);
+    assert.deepEqual(await states(me, [both]), ['blocked']);
+    assert.deepEqual(await states(both, [me]), ['blocked']);
+    await unblock(both, me);
+    assert.deepEqual(await states(me, [both]), ['not-blocked']);
+
+    const unknown = await source().blockStates(
+      { viewer: id(me), candidates: [randomUUID()] },
+      signal,
+    );
+    assert.equal(unknown.results[0].state, 'unknown');
+    const many = Array.from({ length: 101 }, () => randomUUID());
+    assert.deepEqual(await source().blockStates({ viewer: id(me), candidates: many }, signal), {
+      kind: 'unavailable',
+    });
+    const full = await source().blockStates(
+      { viewer: id(me), candidates: many.slice(0, 100) },
+      signal,
+    );
+    assert.equal(full.results.length, 100);
+  });
+
+  test('a block change raises the revision of both people and of nobody else', async () => {
+    const [a, b, c] = [await user(), await user(), await user()];
+    const read = async () => [await count(a), await count(b), await count(c)];
+    assert.deepEqual(await read(), [0, 0, 0]);
+    await block(a, b);
+    assert.deepEqual(await read(), [1, 1, 0]);
+    await block(a, b); // a duplicate request changes nothing
+    assert.deepEqual(await read(), [1, 1, 0]);
+    await unblock(a, b);
+    assert.deepEqual(await read(), [2, 2, 0]);
+    await unblock(a, b);
+    assert.deepEqual(await read(), [2, 2, 0]);
+    assert.notEqual(await revision(a), await revision(b), 'a revision belongs to one viewer');
+
+    // A change that rolls back leaves no trace.
+    await assert.rejects(
+      store.tx(async (tx) => {
+        await tx.messengerBlock.create({
+          data: { blockerAccountId: id(a), blockedAccountId: id(b) },
+        });
+        throw new Error('rolled back');
+      }),
+    );
+    assert.deepEqual(await read(), [2, 2, 0]);
+    assert.deepEqual(await states(a, [b]), ['not-blocked']);
+
+    // Concurrent mutations from several sessions, in both directions.
+    await Promise.all([block(a, b), block(a, b), block(b, a), block(b, a), block(a, c)]);
+    assert.deepEqual(await read(), [5, 4, 1]);
+    await Promise.all([unblock(a, b), unblock(a, b), unblock(b, a), unblock(a, c)]);
+    assert.deepEqual(await read(), [8, 6, 2]);
+
+    // The runtime role reads the counters and cannot rewrite them.
+    await assert.rejects(
+      store.read((client) => client.$executeRaw`UPDATE messenger.block_revision SET revision = 1`),
+    );
+  });
+
+  test('a block that is being committed makes a send, a new chat and a call wait, then refuse', async () => {
+    const { a, b, conversation } = await chat();
+    const stranger = await user();
+    const blockRow = (who, whom) => [
+      'INSERT INTO messenger.block (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
+      [id(who), id(whom)],
+    ];
+    await holding([lockProfiles('UPDATE', a, b), blockRow(b, a)], async (commit) => {
+      const sending = say(a, conversation, 'too late');
+      assert.ok(await pending(sending), 'the send waits for the block to finish');
+      await commit();
+      await assert.rejects(sending, is('FORBIDDEN', 'CANNOT_MESSAGE'));
+    });
+    assert.equal(await stored(conversation), 0);
+
+    await holding([lockProfiles('UPDATE', a, stranger), blockRow(stranger, a)], async (commit) => {
+      const opening = messenger.openPrivate(a.principal, id(stranger));
+      assert.ok(await pending(opening));
+      await commit();
+      await assert.rejects(opening, is('FORBIDDEN', 'CANNOT_MESSAGE'));
+    });
+    const opened = await admin.query(
+      'SELECT count(*)::int n FROM messenger.conversation WHERE pair_key = $1',
+      [[id(a), id(stranger)].sort().join(':')],
+    );
+    assert.equal(opened.rows[0].n, 0, 'no conversation was created');
+  });
+
+  test('a send that got there first is kept, and the block waits for it', async () => {
+    const { a, b, conversation } = await chat();
+    await holding([lockProfiles('SHARE', a, b)], async (commit) => {
+      // Two writers of the same pair do not wait for each other.
+      await say(a, conversation, 'first');
+      const blocking = block(b, a);
+      assert.ok(await pending(blocking), 'the block waits for writes in progress');
+      await commit();
+      await blocking;
+    });
+    await assert.rejects(say(a, conversation, 'second'), is('FORBIDDEN', 'CANNOT_MESSAGE'));
+    assert.equal(await stored(conversation), 1);
+  });
+
+  test('a send waits for an unblock that is being committed, then succeeds', async () => {
+    const { a, b, conversation } = await chat();
+    await block(b, a);
+    await holding(
+      [
+        lockProfiles('UPDATE', a, b),
+        ['DELETE FROM messenger.block WHERE blocker_account_id = $1', [id(b)]],
+      ],
+      async (commit) => {
+        const sending = say(a, conversation, 'after the unblock');
+        assert.ok(await pending(sending));
+        await commit();
+        assert.equal((await sending).created, true);
+      },
+    );
+  });
+
+  test('sends from both people racing blocks end in a consistent state', async () => {
+    const { a, b, conversation } = await chat();
+    let accepted = 0;
+    const attempt = (who, n) =>
+      say(who, conversation, `race ${n}`).then(
+        () => (accepted += 1),
+        (error) => assert.equal(error.code, 'FORBIDDEN'),
+      );
+    for (let round = 0; round < 5; round++) {
+      await Promise.all([attempt(a, 1), block(b, a), attempt(b, 2), block(a, b), attempt(a, 3)]);
+      await assert.rejects(say(a, conversation, 'blocked'), is('FORBIDDEN', 'CANNOT_MESSAGE'));
+      await Promise.all([unblock(b, a), unblock(a, b)]);
+    }
+    assert.equal(await stored(conversation), accepted);
+  });
+
+  test('a block keeps the history, the unread count and the answer to a retried send', async () => {
+    const { a, b, conversation } = await chat();
+    const clientMessageId = randomUUID();
+    const first = await say(a, conversation, 'kept', clientMessageId);
+    await say(a, conversation, 'also kept');
+    const summary = async () => (await messenger.conversationFor(b.principal, conversation)).unread;
+    assert.equal(await summary(), 2);
+    await block(b, a);
+    assert.equal(await summary(), 2);
+    const history = await messenger.history(b.principal, conversation, { limit: 10 });
+    assert.equal(history.items.length, 2);
+    // The same request again is the stored message, not a new delivery.
+    const retried = await say(a, conversation, 'kept', clientMessageId);
+    assert.equal(retried.created, false);
+    assert.equal(retried.message.id, first.message.id);
+  });
+
+  test('after a block both sides see the other offline, without learning who blocked', async () => {
+    const { a, b } = await chat();
+    const stranger = await user();
+    const { gateway, emitted } = gatewayWith([]);
+    await gateway.blockChanged([id(a), id(b)], true);
+    await sleep(100);
+    const offline = (to, about) => ({
+      room: `account:${id(to)}`,
+      event: 'presence.changed',
+      payload: { accountId: id(about), online: false, lastSeenAt: null },
+    });
+    assert.deepEqual(emitted, [offline(a, b), offline(b, a)]);
+    emitted.length = 0;
+    await gateway.blockChanged([id(a), id(stranger)], true);
+    await sleep(100);
+    assert.deepEqual(emitted, [], 'people without a conversation are told nothing');
+  });
+
+  test('a block that lands while a call is being set up cancels it', async () => {
+    const { a, b, conversation } = await chat();
+    const racing = Object.create(messenger);
+    racing.callParties = async (...args) => {
+      const parties = await messenger.callParties(...args);
+      await block(b, a);
+      return parties;
+    };
+    const rung = [];
+    const calls = new CallService(
+      redis,
+      store,
+      racing,
+      new MessengerLimits(redis),
+      readCallsConfig({}, false),
+    );
+    calls.attach({
+      toSocket: () => {},
+      toCallSockets: (account, event) => rung.push(event),
+      hasCallSockets: async () => true,
+    });
+    await assert.rejects(
+      calls.invite(a.principal, 'socket-a', conversation),
+      is('FORBIDDEN', 'CANNOT_MESSAGE'),
+    );
+    assert.ok(!rung.includes('call.incoming'), 'nobody is rung');
+  });
+
+  test('Feed hides a blocked person everywhere an author or a post is read', async () => {
+    const a = await user({ name: 'Author A', intent: 'USER' });
+    const b = await user({ name: 'Viewer B', intent: 'USER' });
+    const c = await user({ name: 'Control C', intent: 'USER' });
+    const everyone = [a, b, c].map(id);
+    const actor = (person) => ({ kind: 'active', intent: 'USER', accountId: id(person) });
+    // Test-only: no Relationships service exists yet to say who may see whom.
+    const relationships = {
+      eligible: async () => ({
+        publicAuthors: everyone,
+        connections: [],
+        following: [],
+        offices: [],
+        followedOffices: [],
+        memberships: [],
+        blockedPeople: [],
+        blockedOffices: [],
+      }),
+    };
+    const feed = new FeedService(
+      new FeedRepository(database),
+      relationships,
+      {},
+      undefined,
+      new FeedPrivacy(relationships, access, source()),
+    );
+    const publish = (person, text, extra = {}) =>
+      feed.publish(actor(person), {
+        text,
+        visibility: 'Public',
+        requestId: randomUUID(),
+        ...extra,
+      });
+    const word = `needle${unique()}`;
+    const post = await publish(a, `${word} from A`);
+    const shared = await publish(c, `${word} C shares A`, { originalId: post.id });
+    const list = async (who) => (await feed.read(actor(who), null)).items;
+    const found = async (who) =>
+      (await feed.read(actor(who), null, undefined, false, { search: word })).items.map(
+        (item) => item.id,
+      );
+    const notFound = (error) => error.code === 'NOT_FOUND';
+    const original = async (who) =>
+      (await list(who)).find((item) => item.id === shared.id).original;
+
+    assert.ok((await found(b)).includes(post.id));
+    assert.equal((await original(b)).id, post.id);
+    assert.deepEqual(await feed.mediaList(actor(b), post.id), []);
+
+    for (const [blocker, blocked] of [
+      [a, b],
+      [b, a],
+    ]) {
+      await block(blocker, blocked);
+      assert.ok(!(await list(b)).some((item) => item.id === post.id), 'listing');
+      assert.ok(!(await found(b)).includes(post.id), 'search');
+      assert.equal(await original(b), null, 'a shared reference');
+      await assert.rejects(feed.read(actor(b), post.id), notFound, 'direct read');
+      await assert.rejects(feed.mediaList(actor(b), post.id), notFound, 'media');
+      await assert.rejects(
+        feed.query(actor(b), post.id, { action: 'permissions' }),
+        notFound,
+        'engagement',
+      );
+      await assert.rejects(
+        feed.execute(actor(b), post.id, { action: 'reaction', kind: 'LIKE' }),
+        notFound,
+        'reaction',
+      );
+      // The other direction holds too, and the third person still sees both.
+      assert.ok(!(await list(a)).some((item) => item.author.id === id(b)));
+      assert.ok((await found(c)).includes(post.id));
+      await unblock(blocker, blocked);
+      assert.ok((await found(b)).includes(post.id), 'visible again after unblock');
+    }
+  });
+
+  test('the application wires Feed to the authoritative source', async () => {
+    const { NestFactory } = require('@nestjs/core');
+    const { AppModule } = require('../dist/app.module.js');
+    const { BLOCKING_SOURCE } = require('../dist/contracts/blocking.js');
+    const app = await NestFactory.createApplicationContext(
+      AppModule.create(identityConfig, undefined, true),
+      { logger: false, abortOnError: false },
+    );
+    try {
+      const wired = app.get(BLOCKING_SOURCE, { strict: false });
+      assert.ok(wired instanceof MessengerBlockingSource);
+      const { FeedService: Service } = require('../dist/feed/service.js');
+      assert.ok(app.get(Service, { strict: false }));
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('relationships, restrictions and receipts (Phase 02.1 + 04)', () => {
+  const { MessengerBlockingSource } = require('../dist/messenger/blocking-source.js');
+  const { RelationshipService } = require('../dist/professional-network/relationships.service.js');
+  const { NetworkAudience } = require('../dist/feed/audience.js');
+  const { NetworkCandidateAccess } = require('../dist/feed/candidate-provider.js');
+  const { prepareCandidateWindow } = require('../dist/feed/candidate-access.js');
+  const { FeedService } = require('../dist/feed/service.js');
+  const { FeedRepository } = require('../dist/feed/repository.js');
+  const { FeedPrivacy } = require('../dist/feed/privacy.js');
+  const { FeedNotifications } = require('../dist/feed/notifications.js');
+  // The controller's own schema, which fills a command's defaults.
+  const { write } = require('../dist/feed/operations.js');
+
+  const id = (person) => person.principal.accountId;
+  const actor = (person) => ({ kind: 'active', intent: 'USER', accountId: id(person) });
+  const person = () => user({ intent: 'USER' });
+  let network;
+  const relationshipLimits = new RateLimits(Buffer.from('d4'.repeat(32), 'hex'), undefined);
+  before(() => {
+    network = new RelationshipService(database, access, relationshipLimits);
+  });
+  const block = (who, whom) => messenger.setBlock(who.principal, id(whom), true);
+  const unblock = (who, whom) => messenger.setBlock(who.principal, id(whom), false);
+  const restrict = (who, whom) => messenger.setRestriction(who.principal, id(whom), true);
+  const unrestrict = (who, whom) => messenger.setRestriction(who.principal, id(whom), false);
+  const status = async (who, whom) => (await network.statuses(id(who), [id(whom)]))[0];
+  const nothing = (whom) => ({
+    accountId: id(whom),
+    following: false,
+    followedBy: false,
+    connection: 'none',
+  });
+  const connect = async (a, b) => {
+    await network.requestConnection(id(a), id(b));
+    await network.acceptRequest(id(b), id(a));
+  };
+  /** Active rows of the pair, straight from the tables. */
+  const active = async (a, b) =>
+    Number(
+      (
+        await admin.query(
+          `SELECT (SELECT count(*) FROM professional_network.follow WHERE ended_at IS NULL
+                    AND follower_id = ANY($1) AND followee_id = ANY($1))
+                + (SELECT count(*) FROM professional_network.connection WHERE ended_at IS NULL
+                    AND low_id = ANY($1) AND high_id = ANY($1))
+                + (SELECT count(*) FROM professional_network.connection_request
+                    WHERE state = 'PENDING' AND requester_id = ANY($1) AND recipient_id = ANY($1)) AS n`,
+          [[id(a), id(b)]],
+        )
+      ).rows[0].n,
+    );
+  async function session(run) {
+    const other = new pg.Client({
+      connectionString: `postgresql://127.0.0.1:${dbPort}/meduzellar_test`,
+    });
+    await other.connect();
+    try {
+      return await run(other);
+    } finally {
+      await other.end();
+    }
+  }
+  async function pending(promise, ms = 300) {
+    const marker = Symbol('pending');
+    const settled = promise.then(
+      () => null,
+      () => null,
+    );
+    return (await Promise.race([settled, sleep(ms).then(() => marker)])) === marker;
+  }
+  const forbidden = is('FORBIDDEN');
+  const closed = is('FORBIDDEN', 'CANNOT_MESSAGE');
+
+  test('follow and unfollow are directed, idempotent and bound to the actor', async () => {
+    const [a, b, c] = [await person(), await person(), await person()];
+    await network.follow(id(a), id(b));
+    await network.follow(id(a), id(b));
+    assert.equal(await active(a, b), 1);
+    assert.equal((await status(a, b)).following, true);
+    assert.equal((await status(b, a)).followedBy, true);
+    assert.equal((await status(b, a)).following, false);
+    assert.equal((await status(a, b)).connection, 'none', 'following is not connecting');
+    // Someone else cannot end it: every write is the actor's own edge.
+    await network.unfollow(id(c), id(b));
+    await network.unfollow(id(b), id(a));
+    assert.equal((await status(a, b)).following, true);
+    assert.deepEqual(await status(c, a), nothing(a));
+    await network.unfollow(id(a), id(b));
+    await network.unfollow(id(a), id(b));
+    assert.equal(await active(a, b), 0);
+    await assert.rejects(network.follow(id(a), id(a)), is('VALIDATION_FAILED'));
+    await assert.rejects(network.follow(id(a), randomUUID()), is('NOT_FOUND'));
+    await assert.rejects(
+      network.statuses(
+        id(a),
+        Array.from({ length: 101 }, () => randomUUID()),
+      ),
+      is('VALIDATION_FAILED'),
+    );
+  });
+
+  test('connection requests: duplicates, reverse, cancel, decline, accept, remove', async () => {
+    const [a, b, c] = [await person(), await person(), await person()];
+    assert.equal((await network.requestConnection(id(a), id(b))).connection, 'request-sent');
+    assert.equal((await network.requestConnection(id(a), id(b))).connection, 'request-sent');
+    assert.equal(await active(a, b), 1);
+    // The other side is told to accept; nothing is accepted on their behalf.
+    await assert.rejects(network.requestConnection(id(b), id(a)), is('STATE_CONFLICT'));
+    await assert.rejects(network.acceptRequest(id(a), id(b)), is('NOT_FOUND'));
+    await assert.rejects(network.acceptRequest(id(c), id(a)), is('NOT_FOUND'));
+    await network.cancelRequest(id(b), id(a));
+    assert.equal((await status(a, b)).connection, 'request-sent', 'only the sender cancels');
+    assert.equal((await network.cancelRequest(id(a), id(b))).connection, 'none');
+    await network.requestConnection(id(a), id(b));
+    assert.equal((await network.declineRequest(id(b), id(a))).connection, 'none');
+
+    await network.requestConnection(id(a), id(b));
+    assert.deepEqual(await network.requests(id(b), 'incoming', null), {
+      items: [{ accountId: id(a) }],
+      nextCursor: null,
+    });
+    assert.deepEqual((await network.requests(id(c), 'incoming', null)).items, []);
+    await network.acceptRequest(id(b), id(a));
+    await network.acceptRequest(id(b), id(a));
+    assert.deepEqual(await status(a, b), {
+      accountId: id(b),
+      following: true,
+      followedBy: true,
+      connection: 'connected',
+    });
+    assert.deepEqual((await network.connections(id(a), null)).items, [{ accountId: id(b) }]);
+    await network.unfollow(id(a), id(b));
+    assert.equal((await status(a, b)).connection, 'connected', 'unfollow keeps the connection');
+    await network.removeConnection(id(a), id(b));
+    assert.equal((await status(b, a)).connection, 'none');
+    assert.equal((await status(b, a)).following, true, 'removal keeps the follows');
+  });
+
+  test('a block removes both follows, the connection and requests; unblock restores nothing', async () => {
+    const [a, b, bystander] = [await person(), await person(), await person()];
+    await connect(a, b);
+    await network.follow(id(bystander), id(a));
+    await block(a, b);
+    assert.equal(await active(a, b), 0);
+    assert.deepEqual(await status(a, b), nothing(b));
+    assert.equal((await status(bystander, a)).following, true, 'others are untouched');
+    const ended = await admin.query(
+      `SELECT end_reason, count(*)::int n FROM professional_network.follow
+        WHERE follower_id = ANY($1) AND followee_id = ANY($1) GROUP BY end_reason`,
+      [[id(a), id(b)]],
+    );
+    assert.deepEqual(ended.rows, [{ end_reason: 'BLOCKED', n: 2 }], 'history is kept');
+    for (const attempt of [
+      () => network.follow(id(a), id(b)),
+      () => network.follow(id(b), id(a)),
+      () => network.requestConnection(id(b), id(a)),
+      () => network.acceptRequest(id(a), id(b)),
+    ])
+      await assert.rejects(attempt(), forbidden);
+
+    await block(b, a);
+    await block(a, b);
+    await unblock(a, b);
+    await assert.rejects(network.follow(id(a), id(b)), forbidden, 'the reverse block holds');
+    await unblock(b, a);
+    assert.deepEqual(await status(a, b), nothing(b));
+    assert.equal((await network.follow(id(a), id(b))).following, true);
+
+    // A pending request is cancelled too, and stays cancelled.
+    const c = await person();
+    await network.requestConnection(id(a), id(c));
+    await block(c, a);
+    await unblock(c, a);
+    assert.equal((await status(a, c)).connection, 'none');
+  });
+
+  test('a block that rolls back removes nothing', async () => {
+    const [a, b] = [await person(), await person()];
+    await connect(a, b);
+    await session(async (other) => {
+      await other.query('BEGIN');
+      await other.query(
+        'INSERT INTO messenger.block (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
+        [id(a), id(b)],
+      );
+      await other.query('ROLLBACK');
+    });
+    assert.equal((await status(a, b)).connection, 'connected');
+    assert.equal(await active(a, b), 3);
+  });
+
+  test('a follow waits for a block in progress and is refused', async () => {
+    const [a, b] = [await person(), await person()];
+    await session(async (other) => {
+      await other.query('BEGIN');
+      await other.query(
+        'INSERT INTO messenger.block (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
+        [id(b), id(a)],
+      );
+      const following = network.follow(id(a), id(b));
+      following.catch(() => {});
+      assert.ok(await pending(following));
+      await other.query('COMMIT');
+      await assert.rejects(following, forbidden);
+    });
+    assert.equal(await active(a, b), 0);
+  });
+
+  test('a block waits for a relationship write in progress and then removes it', async () => {
+    const [a, b] = [await person(), await person()];
+    await session(async (other) => {
+      await other.query('BEGIN');
+      await other.query('SELECT professional_network.lock_pair($1, $2)', [id(a), id(b)]);
+      await other.query(
+        `INSERT INTO professional_network.follow (id, follower_id, followee_id)
+         VALUES ($1, $2, $3)`,
+        [randomUUID(), id(a), id(b)],
+      );
+      const blocking = block(b, a);
+      assert.ok(await pending(blocking));
+      await other.query('COMMIT');
+      await blocking;
+    });
+    assert.equal(await active(a, b), 0);
+  });
+
+  test('follow and accept racing a block never leave an active relationship', async () => {
+    const [a, b] = [await person(), await person()];
+    const tolerated = (error) => assert.ok(['FORBIDDEN', 'NOT_FOUND'].includes(error.code), error);
+    for (let round = 0; round < 6; round++) {
+      await network.requestConnection(id(a), id(b));
+      await Promise.all([
+        network.acceptRequest(id(b), id(a)).catch(tolerated),
+        block(round % 2 ? a : b, round % 2 ? b : a),
+        network.follow(id(a), id(b)).catch(tolerated),
+        network.follow(id(b), id(a)).catch(tolerated),
+      ]);
+      assert.equal(await active(a, b), 0, `round ${round}`);
+      await unblock(a, b);
+      await unblock(b, a);
+    }
+  });
+
+  test('the database itself refuses a relationship beside a block and protects the block', async () => {
+    const [a, b] = [await person(), await person()];
+    await block(a, b);
+    await session(async (other) => {
+      await other.query('SET ROLE mdz_api_professional_network');
+      await assert.rejects(
+        other.query(
+          `INSERT INTO professional_network.follow (id, follower_id, followee_id)
+           VALUES ($1, $2, $3)`,
+          [randomUUID(), id(a), id(b)],
+        ),
+        { code: '23514' },
+      );
+      for (const denied of [
+        'SELECT 1 FROM messenger.block',
+        'DELETE FROM messenger.block',
+        'SELECT messenger.pair_blocked(gen_random_uuid(), gen_random_uuid())',
+        'DELETE FROM professional_network.follow',
+        'SELECT professional_network.sever_pair(gen_random_uuid(), gen_random_uuid())',
+        'UPDATE professional_network.relationship_revision SET revision = 1',
+      ])
+        await assert.rejects(other.query(denied), { code: '42501' }, denied);
+    });
+    await session(async (other) => {
+      await other.query('SET ROLE mdz_api_messenger');
+      for (const denied of [
+        'SELECT 1 FROM professional_network.follow',
+        'SELECT professional_network.sever_pair(gen_random_uuid(), gen_random_uuid())',
+      ])
+        await assert.rejects(other.query(denied), { code: '42501' }, denied);
+    });
+  });
+
+  test('every relationship change raises both parties’ revision and nobody else’s', async () => {
+    const [a, b, c] = [await person(), await person(), await person()];
+    const revision = async (who) => Number((await network.revision(id(who))).split(':')[1]);
+    let before = [await revision(a), await revision(b)];
+    const other = await revision(c);
+    for (const change of [
+      () => network.follow(id(a), id(b)),
+      () => network.unfollow(id(a), id(b)),
+      () => network.requestConnection(id(a), id(b)),
+      () => network.cancelRequest(id(a), id(b)),
+      () => network.requestConnection(id(a), id(b)),
+      () => network.declineRequest(id(b), id(a)),
+      () => network.requestConnection(id(a), id(b)),
+      () => network.acceptRequest(id(b), id(a)),
+      () => network.removeConnection(id(a), id(b)),
+      () => block(a, b),
+    ]) {
+      await change();
+      const after = [await revision(a), await revision(b)];
+      assert.ok(after[0] > before[0] && after[1] > before[1], String(change));
+      before = after;
+    }
+    assert.equal(await revision(c), other);
+  });
+
+  test('blocking an Office account blocks that account only', async () => {
+    const office = await user({ intent: 'OFFICE' });
+    const [viewer, staff] = [await person(), await person()];
+    await network.follow(id(viewer), id(staff));
+    await network.follow(id(viewer), id(office));
+    await block(viewer, office);
+    assert.equal((await status(viewer, office)).following, false);
+    assert.equal((await status(viewer, staff)).following, true);
+    await block(office, viewer);
+    await unblock(viewer, office);
+    await assert.rejects(network.follow(id(viewer), id(office)), forbidden);
+    assert.equal((await network.follow(id(staff), id(viewer))).following, true);
+  });
+
+  // ─── Restrict Messages ─────────────────────────────────────────────────────
+
+  async function chat() {
+    const [a, b] = [await person(), await person()];
+    const conversation = await messenger.openPrivate(a.principal, id(b));
+    return { a, b, conversation: conversation.id };
+  }
+  const say = (who, conversation, text = 'hello') =>
+    messenger.send(who.principal, conversation, { clientMessageId: randomUUID(), text });
+  const view = (who, conversation) => messenger.conversationFor(who.principal, conversation);
+
+  test('a restriction stops messages, edits, reactions and calls both ways, and nothing else', async () => {
+    const { a, b, conversation } = await chat();
+    const mine = (await say(b, conversation)).message;
+    await restrict(a, b);
+    await restrict(a, b);
+    await assert.rejects(say(a, conversation), closed);
+    await assert.rejects(say(b, conversation), closed);
+    await assert.rejects(
+      messenger.edit(b.principal, mine.id, { text: 'changed', expectedRevision: 1 }),
+      closed,
+    );
+    await assert.rejects(interactions.react(a.principal, mine.id, '👍'), closed);
+    await assert.rejects(messenger.callParties(b.principal, conversation), closed);
+    assert.equal(await messenger.typingTarget(id(b), conversation), null);
+    assert.equal((await view(a, conversation)).restrictedByMe, true);
+    assert.equal((await view(b, conversation)).restrictedByMe, false);
+    assert.equal((await view(b, conversation)).canSend, false);
+    assert.equal((await view(b, conversation)).blockedByMe, false);
+    assert.equal(
+      (await messenger.history(b.principal, conversation, { limit: 10 })).items.length,
+      1,
+    );
+    // Not a block: Network relationships still work.
+    assert.equal((await network.follow(id(b), id(a))).following, true);
+
+    // Each removes only their own, and a block coming and going does not touch it.
+    await restrict(b, a);
+    await unrestrict(a, b);
+    await assert.rejects(say(a, conversation), closed);
+    await block(a, b);
+    await unblock(a, b);
+    await assert.rejects(say(a, conversation), closed);
+    assert.deepEqual(await messenger.restrictedPeople(b.principal), [id(a)]);
+    await unrestrict(b, a);
+    assert.equal((await say(a, conversation)).created, true);
+  });
+
+  test('a send waits for a restriction being committed and is refused', async () => {
+    const { a, b, conversation } = await chat();
+    await session(async (other) => {
+      await other.query('BEGIN');
+      await other.query(
+        `SELECT account_id FROM messenger.profile WHERE account_id IN ($1, $2)
+          ORDER BY account_id FOR UPDATE`,
+        [id(a), id(b)],
+      );
+      await other.query(
+        `INSERT INTO messenger.restriction (restrictor_account_id, restricted_account_id)
+         VALUES ($1, $2)`,
+        [id(b), id(a)],
+      );
+      const sending = say(a, conversation);
+      sending.catch(() => {});
+      assert.ok(await pending(sending));
+      await other.query('COMMIT');
+      await assert.rejects(sending, closed);
+    });
+  });
+
+  // ─── read receipts ─────────────────────────────────────────────────────────
+
+  async function deliver() {
+    const relay = new OutboxRelay(store, messenger, sink);
+    while ((await relay.flush()) > 0);
+  }
+  const receiptsTo = (who) =>
+    events.filter((e) => e.accountId === id(who) && e.event === 'receipt.updated');
+
+  test('across a block nothing new is shown as seen, then or after the unblock', async () => {
+    const { a, b, conversation } = await chat();
+    await say(a, conversation, 'one');
+    await say(a, conversation, 'two');
+    await messenger.receipts(b.principal, conversation, { read: 1 });
+    await block(a, b);
+    const own = await messenger.receipts(b.principal, conversation, { read: 2 });
+    assert.deepEqual([own.read, own.unread], [2, 0], 'private read state still moves');
+    events.length = 0;
+    await deliver();
+    assert.equal(receiptsTo(a).length, 0, 'no delayed or new receipt crosses');
+    assert.ok(receiptsTo(b).length > 0, 'the reader’s own devices are told');
+    assert.equal((await view(a, conversation)).peerRead, 1, 'history stays');
+
+    await unblock(a, b);
+    await messenger.receipts(b.principal, conversation, { read: 2 });
+    await deliver();
+    assert.equal((await view(a, conversation)).peerRead, 1, 'no retroactive disclosure');
+    await say(a, conversation, 'three');
+    await messenger.receipts(b.principal, conversation, { read: 3 });
+    assert.equal((await view(a, conversation)).peerRead, 3);
+  });
+
+  test('a receipt queued before a block is not delivered after it', async () => {
+    const { a, b, conversation } = await chat();
+    await say(a, conversation, 'one');
+    await deliver();
+    await messenger.receipts(b.principal, conversation, { read: 1 });
+    await block(a, b);
+    events.length = 0;
+    await deliver();
+    assert.equal(receiptsTo(a).length, 0);
+  });
+
+  // ─── Feed ──────────────────────────────────────────────────────────────────
+
+  // The audience reads on the service's own repository, as the application wires it.
+  function feedFor(wrap = (real) => real) {
+    const repository = new FeedRepository(database);
+    const real = new NetworkAudience(
+      new NetworkCandidateAccess(
+        access,
+        network,
+        new MessengerBlockingSource(store, access),
+        repository,
+      ),
+    );
+    const audience = wrap(real);
+    if (audience !== real) audience.access = real.access;
+    const privacy = new FeedPrivacy(audience, access, new MessengerBlockingSource(store, access));
+    const service = new FeedService(repository, audience, {}, undefined, privacy);
+    return { service, repository };
+  }
+  const publish = (feed, who, visibility, text = `post ${unique()}`) =>
+    feed.publish(actor(who), { text, visibility, requestId: randomUUID() });
+  const seen = async (feed, who, author) =>
+    (await feed.read(actor(who), null, undefined, false, {})).items
+      .filter((item) => item.author.id === id(author))
+      .map((item) => item.visibility)
+      .sort();
+  const notFound = is('NOT_FOUND');
+  const comment = (text) => write.parse({ action: 'comment', text, requestId: randomUUID() });
+
+  test('Feed shows others’ posts by the real relationships, and a block takes them away', async () => {
+    const [a, b] = [await person(), await person()];
+    const { service: feed } = feedFor();
+    const open = await publish(feed, a, 'Public');
+    await publish(feed, a, 'Followers');
+    const inner = await publish(feed, a, 'Connections');
+    await publish(feed, a, 'Only Me');
+    assert.deepEqual(await seen(feed, b, a), ['Public']);
+    await assert.rejects(feed.read(actor(b), inner.id), notFound);
+    await network.follow(id(b), id(a));
+    assert.deepEqual(await seen(feed, b, a), ['Followers', 'Public']);
+    await connect(a, b);
+    assert.deepEqual(await seen(feed, b, a), ['Connections', 'Followers', 'Public']);
+    await network.unfollow(id(b), id(a));
+    assert.deepEqual(await seen(feed, b, a), ['Connections', 'Public']);
+
+    await restrict(a, b);
+    assert.deepEqual(
+      await seen(feed, b, a),
+      ['Connections', 'Public'],
+      'restriction is not a block',
+    );
+    await block(b, a);
+    assert.deepEqual(await seen(feed, b, a), []);
+    for (const post of [open, inner]) {
+      await assert.rejects(feed.read(actor(b), post.id), notFound);
+      await assert.rejects(feed.mediaList(actor(b), post.id), notFound);
+      // Every engagement, a poll vote included, passes the same gate.
+      await assert.rejects(feed.execute(actor(b), post.id, comment('no')), notFound);
+    }
+    await unblock(b, a);
+    assert.deepEqual(await seen(feed, b, a), ['Public'], 'the relationship is not restored');
+  });
+
+  test('a blocked person’s comments and reactions disappear for the other', async () => {
+    const [host, viewer, other] = [await person(), await person(), await person()];
+    const { service: feed } = feedFor();
+    const post = await publish(feed, host, 'Public');
+    await feed.execute(actor(other), post.id, comment('from the other'));
+    await feed.execute(actor(other), post.id, { action: 'reaction', kind: 'LIKE' });
+    const shown = async () =>
+      JSON.stringify([
+        await feed.query(actor(viewer), post.id, { action: 'comments' }),
+        await feed.query(actor(viewer), post.id, { action: 'reactors' }),
+      ]);
+    assert.ok((await shown()).includes(id(other)));
+    await block(viewer, other);
+    assert.ok(!(await shown()).includes(id(other)));
+  });
+
+  test('cursor pages drop a blocked author and a change during a request is a conflict', async () => {
+    const [a, b] = [await person(), await person()];
+    const { service: feed } = feedFor();
+    for (let n = 0; n < 12; n++) await publish(feed, a, 'Public');
+    const first = await feed.read(actor(b), null);
+    assert.ok(first.nextCursor);
+    await block(a, b);
+    const next = await feed.read(actor(b), null, first.nextCursor);
+    assert.ok(!next.items.some((item) => item.author.id === id(a)));
+    await unblock(a, b);
+
+    // The concurrent writer is another request with its own connection.
+    const elsewhere = new OwnerDatabaseService();
+    const writer = new RelationshipService(elsewhere, access, relationshipLimits);
+    const elsewhereRepository = new FeedRepository(elsewhere);
+    const elsewhereAudience = new NetworkAudience(
+      new NetworkCandidateAccess(
+        access,
+        writer,
+        new MessengerBlockingSource(store, access),
+        elsewhereRepository,
+      ),
+    );
+    const other = new FeedService(
+      elsewhereRepository,
+      elsewhereAudience,
+      {},
+      undefined,
+      new FeedPrivacy(elsewhereAudience, access, new MessengerBlockingSource(store, access)),
+    );
+    let calls = 0;
+    const changing = feedFor((real) => ({
+      eligible: async (viewer) => {
+        if (++calls === 2) await writer.follow(viewer, id(a));
+        return real.eligible(viewer);
+      },
+    })).service;
+    await assert.rejects(changing.read(actor(b), null), is('STATE_CONFLICT'));
+
+    // A newcomer in the window is not a change of access.
+    let count = 0;
+    const newcomer = await person();
+    const growing = feedFor((real) => ({
+      eligible: async (viewer) => {
+        if (++count === 2) await publish(other, newcomer, 'Public');
+        return real.eligible(viewer);
+      },
+    })).service;
+    assert.ok((await growing.read(actor(b), null)).items.length);
+
+    const failing = feedFor(() => ({
+      eligible: async () => {
+        throw new Error('down');
+      },
+    })).service;
+    await assert.rejects(failing.read(actor(b), null), is('DEPENDENCY_UNAVAILABLE'));
+    await elsewhere.onModuleDestroy();
+  });
+
+  test('a queued Feed notification is not shown once the two are blocked', async () => {
+    const [a, b] = [await person(), await person()];
+    const { service: feed, repository } = feedFor();
+    const post = await publish(feed, a, 'Public');
+    await feed.execute(actor(b), post.id, comment('noticed'));
+    const notifications = new FeedNotifications(repository, feed);
+    const { rows } = await admin.query(
+      'SELECT id::text FROM professional_network.feed_event WHERE post_id = $1 AND recipient_id = $2',
+      [post.id, id(a)],
+    );
+    const refs = rows.map((row) => ({ kind: 'post', id: row.id }));
+    assert.ok((await notifications.prepare(actor(a), refs)).length > 0);
+    await block(b, a);
+    assert.deepEqual(await notifications.prepare(actor(a), refs), []);
+    await block(a, b);
+    await unblock(b, a);
+    assert.deepEqual(await notifications.prepare(actor(a), refs), [], 'the reverse block holds');
+  });
+
+  test('candidate access answers from the real sources and refuses what it cannot', async () => {
+    const [viewer, friend, blocked] = [await person(), await person(), await person()];
+    const { service: feed } = feedFor();
+    const posts = [await publish(feed, friend, 'Public'), await publish(feed, blocked, 'Public')];
+    await network.follow(id(viewer), id(friend));
+    await block(blocked, viewer);
+    const provider = new NetworkCandidateAccess(
+      access,
+      network,
+      new MessengerBlockingSource(store, access),
+      new FeedRepository(database),
+    );
+    const request = {
+      viewer: { accountId: id(viewer), sessionRef: viewer.principal.sessionId },
+      actingAs: { kind: 'person', accountId: id(viewer) },
+      action: 'read',
+    };
+    const candidates = posts.map((post) => ({
+      id: post.id,
+      author: post.author,
+      resourceRevision: String(post.version),
+    }));
+    const window = (over = {}) =>
+      prepareCandidateWindow(
+        provider,
+        { ...request, ...over },
+        { cursor: null },
+        async () => ({ candidates, next: null }),
+        5000,
+      );
+    const ready = await window();
+    assert.equal(ready.kind, 'ready');
+    assert.deepEqual(
+      ready.eligible.map((entry) => [entry.candidate.id, entry.facts.viewerFollowsAuthor]),
+      [[posts[0].id, true]],
+    );
+    assert.equal((await window({ action: 'publish' })).kind, 'denied');
+    assert.equal(
+      (await window({ viewer: { accountId: id(viewer), sessionRef: randomUUID() } })).kind,
+      'denied',
+    );
+    await network.unfollow(id(viewer), id(friend));
+    const stale = await provider.resolve(
+      { ...request, candidates, expectedRevision: ready.revision },
+      new globalThis.AbortController().signal,
+    );
+    assert.equal(stale.kind, 'stale');
+  });
+
+  test('the application serves relationships and wires Feed to them', async () => {
+    const { NestFactory } = require('@nestjs/core');
+    const { AppModule } = require('../dist/app.module.js');
+    const {
+      RELATIONSHIP_SERVICE,
+    } = require('../dist/professional-network/relationships.controller.js');
+    const app = await NestFactory.create(AppModule.create(identityConfig, undefined, true), {
+      logger: false,
+      abortOnError: false,
+    });
+    try {
+      app.setGlobalPrefix('api/v1');
+      await app.listen(0, '127.0.0.1');
+      const base = `${await app.getUrl()}/api/v1/network`;
+      const [a, b] = [await person(), await person()];
+      const cookie = `${new CookieJar(identityConfig).names.session()}=${a.token}`;
+      const call = async (path, method = 'GET', headers = { cookie }) => {
+        const response = await globalThis.fetch(`${base}/${path}`, {
+          method,
+          headers: { ...headers, 'content-type': 'application/json' },
+          ...(method === 'POST' ? { body: '{}' } : {}),
+        });
+        return [response.status, await response.json().catch(() => null)];
+      };
+      assert.equal((await call(`relationships?ids=${id(b)}`, 'GET', {}))[0], 401);
+      const [followed, body] = await call(`relationships/${id(b)}/follow`, 'POST');
+      assert.equal(followed, 200);
+      assert.equal(body.following, true);
+      assert.equal((await call('relationships/not-an-id/follow', 'POST'))[0], 400);
+      assert.equal((await call(`relationships?ids=${id(b)}`))[1].items[0].following, true);
+      assert.equal((await call(`relationships/${id(b)}/follow`, 'DELETE'))[0], 200);
+      assert.ok(app.get(RELATIONSHIP_SERVICE, { strict: false }));
+    } finally {
+      await app.close();
+    }
   });
 });

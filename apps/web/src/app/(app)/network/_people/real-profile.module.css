@@ -1,0 +1,53 @@
+/* A real account's profile: the sample profile's layout, plus what real actions need. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block-start: 1.125rem;
+}
+
+.note {
+  margin-block-start: 0.75rem;
+  color: var(--soft);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.problem {
+  margin-block-start: 0.75rem;
+  color: var(--strong);
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+
+.heading {
+  margin-block: 2rem 0.75rem;
+  color: var(--strong);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.details {
+  display: grid;
+  gap: 1rem;
+}
+
+.details dt {
+  color: var(--soft);
+  font-size: 0.8125rem;
+}
+
+.details dd {
+  color: var(--body);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 47.9375rem) {
+  .actions > [data-size] {
+    flex: 1 1 8rem;
+    min-block-size: 2.75rem;
+  }
+}

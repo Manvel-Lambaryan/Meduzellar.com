@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
-import { recheckRequestActor } from './privacy.js';
+import { recheckRequestActor, scopeSnapshot } from './privacy.js';
+import { openAudienceOf } from './open-audience.js';
 import type { Actor } from '../identity/actor.js';
 import { limits, present, type Row } from './contracts.js';
 import { deny, type Criteria, type Scope } from './privacy.js';
 import type { FeedService } from './service.js';
-import type { FeedRepository, Posts, Sql } from './repository.js';
+import type { FeedRepository, Page, Posts } from './repository.js';
 import {
   rankSegment,
   ranking,
@@ -71,16 +72,16 @@ function criteria(f: Filters, owner: string, now: number): Criteria {
 }
 const rankingPlanRevision = 3;
 const topicKey = (tag: string) => (tag ? createHash('sha256').update(tag).digest('hex') : '');
-function assertScope(previous: Scope, current: Scope) {
+async function assertScope(previous: Scope, current: Scope) {
   if (
     (previous.validUntil !== undefined && previous.validUntil <= Date.now()) ||
     scopeKey(previous) !== scopeKey(current)
   )
     deny('STATE_CONFLICT');
+  await openAudienceOf(previous)?.verify();
 }
 function scopeKey(scope: Scope, filters?: Filters, version?: number) {
-  const { validUntil, ...context } = scope;
-  void validUntil;
+  const context = scopeSnapshot(scope);
   return createHash('sha256')
     .update(
       JSON.stringify(
@@ -91,14 +92,22 @@ function scopeKey(scope: Scope, filters?: Filters, version?: number) {
     )
     .digest('hex');
 }
+/** The keyset position a bounded read stopped at. */
+const resumed = (point: { date: Date; id: string; score?: number }) => ({
+  at: point.date.toISOString(),
+  id: point.id,
+  ...(point.score === undefined ? {} : { score: point.score }),
+});
 type Quality = {
   post_id: string;
   reactions: number;
   comments: number;
 };
-async function quality(sql: Sql, owner: string, scope: Scope, ids: string[]) {
+async function quality(posts: Posts, owner: string, scope: Scope, ids: string[]) {
   if (!ids.length) return [];
-  return sql.$queryRaw<Quality[]>`
+  // Counts include only people this viewer may see.
+  await posts.admitActors(scope, ids);
+  return posts.sql.$queryRaw<Quality[]>`
  WITH RECURSIVE targets AS (SELECT value::uuid id FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)),
  hidden AS (
    SELECT c.id FROM professional_network.feed_comment c JOIN targets t ON t.id=c.post_id WHERE c.hidden
@@ -198,7 +207,7 @@ export class DiscoveryService {
       .filter((x) => x.match.matches);
     if (!matching.length) return [];
     const counts = await quality(
-      posts.sql,
+      posts,
       owner,
       scope,
       matching.map((x) => x.p.id),
@@ -281,10 +290,10 @@ export class DiscoveryService {
         undefined,
         where,
       );
-      if (!rows.length) break;
-      yield rows;
-      if (rows.length < ranking.candidates) break;
-      point = before(edge(rows.at(-1)!));
+      if (rows.length) yield rows;
+      if (rows.resume) point = rows.resume;
+      else if (rows.length < ranking.candidates) break;
+      else point = before(edge(rows.at(-1)!));
     }
   }
   private async ordered(
@@ -295,7 +304,7 @@ export class DiscoveryService {
     where: Criteria,
     state: CursorState,
     size: number,
-  ) {
+  ): Promise<Page> {
     const order =
       f.sort === 'reactions' || f.sort === 'discussed'
         ? f.sort
@@ -324,7 +333,7 @@ export class DiscoveryService {
       const counts =
         order === 'reactions' || order === 'discussed'
           ? await quality(
-              posts.sql,
+              posts,
               owner,
               scope,
               matching.map(({ p }) => p.id),
@@ -417,20 +426,19 @@ export class DiscoveryService {
             if (result.length === size && !this.metadata) {
               // A full page only needs to know whether another eligible segment
               // exists. Plan that segment on demand rather than delaying delivery.
-              more =
-                !f.technologies.length &&
-                !f.languages.length &&
-                (
-                  await posts.read(
-                    owner,
-                    scope,
-                    null,
-                    before(state.edge),
-                    1,
-                    undefined,
-                    candidateWhere,
-                  )
-                ).length > 0;
+              more = false;
+              if (!f.technologies.length && !f.languages.length) {
+                const next = await posts.read(
+                  owner,
+                  scope,
+                  null,
+                  before(state.edge),
+                  1,
+                  undefined,
+                  candidateWhere,
+                );
+                more = next.length > 0 || !!next.resume;
+              }
               delete state.plan;
               delete state.position;
               break;
@@ -447,8 +455,9 @@ export class DiscoveryService {
               undefined,
               candidateWhere,
             );
-            if (candidates.length) state.edge = edge(candidates.at(-1)!);
-            state.exhausted = candidates.length < capacity;
+            if (candidates.resume) state.edge = resumed(candidates.resume);
+            else if (candidates.length) state.edge = edge(candidates.at(-1)!);
+            state.exhausted = !candidates.resume && candidates.length < capacity;
             const chosen = await this.ranked(
               posts,
               owner,
@@ -530,8 +539,10 @@ export class DiscoveryService {
             ...rows.slice(0, size).map((row) => row.id),
           ].slice(-ranking.window);
         for (const row of rows.slice(0, size)) result.push({ row, reasons: [] });
-        more = rows.length > size;
-        if (more) state.edge = edge(rows[size - 1]!, rows[size - 1]!.order_score);
+        const resume = 'resume' in rows ? rows.resume : undefined;
+        more = rows.length > size || !!resume;
+        if (rows.length > size) state.edge = edge(rows[size - 1]!, rows[size - 1]!.order_score);
+        else if (resume) state.edge = resumed(resume);
       }
       const allowed =
         personalized && result.length
@@ -572,7 +583,7 @@ export class DiscoveryService {
       const cursor =
         retain && more ? await checkpoint(posts.sql, owner, key, state, now, input.cursor) : null;
       const current = await this.feed.discoveryScope(actor, personalized);
-      assertScope(scope, current.scope);
+      await assertScope(scope, current.scope);
       await recheckRequestActor(actor);
       return {
         pageCursor,
@@ -606,32 +617,34 @@ export class DiscoveryService {
         : [];
       const freshWhere = { ...where, after: input.since, excluded: input.loaded };
       const pending: Row[] = [];
+      // True when a bounded read could not look at everything newer.
+      let more = false;
       if (this.metadata) {
         for await (const rows of this.scan(posts, owner, scope, freshWhere)) {
           pending.push(...(await matchRows(rows)).slice(0, ranking.window + 1 - pending.length));
           if (pending.length > ranking.window) break;
         }
       } else if (!f.technologies.length && !f.languages.length) {
-        pending.push(
-          ...(await posts.read(
-            owner,
-            scope,
-            null,
-            null,
-            ranking.window + 1,
-            undefined,
-            freshWhere,
-          )),
+        const newer = await posts.read(
+          owner,
+          scope,
+          null,
+          null,
+          ranking.window + 1,
+          undefined,
+          freshWhere,
         );
+        more = !!newer.resume;
+        pending.push(...newer);
       }
       await posts.assertCurrent([...loaded, ...pending]);
       const current = await this.feed.discoveryScope(actor, mode(f));
-      assertScope(scope, current.scope);
+      await assertScope(scope, current.scope);
       await recheckRequestActor(actor);
       return {
         eligible: loaded.map((p) => p.id),
         pending: Math.min(ranking.window, pending.length),
-        capped: pending.length > ranking.window,
+        capped: more || pending.length > ranking.window,
       };
     });
   }
@@ -662,7 +675,7 @@ export class DiscoveryService {
         deny('STATE_CONFLICT');
       const meta = await this.describe(owner, rows);
       const current = await this.feed.discoveryScope(actor);
-      assertScope(scope, current.scope);
+      await assertScope(scope, current.scope);
       await recheckRequestActor(actor);
       const names = new Map<string, string>();
       for (const row of rows) {
@@ -680,7 +693,7 @@ export class DiscoveryService {
     const { owner, scope } = await this.feed.discoveryScope(actor);
     return this.repo.transaction(async ({ sql }) => {
       const result = await settings(sql, owner);
-      assertScope(scope, (await this.feed.discoveryScope(actor)).scope);
+      await assertScope(scope, (await this.feed.discoveryScope(actor)).scope);
       await recheckRequestActor(actor);
       return result;
     });
@@ -690,7 +703,7 @@ export class DiscoveryService {
     return this.repo.transaction(async (posts) => {
       await lockDiscovery(posts.sql, owner);
       const current = await this.feed.discoveryScope(actor);
-      assertScope(scope, current.scope);
+      await assertScope(scope, current.scope);
       const apply = async () => {
         if (c.action === 'feedback' || c.action === 'undo') {
           const id =
@@ -712,7 +725,7 @@ export class DiscoveryService {
         return settings(posts.sql, owner);
       };
       const result = await apply();
-      assertScope(scope, (await this.feed.discoveryScope(actor)).scope);
+      await assertScope(scope, (await this.feed.discoveryScope(actor)).scope);
       await recheckRequestActor(actor);
       return result;
     });

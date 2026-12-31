@@ -32,6 +32,7 @@ import {
   type Publication,
 } from './contracts.js';
 import { notificationThread } from './notification-thread.js';
+import { sharedPostViews, type SharedPost } from './shared-posts.js';
 import { discussion } from './discussion.js';
 import { repost, reactions } from './engagement.js';
 import { ballot, addPoll } from './poll.js';
@@ -102,6 +103,7 @@ export class FeedService {
       const c = await this.context(posts, viewer, postId, false);
       if (download && !canDownload(viewer, c.post)) deny();
       if (commentId) {
+        await posts.admitActors(c.scope, [postId]);
         const comment = await discussion(c, { action: 'comment', commentId });
         if (!('images' in comment) || comment.hidden || !comment.images.includes(assetId))
           deny('NOT_FOUND');
@@ -187,18 +189,17 @@ export class FeedService {
       sql: posts.sql,
       ports: this.ports,
       recipientAccess: async (recipient, source, kind) => {
-        if (
-          recipient === viewer ||
-          recipient === source ||
-          !canSeeIdentity(viewer, scope, recipient, 'person')
-        )
-          return false;
+        if (recipient === viewer || recipient === source) return false;
+        // The recipient may not have acted in this post yet: judge them by name.
+        await posts.admitPeople(scope, [recipient]);
+        if (!canSeeIdentity(viewer, scope, recipient, 'person')) return false;
         let pending = snapshots.get(recipient);
         if (!pending) {
           pending = this.notificationScope(recipient);
           snapshots.set(recipient, pending);
         }
         const current = await pending;
+        if (current && kind === 'person') await posts.admitPeople(current, [source]);
         return (
           !!current &&
           canSeeIdentity(recipient, current, source, kind) &&
@@ -239,6 +240,7 @@ export class FeedService {
     const viewer = actor.kind === 'anonymous' ? null : personal(actor);
     return this.repository.transaction(async (posts) => {
       const c = await this.context(posts, viewer, id, false);
+      await posts.admitActors(c.scope, [id]);
       const result = await this.engagementQuery(c, q);
       await this.privacy.recheck(viewer, c.scope, 'read');
       await recheckRequestActor(actor);
@@ -314,6 +316,9 @@ export class FeedService {
       };
       const action = policies[cmd.action];
       this.privacy.authorize(c.scope, action);
+      // These answer with other people's comments and reactions.
+      if (['reaction', 'comment', 'edit', 'delete', 'hide', 'pins', 'repost'].includes(cmd.action))
+        await posts.admitActors(c.scope, [id]);
       const apply = async () => {
         if (cmd.action === 'reaction' && !cmd.commentId) return reactions(c, cmd);
         if (cmd.action === 'vote' || cmd.action === 'close' || cmd.action === 'edit-poll')
@@ -449,10 +454,49 @@ export class FeedService {
         ...(criteria.stream === 'for-you' ? (['recommend'] as const) : []),
       );
       await recheckRequestActor(actor);
-      return {
-        items,
-        nextCursor: viewer && last && rows.length > size ? last.createdAt + '_' + last.id : null,
-      };
+      const more =
+        last && rows.length > size
+          ? last.createdAt + '_' + last.id
+          : rows.resume
+            ? rows.resume.date.toISOString() + '_' + rows.resume.id
+            : null;
+      return { items, nextCursor: viewer ? more : null };
+    });
+  }
+  /**
+   * Whether this person may pass the post on in a private message, as things are now: they
+   * can read it, it is active and not "Only Me", and sharing is allowed to them. Sharing
+   * gives nobody else any access; each recipient's preview is resolved with their own.
+   */
+  async shareable(actor: Actor, id: string): Promise<boolean> {
+    const viewer = personal(actor);
+    try {
+      return await this.repository.transaction(async (posts) => {
+        const c = await this.context(posts, viewer, id, false);
+        this.privacy.authorize(c.scope, 'share');
+        if (c.post.state !== 'active' || c.post.visibility === 'Only Me') return false;
+        await this.privacy.recheck(viewer, c.scope, 'read', 'share');
+        await recheckRequestActor(actor);
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof IdentityError && ['NOT_FOUND', 'FORBIDDEN'].includes(error.code))
+        return false;
+      throw error;
+    }
+  }
+  /** Posts as one viewer may see them inside a message, in the order asked (at most 50). */
+  async sharedPosts(actor: Actor, ids: string[]): Promise<SharedPost[]> {
+    const viewer = personal(actor);
+    const scope = await this.privacy.scope(viewer);
+    this.privacy.authorize(scope, 'read');
+    return this.repository.transaction(async (posts) => {
+      const rows = await posts.read(viewer, scope, null, null, ids.length, ids);
+      const views = await sharedPostViews(posts, rows, ids);
+      await posts.assertCurrent(rows);
+      await this.privacy.recheck(viewer, scope, 'read');
+      await recheckRequestActor(actor);
+      return views;
     });
   }
   private employee(actor: Actor) {

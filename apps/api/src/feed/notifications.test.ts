@@ -12,7 +12,7 @@ import {
   acknowledgeFeedCohort,
   type NotificationSource,
 } from './notifications.js';
-import { groupsFor } from '../../../web/src/app/(app)/network/_feed/integration';
+import { groupsFor } from '../../test/feed/notice-grouping-reference.js';
 
 const day = 86_400_000;
 const now = 2 * day;
@@ -785,3 +785,25 @@ test.each(['before', 'during', 'at commit', 'disabled', 'hidden', 'empty'] as co
     }
   },
 );
+
+test('the reference rule: fixed windows, unread grouping, mention precedence, self exclusion', () => {
+  const day = 86_400_000;
+  const comments = Array.from({ length: 5 }, (_, i) => ({
+    actor: String(i),
+    action: String(i),
+    object: 'p',
+    kind: 'comment' as const,
+    at: i,
+    read: false,
+  }));
+  expect(groupsFor('me', comments, day).badge).toBe('1');
+  expect(groupsFor('0', comments, day).badge).toBe('4');
+  expect(groupsFor('me', [...comments, { ...comments[0]!, kind: 'mention' }], day).badge).toBe('5');
+  expect(
+    groupsFor('me', [...comments, { ...comments[0]!, action: 'next', at: 600000 }], day).badge,
+  ).toBe('2');
+  const reactions = comments.map((c) => ({ ...c, kind: 'reaction' as const }));
+  expect(
+    groupsFor('me', [...reactions, { ...reactions[0]!, action: 'next', at: day }], day).badge,
+  ).toBe('2');
+});

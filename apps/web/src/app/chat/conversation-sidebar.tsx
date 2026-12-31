@@ -173,7 +173,7 @@ export function ConversationSidebar({
       ...listedSamples.map((sample) => ({
         chat: readSamples.has(sample.id) ? { ...sample, unread: 0 } : sample,
         archived: false,
-        unread: sample.unread > 0 && !readSamples.has(sample.id),
+        unread: false, // Sample badges stay on their rows and in the preview folder.
       })),
     ],
     [items, messenger.typing, selectedId, readSamples],

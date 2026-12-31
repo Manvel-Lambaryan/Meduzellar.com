@@ -5,7 +5,7 @@ export const messageMaxLength = 4000;
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
 /** Text people type: NFC, no control characters except line breaks and tabs. */
-const messageText = z
+export const messageText = z
   .string()
   .transform((value) => value.normalize('NFC'))
   .refine((value) => value.trim().length > 0, 'EMPTY')
@@ -78,6 +78,8 @@ export const schemas = {
         .string()
         .regex(/^[0-4]:[a-z][a-z0-9_]{2,31}$/)
         .optional(),
+      /** `share`: only people a message could be sent to now. */
+      for: z.literal('share').optional(),
     })
     .strict(),
   createConversation: z.object({ peerAccountId: uuid }).strict(),
@@ -167,7 +169,13 @@ export const schemas = {
         [value.before, value.after, value.around].filter((item) => item !== undefined).length <= 1,
     ),
   // Private messaging completion (MA-DEC-037).
-  changes: z.object({ cursor: z.string().regex(/^\d{1,15}\.\d{1,15}$/) }).strict(),
+  changes: z
+    .object({
+      cursor: z
+        .string()
+        .regex(/^\d{1,15}\.\d{1,15}(?:\.\d{1,15}\.[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?$/),
+    })
+    .strict(),
   reaction: z.object({ emoji }).strict(),
   forward: z
     .object({

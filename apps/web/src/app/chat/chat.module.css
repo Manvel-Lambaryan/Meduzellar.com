@@ -103,9 +103,14 @@
 }
 
 .newChat:hover,
-.actionButton:hover {
+.actionButton:hover:not(:disabled) {
   color: var(--strong);
   background: var(--raised);
+}
+
+.actionButton:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .newChat svg,
@@ -380,7 +385,7 @@
 }
 
 .app .item[aria-current='page'] {
-  background: var(--selected);
+  background: light-dark(var(--selected), color-mix(in srgb, var(--primary) 35%, var(--canvas)));
 }
 
 .app .item[aria-current='page'] .itemTime {
@@ -1986,7 +1991,16 @@
 
 .personActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.personActions a.loadOlder {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .personError {
@@ -3120,7 +3134,7 @@
  * Light Messenger ambience (MA-DEC-030): white stays dominant, with ice-blue gradients,
  * soft sapphire light in the corners and the brand waves drifting slowly behind glass.
  * Every value lives in a --lux-* property that exists only in Light, so Dark and Midnight
- * read the fallbacks below, which are their unchanged values.
+ * read the fallbacks below.
  */
 .app[data-theme='light'],
 :global(html[data-theme='light']) .app[data-theme='system'] {
@@ -3227,7 +3241,7 @@
   }
 }
 
-/* The panes let the light through; in Dark and Midnight every fallback keeps them as they are. */
+/* Light lets the waves through. Dark and Midnight use their own deep conversation surface. */
 .rail,
 .sidebar {
   border-color: var(--lux-line, var(--line));
@@ -3242,7 +3256,7 @@
 }
 
 .main {
-  background: var(--lux-main, transparent);
+  background: var(--lux-main, light-dark(transparent, var(--deep)));
 }
 
 .app .item:not([aria-current='page']):hover {

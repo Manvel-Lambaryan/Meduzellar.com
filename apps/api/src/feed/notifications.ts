@@ -1,4 +1,5 @@
-import { recheckRequestActor } from './privacy.js';
+import { recheckRequestActor, scopeSnapshot } from './privacy.js';
+import { openAudienceOf } from './open-audience.js';
 import { id, personal } from './contracts.js';
 import { createHash } from 'node:crypto';
 import type { Actor } from '../identity/actor.js';
@@ -73,9 +74,9 @@ function wrapperKey(row: EventRow) {
 
 function stamp(scope: Scope | null) {
   if (!scope) return null;
-  const { validUntil, ...snapshot } = scope;
-  void validUntil;
-  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  return createHash('sha256')
+    .update(JSON.stringify(scopeSnapshot(scope)))
+    .digest('hex');
 }
 
 class ProjectionError extends Error {
@@ -210,7 +211,6 @@ export class FeedNotifications {
     const scope = await this.feed.notificationScope(viewer);
     if (!scope) throw new ProjectionError('unavailable');
     const initial = stamp(scope);
-    const people = new Set(scope.publicAuthors);
     const offices = new Set(scope.offices);
     return this.repo.transaction(async (posts) => {
       // Cache only the bounded set of post IDs authorized by Posts.read under
@@ -218,9 +218,8 @@ export class FeedNotifications {
       const available = new Map<string, { visibility: string; linked: boolean }>();
       const resolved = [];
       for (const refs of batches)
-        resolved.push(
-          await this.resolveBatch(posts, viewer, scope, refs, available, people, offices),
-        );
+        resolved.push(await this.resolveBatch(posts, viewer, scope, refs, available, offices));
+      await openAudienceOf(scope)?.verify();
       if (
         initial !== (await this.accessStamp(actor)) ||
         (scope.validUntil !== undefined && scope.validUntil <= Date.now())
@@ -236,7 +235,6 @@ export class FeedNotifications {
     scope: Scope,
     refs: readonly NotificationSource[],
     available: Map<string, { visibility: string; linked: boolean }>,
-    people: Set<string>,
     offices: Set<string>,
   ) {
     const postsRequested = refs.filter((ref) => ref.kind === 'post').map((ref) => ref.id);
@@ -315,6 +313,16 @@ export class FeedNotifications {
     const links = linkedIds.length
       ? await showLinked(this.linked, viewer, await readLinked(posts.sql, linkedIds))
       : null;
+    // Everyone a notice could name: who acted on these posts, and who caused each event.
+    await posts.admitActors(
+      scope,
+      postIds.filter((key) => available.has(key)),
+    );
+    await posts.admitPeople(
+      scope,
+      rows.flatMap((row) => (row.source_id && isId(row.source_id) ? [row.source_id] : [])),
+    );
+    const people = new Set(scope.publicAuthors);
     const chains = await noticeThreads(posts.sql, viewer, scope, [
       ...new Set(rows.flatMap((row) => (row.comment_id ? [row.comment_id] : []))),
     ]);

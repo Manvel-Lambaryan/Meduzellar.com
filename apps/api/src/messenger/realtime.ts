@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import type { INestApplicationContext } from '@nestjs/common';
 import { Inject, Logger, type OnModuleDestroy, Optional } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
@@ -35,7 +37,7 @@ export const CALLS = Symbol('CALLS');
 /** Socket.IO endpoint path on the API's own HTTP server. */
 export const socketPath = '/api/v1/messenger/socket';
 
-/** Server-to-server event (Redis adapter) that drops cached typing targets after a block. */
+/** Server-to-server event (Redis adapter) that drops pending typing lookups after a block. */
 const forgetTypingEvent = 'mz:typing-forget';
 
 const log = new Logger('Messenger');
@@ -73,12 +75,80 @@ export class SocketTickets {
 /**
  * Presence in Redis: one sorted set per account, a member per open socket, scored by its
  * expiry. Online = any unexpired socket, on any instance. Sockets of a crashed instance
- * expire by themselves (60 s). Never stored in PostgreSQL; typing is never stored at all.
+ * expire by themselves (60 s). Never stored in PostgreSQL; typing leases expire after six seconds.
  */
 export class Presence implements PresenceReader {
   static readonly ttlMs = 60_000;
 
   constructor(private readonly redis: Redis) {}
+
+  /** Serialize the account-wide transition through enqueue without holding a
+   * database connection. Never enqueue past the conservative local deadline.
+   * Both mutation and release compare ownership, including after a timeout. */
+  async coordinateTyping(
+    account: string,
+    conversation: string,
+    socket: string,
+    run: (change: (start: boolean) => Promise<boolean>, current: () => boolean) => Promise<void>,
+  ): Promise<void> {
+    const key = 'mz:msg:typing:' + account + ':' + conversation;
+    const lock = key + ':owner';
+    const owner = randomUUID();
+    for (const wait of [0, 15, 30, 60, 120]) {
+      if (wait) await pause(wait);
+      const until = performance.now() + 4000;
+      if (!(await this.redis.set(lock, owner, 'PX', 5000, 'NX'))) continue;
+      const current = () => performance.now() < until;
+      try {
+        if (current())
+          await run((start) => this.typing(account, conversation, socket, start, owner), current);
+      } finally {
+        await this.redis.eval(
+          "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0",
+          1,
+          lock,
+          owner,
+        );
+      }
+      return;
+    }
+    // A busy coordinator drops this ephemeral update. Socket leases expire independently.
+  }
+
+  /** Redis time keeps expiry independent of gateway clock skew. Stops never
+   * refresh another socket's TTL or cause a new positive announcement. */
+  private async typing(
+    account: string,
+    conversation: string,
+    socket: string,
+    start: boolean,
+    owner: string,
+  ): Promise<boolean> {
+    const count = await this.redis.eval(
+      `
+      if redis.call('GET',KEYS[2])~=ARGV[3] then return -1 end
+      local t=redis.call('TIME')
+      local now=t[1]*1000+math.floor(t[2]/1000)
+      redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now)
+      if ARGV[2]=='1' then
+        if redis.call('ZCARD',KEYS[1])>=128 and not redis.call('ZSCORE',KEYS[1],ARGV[1]) then return -1 end
+        redis.call('ZADD',KEYS[1],now+6000,ARGV[1])
+        redis.call('PEXPIRE',KEYS[1],6000)
+      else
+        redis.call('ZREM',KEYS[1],ARGV[1])
+      end
+      return redis.call('ZCARD',KEYS[1])
+    `,
+      2,
+      `mz:msg:typing:${account}:${conversation}`,
+      `mz:msg:typing:${account}:${conversation}:owner`,
+      socket,
+      start ? '1' : '0',
+      owner,
+    );
+    if (typeof count !== 'number' || count < 0) throw new Error('Typing unavailable');
+    return count > 0;
+  }
 
   private key(accountId: string): string {
     return `mz:msg:presence:${accountId}`;
@@ -149,8 +219,10 @@ type SocketData = {
   signals: { windowStart: number; count: number };
   /** Typing events in the current window (simple per-socket flood control). */
   typing: { windowStart: number; count: number };
-  /** conversationId → typing target, cached for 30 s to keep typing off the database. */
-  targets: Map<string, { target: string | null; until: number }>;
+  /** Only the latest in-flight lookup may publish. */
+  targets: Map<string, symbol>;
+  /** Peer id scopes invalidation only. It never authorizes an event. */
+  activity?: Map<string, { peer: string; timer: ReturnType<typeof setTimeout> }>;
 };
 
 /**
@@ -188,9 +260,10 @@ export class MessengerGateway
   afterInit(): void {
     // Sign-out ends this session's sockets at once, on every instance (Redis adapter).
     this.unsubscribe = this.access.onSessionEnded((sessionId) => this.endSession(sessionId));
-    // A block on another instance: forget the typing targets cached on this one too.
+    // A block on another instance: forget the typing lookups pending on this one too.
     this.server.on(forgetTypingEvent, (ids: unknown) => {
-      if (Array.isArray(ids)) void this.forgetTyping(ids.filter((id) => typeof id === 'string'));
+      if (Array.isArray(ids))
+        void this.forgetTyping(ids.filter((id) => typeof id === 'string')).catch(() => {});
     });
     // Every 15 s: drop sockets whose session was revoked, expired or whose account is no longer
     // active (covers sign-out elsewhere, recovery, suspension); refresh presence.
@@ -236,7 +309,12 @@ export class MessengerGateway
     await this.presence.refresh(
       data
         // Call sockets never count as presence.
-        .filter((d) => valid.has(d.sessionId) && d.purpose !== 'calls')
+        .filter(
+          (d) =>
+            valid.has(d.sessionId) &&
+            d.purpose === 'messages' &&
+            this.server.sockets.sockets.has(d.id),
+        )
         .map((d) => ({ accountId: d.accountId, socketId: d.id })),
     );
   }
@@ -287,24 +365,13 @@ export class MessengerGateway
       return;
     }
     try {
+      await this.stopActivity(socket, true);
       if (await this.presence.disconnect(data.accountId, socket.id)) {
         const accountId = data.accountId;
         const lastSeenAt = await this.messenger.recordLastSeen(accountId, new Date());
         // A reload or a short network drop is not "offline": look again after a moment.
         setTimeout(() => {
-          void this.presence
-            .online([accountId])
-            .then(async (online) => {
-              if (online.has(accountId)) return;
-              // Someone who shows neither state leaves no trace: the event itself would say when.
-              if (
-                lastSeenAt === null &&
-                (await this.messenger.profileOf(accountId))?.showOnline === false
-              )
-                return;
-              await this.announce(accountId, { online: false, lastSeenAt });
-            })
-            .catch(() => {});
+          void this.announce(accountId, { online: false, lastSeenAt }).catch(() => {});
         }, MessengerGateway.offlineGraceMs).unref();
       }
     } catch {
@@ -315,31 +382,107 @@ export class MessengerGateway
   /** Presence goes only to people who share a conversation and are not blocked either way. */
   private async announce(
     accountId: string,
-    state: { online: boolean; lastSeenAt: string | null },
+    state?: { online: boolean; lastSeenAt: string | null },
   ): Promise<void> {
-    if (state.online && (await this.messenger.profileOf(accountId))?.showOnline === false) return;
-    for (const contact of await this.messenger.contacts(accountId))
-      this.toAccount(contact, 'presence.changed', { accountId, ...state });
+    // Recheck after the grace period and contact lookup. A reconnect or a privacy
+    // change can invalidate the state captured at disconnect.
+    const contacts = await this.messenger.contacts(accountId);
+    const online = (await this.presence.online([accountId])).has(accountId);
+    if (state && online !== state.online) return;
+    const active = await this.access.activeAccounts([accountId, ...contacts]);
+    if (!active.has(accountId)) return;
+    await this.messenger.publishRealtime(
+      accountId,
+      contacts.filter((id) => active.has(id)),
+      null,
+      (contact, profile) => {
+        if (state?.online && !profile.showOnline) return;
+        const lastSeenAt =
+          !online &&
+          profile.showLastSeen &&
+          state?.lastSeenAt &&
+          profile.lastSeenAt?.getTime() === Date.parse(state.lastSeenAt)
+            ? state.lastSeenAt
+            : null;
+        if (state && !profile.showOnline && !lastSeenAt) return;
+        this.toAccount(contact, 'presence.changed', {
+          accountId,
+          online: online && profile.showOnline,
+          lastSeenAt,
+        });
+      },
+    );
   }
 
   toAccount(accountId: string, event: string, payload: unknown): void {
     this.server.to(`account:${accountId}`).emit(event, payload);
   }
 
+  /** The Redis adapter's publishing connection; absent without the adapter. */
+  private publisher(): Redis | undefined {
+    return (this.server.sockets.adapter as unknown as { pubClient?: Redis }).pubClient;
+  }
+
+  /** Outbox events wait in PostgreSQL until they can be published to every instance. */
+  ready(): boolean {
+    if (!this.server) return false;
+    const publisher = this.publisher();
+    return !publisher || publisher.status === 'ready';
+  }
+
   /**
-   * A block was added or removed (from the outbox relay): typing targets are cached per socket
-   * for 30 s, so drop them for both people, here and on every other instance, and the next
-   * typing event checks membership and blocks again.
+   * A reply to PING proves Redis took everything published before it on the same connection.
+   * It says nothing about another instance or a device receiving it.
    */
-  blockChanged(accountIds: readonly string[]): void {
-    void this.forgetTyping(accountIds);
-    // A block ends a call between the two people at once (MA-DEC-036).
-    void this.calls?.endBetween(accountIds).catch(() => {});
+  async confirm(): Promise<void> {
+    const publisher = this.publisher();
+    if (!publisher) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        publisher.ping(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Publish not confirmed')), 3_000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Cancel pending typing lookups on every instance. */
+  async blockChanged(accountIds: readonly string[], blocked: boolean): Promise<void> {
+    void this.forgetTyping(accountIds).catch(() => {});
     try {
       this.server.serverSideEmit(forgetTypingEvent, [...accountIds]);
     } catch {
       // A single instance without a cluster adapter has nobody else to tell.
     }
+    void this.refreshPairPresence(accountIds, blocked).catch(() => {});
+    // A block ends a call between the two people at once (MA-DEC-036). A failure reaches the
+    // relay, which keeps the event and tries again.
+    if (blocked) await this.calls?.endBetween(accountIds);
+  }
+
+  /**
+   * After a block neither person keeps showing the other as online: each is told what an
+   * offline contact would look like, so the event does not say who blocked. After an unblock
+   * the real state is announced again.
+   */
+  private async refreshPairPresence(
+    accountIds: readonly string[],
+    blocked: boolean,
+  ): Promise<void> {
+    const [a, b] = accountIds;
+    if (!a || !b) return;
+    if (!blocked) {
+      await Promise.all([this.announce(a), this.announce(b)]);
+      return;
+    }
+    if (!(await this.messenger.sharesConversation(a, b))) return;
+    const offline = { online: false, lastSeenAt: null };
+    this.toAccount(a, 'presence.changed', { accountId: b, ...offline });
+    this.toAccount(b, 'presence.changed', { accountId: a, ...offline });
   }
 
   /**
@@ -347,18 +490,13 @@ export class MessengerGateway
    * contacts get the online state they are now allowed to see.
    */
   privacyChanged(accountId: string): void {
-    void this.forgetTyping([accountId]);
+    void this.forgetTyping([accountId]).catch(() => {});
     try {
       this.server.serverSideEmit(forgetTypingEvent, [accountId]);
     } catch {
       // A single instance without a cluster adapter has nobody else to tell.
     }
-    void (async () => {
-      const profile = await this.messenger.profileOf(accountId);
-      const online =
-        profile?.showOnline !== false && (await this.presence.online([accountId])).has(accountId);
-      await this.announce(accountId, { online, lastSeenAt: null });
-    })().catch(() => {});
+    void this.announce(accountId).catch(() => {});
   }
 
   private async forgetTyping(accountIds: readonly string[]): Promise<void> {
@@ -366,7 +504,57 @@ export class MessengerGateway
     const sockets = await this.server
       .in(accountIds.map((id) => `account:${id}`))
       .local.fetchSockets();
-    for (const socket of sockets) (socket.data as Partial<SocketData>).targets?.clear();
+    await Promise.all(sockets.map((socket) => this.stopActivity(socket, false, accountIds)));
+  }
+
+  private async stopActivity(
+    socket: Pick<Socket, 'id' | 'data'>,
+    notify: boolean,
+    affected: readonly string[] = [],
+  ) {
+    const data = socket.data as SocketData;
+    data.targets?.clear();
+    if (!data.activity?.size) return;
+    const ids: string[] = [];
+    for (const [id, lease] of data.activity) {
+      if (affected.length > 1 && !affected.includes(lease.peer)) continue;
+      clearTimeout(lease.timer);
+      data.activity.delete(id);
+      ids.push(id);
+    }
+    await Promise.all(
+      ids.map(async (conversationId) => {
+        try {
+          await this.presence.coordinateTyping(
+            data.accountId,
+            conversationId,
+            socket.id,
+            async (change, current) => {
+              // An invalidation can wait behind a fresh start on this socket.
+              if (data.activity?.has(conversationId)) return;
+              if ((await change(false)) || !notify || !current()) return;
+              const target = await this.messenger.typingTarget(data.accountId, conversationId);
+              if (!target || !current()) return;
+              await this.messenger.publishRealtime(
+                data.accountId,
+                [target],
+                conversationId,
+                (recipient) => {
+                  if (current())
+                    this.toAccount(recipient, 'typing.changed', {
+                      accountId: data.accountId,
+                      conversationId,
+                      typing: false,
+                    });
+                },
+              );
+            },
+          );
+        } catch {
+          /* The Redis lease and recipient timer expire independently. */
+        }
+      }),
+    );
   }
 
   @SubscribeMessage('typing.start')
@@ -387,20 +575,63 @@ export class MessengerGateway
     if (now - data.typing.windowStart > 10_000) data.typing = { windowStart: now, count: 0 };
     if (++data.typing.count > 20) return;
     const { conversationId } = parsed.data;
-    let cached = data.targets.get(conversationId);
-    if (!cached || cached.until < now) {
-      cached = {
-        target: await this.messenger.typingTarget(data.accountId, conversationId),
-        until: now + 30_000,
-      };
-      data.targets.set(conversationId, cached);
+    const pending = Symbol();
+    data.targets.set(conversationId, pending);
+    const current = () =>
+      data.targets.get(conversationId) === pending &&
+      !socket.disconnected &&
+      Date.now() - now < 4000;
+    try {
+      const target = await this.messenger.typingTarget(data.accountId, conversationId);
+      if (!target || !current() || !data.sessionId) return;
+      await this.presence.coordinateTyping(
+        data.accountId,
+        conversationId,
+        socket.id,
+        async (change, owned) => {
+          if (!current()) return;
+          const any = await change(typing);
+          let accepted = false;
+          try {
+            if (!current() || !owned()) return;
+            const active = await this.access.activeAccounts([target]);
+            if (!active.has(target) || !current() || !owned()) return;
+            const valid = await this.access.validSessions([data.sessionId]);
+            if (!valid.has(data.sessionId) || !current() || !owned()) return;
+            await this.messenger.publishRealtime(
+              data.accountId,
+              [target],
+              conversationId,
+              (recipient) => {
+                if (!current() || !owned()) return;
+                const activity = (data.activity ??= new Map());
+                clearTimeout(activity.get(conversationId)?.timer);
+                activity.delete(conversationId);
+                if (typing) {
+                  const timer = setTimeout(() => activity.delete(conversationId), 6000);
+                  timer.unref();
+                  activity.set(conversationId, { peer: recipient, timer });
+                }
+                if (any === typing)
+                  this.toAccount(recipient, 'typing.changed', {
+                    conversationId,
+                    accountId: data.accountId,
+                    typing,
+                  });
+                accepted = true;
+              },
+            );
+          } finally {
+            // A denied or superseded start must not mask a different tab's stop.
+            if (typing && !accepted) await change(false);
+          }
+        },
+      );
+    } catch {
+      // No local fallback can establish an account-wide aggregate.
+    } finally {
+      if (data.targets.get(conversationId) === pending) data.targets.delete(conversationId);
     }
-    if (!cached.target) return;
-    this.toAccount(cached.target, 'typing.changed', {
-      conversationId,
-      accountId: data.accountId,
-      typing,
-    });
   }
 
   // ─── voice calls (MA-DEC-036) ───────────────────────────────────────────────────────────

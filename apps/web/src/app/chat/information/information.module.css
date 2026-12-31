@@ -137,8 +137,12 @@ dialog.drawer {
   color: var(--muted);
 }
 .categories button:hover,
-.actions button:hover {
+.actions button:hover:not(:disabled) {
   background: var(--glow);
+}
+.actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .categories button:focus-visible {
   outline-offset: -3px;

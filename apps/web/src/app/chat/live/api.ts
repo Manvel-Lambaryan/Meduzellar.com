@@ -102,7 +102,7 @@ export type ReplyView = {
   state: 'VISIBLE' | 'DELETED' | 'UNAVAILABLE';
   sequence: number | null;
   senderAccountId: string | null;
-  kind: 'text' | 'voice' | 'call' | 'media' | null;
+  kind: 'text' | 'voice' | 'call' | 'media' | 'post' | null;
   excerpt: string | null;
   /** The first attachment of a media message. */
   attachment: AttachmentView | null;
@@ -135,8 +135,10 @@ export type MessageView = {
   clientMessageId: string | null;
   state: 'VISIBLE' | 'DELETED';
   /** `voice` (MA-DEC-035): `text` is null and `voice` describes the recording. */
-  kind: 'text' | 'voice' | 'call' | 'media';
-  /** For `media` (MA-DEC-038) the caption, or null. */
+  kind: 'text' | 'voice' | 'call' | 'media' | 'post';
+  /** For `post`: which post was shared. Its content is asked from Feed by whoever reads it. */
+  post?: { id: string } | null;
+  /** For `media` (MA-DEC-038) the caption, or null; for `post` what was written with it. */
   text: string | null;
   voice: VoiceInfo | null;
   attachments: AttachmentView[];
@@ -166,6 +168,8 @@ export type ConversationView = {
   unread: number;
   lastMessage: MessageView | null;
   blockedByMe: boolean;
+  /** The viewer restricted this person's messages (not a block). */
+  restrictedByMe?: boolean;
   canSend: boolean;
   /** The viewer's own preferences (MA-DEC-037), the same on all their devices. */
   muted: boolean;

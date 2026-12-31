@@ -28,7 +28,19 @@ import {
   type ProfileView,
   type Result,
 } from './api';
+import { accessChanged } from '../../(app)/network/_sharing/api';
 import {
+  MessageVisibility,
+  ConversationScan,
+  Coalesced,
+  DeliveryBacklog,
+  advancesChanges,
+  pendingVisibility,
+  HistoryRecovery,
+  ConversationWrites,
+  changedPreferences,
+  sortConversations,
+  afterClear,
   mergeMessages,
   newestStored,
   oldestStored,
@@ -37,12 +49,16 @@ import {
   quoteOf,
   reacted,
   setStatus,
-  sortConversations,
+  reconcileList,
+  reconcileRow,
+  textSendResult,
   trimmed,
   updateKnown,
   upsertConversation,
   withMessage,
+  withPresence,
   withoutMessage,
+  withoutUnread,
   withoutPending,
   withReactions,
   withReceipt,
@@ -65,6 +81,7 @@ export type Phase = 'loading' | 'needs-profile' | 'ready' | 'unavailable' | 'err
 export type Connection = 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'unavailable';
 
 export type Thread = {
+  clearedSequence: number;
   entries: Entry[];
   status: 'loading' | 'ready' | 'missing' | 'error';
   hasMore: boolean;
@@ -153,6 +170,7 @@ type MessengerState = {
   clearHistory: (conversationId: string) => Promise<boolean>;
   saveDraft: (conversationId: string, text: string, replyToMessageId: string | null) => void;
   saveSettings: (change: Partial<PrivacySettings>) => Promise<boolean>;
+  visibility: MessageVisibility;
   searchMessages: (
     input: { q: string; conversationId?: string; cursor?: string },
     signal?: AbortSignal,
@@ -180,6 +198,7 @@ type MessengerState = {
   edit: (entry: Entry, text: string) => Promise<boolean>;
   remove: (entry: Entry, scope: 'me' | 'everyone') => Promise<boolean>;
   setBlocked: (conversation: ConversationView, blocked: boolean) => Promise<boolean>;
+  setRestricted: (conversation: ConversationView, restricted: boolean) => Promise<boolean>;
   report: (
     conversationId: string,
     reason: 'spam' | 'harassment' | 'other',
@@ -199,6 +218,7 @@ export function useMessenger(): MessengerState {
 export const socketPath = '/api/v1/messenger/socket';
 
 const emptyThread: Thread = {
+  clearedSequence: 0,
   entries: [],
   status: 'loading',
   hasMore: false,
@@ -231,7 +251,12 @@ export function MessengerProvider({
   const [phase, setPhase] = useState<Phase>('loading');
   const [profile, setProfile] = useState<ProfileView | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
-  const [conversations, setConversations] = useState<ConversationView[]>([]);
+  const [conversations, renderConversations] = useState<ConversationView[]>([]);
+  const [visibility] = useState(() => new MessageVisibility());
+  const readVisible = useCallback(
+    <T,>(path: string) => visibility.guard(call<T>(path)),
+    [visibility],
+  );
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const [typing, setTyping] = useState<Record<string, boolean>>({});
   const [attempt, setAttempt] = useState(0);
@@ -245,7 +270,11 @@ export function MessengerProvider({
   const activeRef = useRef<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const typingTimers = useRef(new Map<string, number>());
+  const manualRead = useRef(new Set<string>());
+  const [writes] = useState(() => new ConversationWrites());
+  const listVersion = useRef(0);
   const receiptsSent = useRef(new Map<string, { delivered: number; read: number }>());
+  const pendingText = useRef(new Set<string>());
   const retryable = useRef(new Set<string>());
   const meRef = useRef('');
   /** The newest sequence that was really on screen, per conversation. */
@@ -259,7 +288,21 @@ export function MessengerProvider({
   /** Drafts the server does not have yet. */
   const draftTimers = useRef(new Map<string, number>());
   const dirtyDrafts = useRef(new Map<string, { text: string; replyToMessageId: string | null }>());
-  conversationsRef.current = conversations;
+  // Socket events and HTTP callbacks can run in one React batch. Apply each
+  // change to the same current list before acknowledging the next event.
+  const setConversations = useCallback(
+    (change: (rows: ConversationView[]) => ConversationView[]) => {
+      conversationsRef.current = change(conversationsRef.current).map((row) => {
+        const lastMessage =
+          row.lastMessage && visibility.clean(row.lastMessage, row.clearedSequence);
+        return lastMessage === row.lastMessage ? row : { ...row, lastMessage };
+      });
+      renderConversations(
+        sortConversations(conversationsRef.current.map((row) => writes.project(row))),
+      );
+    },
+    [visibility, writes],
+  );
   threadsRef.current = threads;
   meRef.current = profile?.accountId ?? '';
 
@@ -268,6 +311,21 @@ export function MessengerProvider({
     forgetHomeAnimation();
     router.replace('/login');
   }, [router]);
+  /** The session cookie is shared by every tab: another account may have signed in here since
+   * this one was opened. Everything on screen is then dropped by loading the page again.
+   * False also when it cannot be checked, so nothing queued is sent on a guess. */
+  const sameViewer = useCallback(async () => {
+    const me = meRef.current;
+    if (!me) return true;
+    const result = await call<{ profile: ProfileView | null }>('messenger/profile');
+    if (!result.ok) {
+      if (result.status === 401) signedOut();
+      return false;
+    }
+    if (result.data.profile?.accountId === me) return true;
+    window.location.reload();
+    return false;
+  }, [signedOut]);
   const [uploads] = useState(() => new UploadManager(signedOut));
   // Files already sent go on after leaving the chats; what was only chosen does not.
   useEffect(() => () => uploads.removeUnsent(), [uploads]);
@@ -283,27 +341,105 @@ export function MessengerProvider({
       setConversations((list) =>
         list.map((conversation) => (conversation.id === id ? change(conversation) : conversation)),
       ),
-    [],
+    [setConversations],
   );
 
   const updateThread = useCallback(
     (id: string, change: (thread: Thread) => Thread) =>
-      setThreads((all) => ({ ...all, [id]: change(all[id] ?? emptyThread) })),
-    [],
+      setThreads((all) => {
+        const before = all[id] ?? emptyThread;
+        const next = change(before);
+        const clearedSequence = Math.max(before.clearedSequence, next.clearedSequence);
+        return {
+          ...all,
+          [id]: {
+            ...next,
+            clearedSequence,
+            entries: visibility.filter(afterClear(next.entries, clearedSequence), clearedSequence),
+          },
+        };
+      }),
+    [visibility],
   );
 
   /** A conversation from the server; a draft still being typed here is not overwritten. */
-  const received = useCallback((conversation: ConversationView) => {
-    setConversations((list) => {
-      const current = list.find((item) => item.id === conversation.id);
-      return upsertConversation(
-        list,
-        current && dirtyDrafts.current.has(conversation.id)
-          ? { ...conversation, draft: current.draft }
-          : conversation,
+  const received = useCallback(
+    (conversation: ConversationView, before?: ConversationView, authoritative = false) => {
+      setConversations((list) => {
+        const current = list.find((item) => item.id === conversation.id);
+        return upsertConversation(
+          list,
+          current
+            ? reconcileRow(
+                current,
+                !authoritative && visibility.generation
+                  ? { ...conversation, lastMessage: current.lastMessage }
+                  : conversation,
+                dirtyDrafts.current.has(conversation.id),
+                before,
+                authoritative,
+              )
+            : conversation,
+        );
+      });
+    },
+    [setConversations, visibility],
+  );
+
+  const refreshConversation = useCallback(
+    async (conversationId: string) => {
+      // Fence older preference reads, including requests spanning an A → B → A change.
+      conversationsRef.current = conversationsRef.current.map((row) =>
+        row.id === conversationId ? changedPreferences(row) : row,
       );
-    });
-  }, []);
+      const before = conversationsRef.current.find((row) => row.id === conversationId);
+      const result = await readVisible<{ conversation: ConversationView }>(
+        `conversations/${conversationId}`,
+      );
+      if (result.ok) {
+        received(result.data.conversation, before, true);
+        return conversationsRef.current.find((row) => row.id === conversationId) ?? null;
+      }
+      return null;
+    },
+    [received, readVisible],
+  );
+
+  const reconcileReceipt = useCallback(
+    (id: string, receipt: Parameters<typeof withReceipt>[2]) => {
+      const row = conversationsRef.current.find((item) => item.id === id);
+      if (
+        row &&
+        receipt.accountId === meRef.current &&
+        receipt.read > row.read &&
+        receipt.read < row.lastSequence
+      )
+        void refreshConversation(id);
+    },
+    [refreshConversation],
+  );
+
+  const removeContent = useCallback(
+    (id: string, ids: string[], kind: 'hidden' | 'deleted') => {
+      for (const key of ids) visibility.remember(key, kind);
+      const removed = new Set(ids);
+      updateConversation(id, (row) => withoutUnread(row, removed));
+      updateThread(id, (thread) => thread);
+      setPins((all) => ({
+        ...all,
+        [id]: (all[id] ?? [])
+          .filter((pin) => !removed.has(pin.message.id))
+          .map((pin) => ({ ...pin, message: visibility.clean(pin.message)! })),
+      }));
+    },
+    [visibility, updateConversation, updateThread],
+  );
+
+  const writeConversation = useCallback(
+    <T,>(id: string, change: Preferences, operation: () => Promise<T>) =>
+      writes.enqueue(id, change, operation, () => updateConversation(id, changedPreferences)),
+    [writes, updateConversation],
+  );
 
   /** Tells the server how far this viewer got: delivered always, read only when looking. */
   const acknowledge = useCallback(
@@ -312,6 +448,7 @@ export function MessengerProvider({
       if (!conversation) return;
       const looking =
         activeRef.current === conversationId &&
+        !writes.marking(conversationId) &&
         typeof document !== 'undefined' &&
         document.visibilityState === 'visible';
       const sent = receiptsSent.current.get(conversationId) ?? { delivered: 0, read: 0 };
@@ -322,134 +459,275 @@ export function MessengerProvider({
         : 0;
       const body: { delivered?: number; read?: number } = {};
       if (delivered > Math.max(conversation.delivered, sent.delivered)) body.delivered = delivered;
-      if (read > Math.max(conversation.read, sent.read) || (read > 0 && conversation.markedUnread))
+      if (
+        read > Math.max(conversation.read, sent.read) ||
+        (read > 0 && conversation.markedUnread && manualRead.current.has(conversationId))
+      )
         body.read = read;
       if (body.delivered === undefined && body.read === undefined) return;
       receiptsSent.current.set(conversationId, {
         delivered: Math.max(sent.delivered, body.delivered ?? 0),
         read: Math.max(sent.read, body.read ?? 0),
       });
-      // Not asked twice while the answer is on its way.
-      if (conversation.markedUnread && body.read !== undefined)
-        conversationsRef.current = conversationsRef.current.map((item) =>
-          item.id === conversationId ? { ...item, markedUnread: false } : item,
-        );
-      void call<{ delivered: number; read: number; unread?: number }>(
-        `conversations/${conversationId}/receipts`,
-        {
-          body,
+      if (body.read !== undefined) manualRead.current.delete(conversationId);
+      void writes.enqueue(
+        conversationId,
+        {},
+        async () => {
+          const result = await call<{ delivered: number; read: number; unread?: number }>(
+            `conversations/${conversationId}/receipts`,
+            {
+              body,
+            },
+          );
+          if (result.ok) {
+            updateConversation(conversationId, (current) => {
+              const next = withReceipt(current, meRef.current, {
+                accountId: meRef.current,
+                ...result.data,
+              });
+              return body.read === undefined
+                ? next
+                : changedPreferences({ ...next, markedUnread: false });
+            });
+            // A delivery response may also report a read from another device.
+            const latest = conversationsRef.current.find((row) => row.id === conversationId);
+            if (
+              (body.read !== undefined && conversation.markedUnread) ||
+              (latest &&
+                result.data.read > conversation.read &&
+                result.data.read < latest.lastSequence)
+            )
+              void refreshConversation(conversationId);
+          } else {
+            receiptsSent.current.delete(conversationId);
+            if (
+              body.read !== undefined &&
+              conversation.markedUnread &&
+              activeRef.current === conversationId
+            )
+              manualRead.current.add(conversationId);
+          }
         },
-      ).then((result) => {
-        if (result.ok)
-          updateConversation(conversationId, (current) => ({
-            ...withReceipt(current, meRef.current, { accountId: meRef.current, ...result.data }),
-            ...(body.read !== undefined ? { markedUnread: false } : {}),
-          }));
-        else receiptsSent.current.delete(conversationId);
-      });
-    },
-    [updateConversation],
-  );
-
-  const refreshConversation = useCallback(
-    async (conversationId: string) => {
-      const result = await call<{ conversation: ConversationView }>(
-        `conversations/${conversationId}`,
+        () => {},
       );
-      if (result.ok) {
-        received(result.data.conversation);
-        return result.data.conversation;
-      }
-      return null;
     },
-    [received],
+    [updateConversation, refreshConversation, writes],
   );
 
-  const loadPins = useCallback(async (conversationId: string) => {
-    const result = await call<{ items: PinView[] }>(`conversations/${conversationId}/pins`);
-    if (result.ok) setPins((all) => ({ ...all, [conversationId]: result.data.items }));
+  const loadPins = useCallback(
+    async (conversationId: string) => {
+      const result = await readVisible<{ items: PinView[] }>(
+        `conversations/${conversationId}/pins`,
+      );
+      if (result.ok)
+        setPins((all) => ({
+          ...all,
+          [conversationId]: result.data.items.flatMap((pin) => {
+            const message = visibility.clean(
+              pin.message,
+              conversationsRef.current.find((row) => row.id === conversationId)?.clearedSequence,
+            );
+            return message?.state === 'VISIBLE' ? [{ ...pin, message }] : [];
+          }),
+        }));
+    },
+    [visibility, readVisible],
+  );
+
+  const confirmTexts = useCallback((messages: MessageView[]) => {
+    for (const message of messages) {
+      if (!message.mine || message.kind !== 'text' || !message.clientMessageId) continue;
+      const id = pendingId(message.clientMessageId);
+      pendingText.current.delete(id);
+      retryable.current.delete(id);
+    }
   }, []);
 
+  const [backlog] = useState(() => new DeliveryBacklog());
+  const deliveryTimer = useRef<number | undefined>(undefined);
+  const cancelDeliveries = useCallback(() => {
+    window.clearTimeout(deliveryTimer.current);
+    deliveryTimer.current = undefined;
+    backlog.clear();
+  }, [backlog]);
+  useEffect(() => cancelDeliveries, [cancelDeliveries]);
+  const scheduleDeliveries = useCallback(
+    (rows: ConversationView[]) => {
+      if (!socketRef.current?.connected) return;
+      backlog.include(rows);
+      if (deliveryTimer.current !== undefined) return;
+      const drain = () => {
+        deliveryTimer.current = undefined;
+        if (!socketRef.current?.connected) return;
+        const id = backlog.take();
+        if (id === undefined) return;
+        acknowledge(id);
+        // Reserve half of the 240/minute receipt allowance for live traffic.
+        deliveryTimer.current = window.setTimeout(drain, 500);
+      };
+      drain();
+    },
+    [acknowledge, backlog],
+  );
+
+  const scanning = useRef(false);
+  const continuation = useRef<number | undefined>(undefined);
+  const cancelScan = useCallback(() => {
+    listVersion.current++;
+    scanning.current = false;
+    window.clearTimeout(continuation.current);
+  }, []);
+  useEffect(() => cancelScan, [cancelScan]);
+
   const loadList = useCallback(async (): Promise<boolean> => {
-    const all: ConversationView[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < 10; page++) {
-      const result: Result<{ items: ConversationView[]; nextCursor: string | null }> = await call(
-        `conversations${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+    cancelScan();
+    const generation = visibility.generation;
+    const version = listVersion.current;
+    const current = () => version === listVersion.current && generation === visibility.generation;
+    const initial = conversationsRef.current.map(changedPreferences);
+    conversationsRef.current = initial;
+    const scan = new ConversationScan();
+    scanning.current = true;
+    let retried = false;
+    const next = async (): Promise<boolean> => {
+      const batch = await scan.batch(
+        (cursor) =>
+          call<{ items: ConversationView[]; nextCursor: string | null }>(
+            `conversations${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+          ),
+        current,
       );
-      if (!result.ok) {
-        if (result.status === 401) signedOut();
+      if (!current() || batch.status === 'cancelled') {
+        if (version === listVersion.current) scanning.current = false;
         return false;
       }
-      all.push(...result.data.items);
-      cursor = result.data.nextCursor;
-      if (!cursor) break;
-    }
-    setConversations((current) =>
-      sortConversations(
-        all.map((item) =>
-          dirtyDrafts.current.has(item.id)
-            ? { ...item, draft: current.find((known) => known.id === item.id)?.draft ?? null }
-            : item,
-        ),
-      ),
-    );
-    return true;
-  }, [signedOut]);
+      if (batch.code === 401) {
+        scanning.current = false;
+        signedOut();
+        return false;
+      }
+      for (const conversation of batch.items) {
+        const thread = threadsRef.current[conversation.id];
+        if (thread && conversation.clearedSequence > thread.clearedSequence)
+          updateThread(conversation.id, (row) => clearedThread(row, conversation));
+      }
+      if (batch.items.length || batch.status === 'complete') {
+        const dirty = new Set(dirtyDrafts.current.keys());
+        setConversations((rows) =>
+          reconcileList(initial, rows, batch.items, dirty, batch.status === 'complete', scan.seen),
+        );
+        scheduleDeliveries(batch.items);
+      }
+      const retry =
+        batch.status === 'failed' && !retried && (batch.code === 0 || batch.code >= 500);
+      if (batch.status === 'more' || retry) {
+        if (retry) retried = true;
+        if (!scan.seen.size) {
+          await pause(1000);
+          return current() ? next() : false;
+        }
+        // A separate task for each ten-page budget. New refreshes cancel this walk.
+        continuation.current = window.setTimeout(() => {
+          if (current()) void next();
+          else if (version === listVersion.current) scanning.current = false;
+        }, 1000);
+      } else scanning.current = false;
+      return batch.status === 'complete' || scan.seen.size > 0;
+    };
+    return next();
+  }, [cancelScan, setConversations, signedOut, updateThread, visibility, scheduleDeliveries]);
 
+  const checkpoints = useRef(new Map<string, { window: number; history: HistoryRecovery }>());
+  const [recovering] = useState(() => new Coalesced());
   /**
    * Everything after the newest stored message, then every edit, deletion and reaction since
    * the last answer: used on open and after every reconnect.
    */
-  const catchUp = useCallback(
+  const recoverThread = useCallback(
     async (conversationId: string) => {
+      const original = threadsRef.current[conversationId];
+      if (!original || original.status !== 'ready') return;
+      const sameWindow = () => threadsRef.current[conversationId]?.window === original.window;
       const apply = (change: (thread: Thread) => Thread) => {
         const next = change(threadsRef.current[conversationId] ?? emptyThread);
         threadsRef.current = { ...threadsRef.current, [conversationId]: next };
         updateThread(conversationId, change);
       };
-      // Fixed at the start: a message arriving meanwhile must not hide the ones before it.
-      let after = newestStored(threadsRef.current[conversationId]?.entries ?? []);
-      for (let page = 0; page < 20; page++) {
-        const thread = threadsRef.current[conversationId];
-        if (!thread || thread.hasNewer) break;
-        const result = await call<HistoryPage>(
-          `conversations/${conversationId}/messages?after=${after}&limit=100`,
+      if (!original.hasNewer) {
+        let checkpoint = checkpoints.current.get(conversationId);
+        if (!checkpoint || checkpoint.window !== original.window) {
+          checkpoint = {
+            window: original.window,
+            history: new HistoryRecovery(
+              Math.max(original.clearedSequence, newestStored(original.entries)),
+            ),
+          };
+          checkpoints.current.set(conversationId, checkpoint);
+        }
+        const result = await checkpoint.history.batch(
+          (after) =>
+            readVisible<HistoryPage>(
+              `conversations/${conversationId}/messages?after=${after}&limit=100`,
+            ),
+          (items) => {
+            if (!items.length) return;
+            confirmTexts(items);
+            apply((current) => {
+              if (current.hasNewer || current.window !== original.window) return current;
+              const { entries, dropped } = trimmed(mergeMessages(current.entries, items), 'oldest');
+              return { ...current, entries, hasMore: current.hasMore || dropped };
+            });
+          },
+          () => sameWindow() && !threadsRef.current[conversationId]?.hasNewer,
         );
-        if (!result.ok) return;
-        apply((current) => {
-          if (current.hasNewer || current.window !== thread.window) return current;
-          const { entries, dropped } = trimmed(
-            mergeMessages(current.entries, result.data.items),
-            'oldest',
-          );
-          return { ...current, entries, hasMore: current.hasMore || dropped };
-        });
-        after = result.data.items.at(-1)?.sequence ?? after;
-        if (!result.data.hasMore) break;
+        // A live message may have arrived after the final page was selected.
+        // Keep the checkpoint until a history read actually covers that jump.
+        if (
+          result === 'complete' &&
+          newestStored(threadsRef.current[conversationId]?.entries ?? []) <=
+            checkpoint.history.after
+        )
+          checkpoints.current.delete(conversationId);
       }
+      if (!sameWindow()) return;
       for (let page = 0; page < 20; page++) {
         const cursor = threadsRef.current[conversationId]?.changeCursor;
         if (!cursor) return;
-        const result = await call<{
+        const result = await readVisible<{
           items: MessageView[];
           hiddenIds: string[];
           cursor: string;
           hasMore: boolean;
         }>(`conversations/${conversationId}/changes?cursor=${cursor}`);
+        if (!sameWindow() || threadsRef.current[conversationId]?.changeCursor !== cursor) return;
         if (!result.ok) return;
+        const advances = advancesChanges(cursor, result.data.cursor, result.data.hasMore);
+        if (result.data.hiddenIds.length) {
+          removeContent(conversationId, result.data.hiddenIds, 'hidden');
+          mediaChanged(conversationId);
+        }
+        const deleted = result.data.items
+          .filter((item) => item.state === 'DELETED')
+          .map((item) => item.id);
+        if (deleted.length) removeContent(conversationId, deleted, 'deleted');
         const hidden = new Set(result.data.hiddenIds);
         apply((current) => ({
           ...current,
-          changeCursor: result.data.cursor,
+          changeCursor: advances ? result.data.cursor : cursor,
           entries: updateKnown(current.entries, result.data.items).filter(
             (entry) => !hidden.has(entry.id),
           ),
         }));
-        if (!result.data.hasMore) return;
+        if (!result.data.hasMore || !advances) return;
       }
     },
-    [updateThread],
+    [confirmTexts, updateThread, removeContent, readVisible, mediaChanged],
+  );
+
+  const catchUp = useCallback(
+    (id: string) => recovering.run(id, () => recoverThread(id)),
+    [recovering, recoverThread],
   );
 
   /**
@@ -459,6 +737,7 @@ export function MessengerProvider({
    */
   const addNewest = useCallback(
     (conversationId: string, messages: MessageView[]) => {
+      confirmTexts(messages);
       const open = threadsRef.current[conversationId];
       const first = messages[0];
       if (messages.some((message) => message.kind === 'media' || message.kind === 'voice'))
@@ -477,7 +756,7 @@ export function MessengerProvider({
             : withoutPending(thread.entries, messages),
       }));
     },
-    [catchUp, mediaChanged, updateThread],
+    [catchUp, confirmTexts, mediaChanged, updateThread],
   );
 
   const deliver = useCallback(
@@ -495,7 +774,8 @@ export function MessengerProvider({
           entries: setStatus(thread.entries, id, status),
         }));
       for (let attempt = 0; ; attempt++) {
-        const result = await call<{ message: MessageView }>(
+        if (!media && !pendingText.current.has(id)) return;
+        const response = await call<{ message: MessageView }>(
           `conversations/${conversationId}/${media ? 'media-messages' : 'messages'}`,
           {
             body: {
@@ -505,6 +785,10 @@ export function MessengerProvider({
             },
           },
         );
+        const result = media
+          ? response
+          : textSendResult(response, conversationId, clientMessageId, !pendingText.current.has(id));
+        if (!result) return;
         if (result.ok) {
           const message = result.data.message;
           addNewest(conversationId, [message]);
@@ -564,6 +848,10 @@ export function MessengerProvider({
       again = false,
     ) => {
       const id = pendingId(clientMessageId);
+      if ('text' in content) {
+        if (pendingText.current.has(id)) return queues.current.get(conversationId);
+        pendingText.current.add(id);
+      }
       retryable.current.delete(id);
       updateThread(conversationId, (thread) => ({
         ...thread,
@@ -571,7 +859,9 @@ export function MessengerProvider({
       }));
       const before = queues.current.get(conversationId) ?? Promise.resolve();
       const next = before.then(() =>
-        deliver(conversationId, clientMessageId, content, replyToMessageId),
+        deliver(conversationId, clientMessageId, content, replyToMessageId).finally(() => {
+          pendingText.current.delete(id);
+        }),
       );
       queues.current.set(conversationId, next);
       return next;
@@ -705,17 +995,39 @@ export function MessengerProvider({
     });
     socketRef.current = socket;
     setConnection('connecting');
+    const clearTyping = (id: string) => {
+      window.clearTimeout(typingTimers.current.get(id));
+      typingTimers.current.delete(id);
+      setTyping((all) => (all[id] ? { ...all, [id]: false } : all));
+    };
+    const disconnected = () => {
+      cancelScan();
+      cancelDeliveries();
+      for (const timer of typingTimers.current.values()) window.clearTimeout(timer);
+      typingTimers.current.clear();
+      setTyping({});
+      setConversations((list) =>
+        list.map((row) => ({
+          ...row,
+          peer: { ...row.peer, online: false, lastSeenAt: null },
+        })),
+      );
+    };
 
     /** Asks for everything this screen may have missed and sends what is waiting. */
+    let resumeVersion = 0;
     const resume = async () => {
+      const version = ++resumeVersion;
       setConnection('connected');
-      await loadList();
-      await Promise.all(
-        Object.keys(threadsRef.current).map((id) =>
-          threadsRef.current[id]?.status === 'ready' ? catchUp(id) : null,
-        ),
-      );
-      for (const conversation of conversationsRef.current) acknowledge(conversation.id);
+      if (!(await sameViewer()) || stopped || version !== resumeVersion) return;
+      // Whatever was revoked while disconnected, previews ask again.
+      window.dispatchEvent(new Event(accessChanged));
+      const active = activeRef.current;
+      await Promise.all([loadList(), active ? catchUp(active) : null]);
+      if (stopped || !socket.connected || version !== resumeVersion) return;
+      // Avoid a burst of history requests for every previously opened chat.
+      // Inactive windows reconcile lazily on open.
+      if (activeRef.current) acknowledge(activeRef.current);
       if (activeRef.current) void loadPins(activeRef.current);
       for (const conversationId of dirtyDrafts.current.keys()) void flushDraft(conversationId);
       // Sends that failed while offline go again with the same clientMessageId (no duplicates).
@@ -727,6 +1039,7 @@ export function MessengerProvider({
 
     socket.on('disconnect', (reason) => {
       if (stopped) return;
+      disconnected();
       setConnection(navigator.onLine ? 'reconnecting' : 'offline');
       // The server closed it (ticket refused or session ended): check before trying again.
       if (reason === 'io server disconnect')
@@ -745,33 +1058,48 @@ export function MessengerProvider({
       });
     });
 
-    socket.on('conversation.created', ({ conversation }: { conversation: ConversationView }) =>
-      setConversations((list) =>
-        list.some((item) => item.id === conversation.id)
-          ? list
-          : upsertConversation(list, conversation),
-      ),
-    );
-
-    socket.on('message.created', ({ message }: { message: MessageView }) => {
-      const id = message.conversationId;
-      addNewest(id, [message]);
-      const known = conversationsRef.current.find((item) => item.id === id);
-      if (!known) {
-        void refreshConversation(id).then(() => acknowledge(id));
-        return;
-      }
-      const next = withMessage(known, message, message.sequence > known.lastSequence);
-      conversationsRef.current = upsertConversation(conversationsRef.current, next);
-      setConversations(conversationsRef.current);
-      if (!message.mine) {
-        setTyping((all) => ({ ...all, [id]: false }));
-        acknowledge(id);
-      }
+    socket.on('conversation.created', ({ conversation }: { conversation: ConversationView }) => {
+      void refreshConversation(conversation.id);
     });
+
+    const checkedMessage =
+      (apply: (event: { message: MessageView }) => void) =>
+      ({ message }: { message: MessageView }) => {
+        if (!visibility.generation || message.state === 'DELETED') return apply({ message });
+        void readVisible<HistoryPage>(
+          `conversations/${message.conversationId}/messages?around=${message.sequence}&limit=${pageSize}`,
+        ).then((result) => {
+          if (!result.ok || stopped) return;
+          const current = result.data.items.find((item) => item.id === message.id);
+          if (current) apply({ message: current });
+        });
+      };
+    socket.on(
+      'message.created',
+      checkedMessage(({ message }) => {
+        const id = message.conversationId;
+        if (visibility.hidden(message.id)) return;
+        if (message.state === 'DELETED') removeContent(id, [message.id], 'deleted');
+        message = visibility.clean(message)!;
+        addNewest(id, [message]);
+        // Only the aggregate typing event or its timeout ends another tab’s activity.
+        const known = conversationsRef.current.find((item) => item.id === id);
+        if (!known) {
+          void refreshConversation(id).then(() => acknowledge(id));
+          return;
+        }
+        const next = withMessage(known, message, message.sequence > known.lastSequence);
+        setConversations((list) => upsertConversation(list, next));
+        if (!message.mine) acknowledge(id);
+        if (message.sequence > known.lastSequence + 1) void refreshConversation(id);
+      }),
+    );
 
     const changed = ({ message }: { message: MessageView }) => {
       const id = message.conversationId;
+      if (visibility.hidden(message.id)) return;
+      if (message.state === 'DELETED') removeContent(id, [message.id], 'deleted');
+      message = visibility.clean(message)!;
       // A deleted message no longer says what it held.
       if (message.state === 'DELETED' || message.kind === 'media') mediaChanged(id);
       if (threadsRef.current[id])
@@ -800,34 +1128,19 @@ export function MessengerProvider({
         void refreshConversation(id);
       updateConversation(id, (conversation) =>
         conversation.lastMessage?.id === message.id
-          ? { ...conversation, lastMessage: message }
+          ? withMessage(conversation, message, false)
           : conversation,
       );
     };
-    socket.on('message.updated', changed);
+    socket.on('message.updated', checkedMessage(changed));
     socket.on('message.deleted', changed);
 
     socket.on(
       'message.hidden',
       ({ conversationId, messageId }: { conversationId: string; messageId: string }) => {
         mediaChanged(conversationId);
-        updateThread(conversationId, (thread) => ({
-          ...thread,
-          entries: withoutMessage(thread.entries, messageId),
-        }));
-        setPins((all) =>
-          all[conversationId]
-            ? {
-                ...all,
-                [conversationId]: all[conversationId].filter(
-                  (item) => item.message.id !== messageId,
-                ),
-              }
-            : all,
-        );
-        const conversation = conversationsRef.current.find((item) => item.id === conversationId);
-        if (conversation?.lastMessage?.id === messageId || conversation?.unread)
-          void refreshConversation(conversationId);
+        removeContent(conversationId, [messageId], 'hidden');
+        void refreshConversation(conversationId);
       },
     );
 
@@ -861,8 +1174,11 @@ export function MessengerProvider({
 
     // Preferences, drafts and "clear history" from another tab or device.
     socket.on('conversation.updated', ({ conversation }: { conversation: ConversationView }) => {
-      received(conversation);
       const before = conversationsRef.current.find((item) => item.id === conversation.id);
+      if (!conversation.canSend) clearTyping(conversation.id);
+      if (before) received(conversation);
+      // Socket snapshots have no preference revision. Read current owner state.
+      void refreshConversation(conversation.id);
       if (conversation.clearedSequence !== before?.clearedSequence) mediaChanged(conversation.id);
       if (conversation.clearedSequence && threadsRef.current[conversation.id])
         updateThread(conversation.id, (thread) => clearedThread(thread, conversation));
@@ -880,59 +1196,76 @@ export function MessengerProvider({
         delivered: number;
         read: number;
         unread?: number;
-      }) =>
-        updateConversation(receipt.conversationId, (conversation) => ({
-          ...withReceipt(conversation, meRef.current, receipt),
-          // Reading anywhere takes the manual mark away everywhere.
-          ...(receipt.accountId === meRef.current && receipt.read > conversation.read
-            ? { markedUnread: false }
-            : {}),
-        })),
+      }) => {
+        reconcileReceipt(receipt.conversationId, receipt);
+        updateConversation(receipt.conversationId, (conversation) =>
+          withReceipt(conversation, meRef.current, receipt),
+        );
+      },
     );
 
     socket.on(
       'presence.changed',
-      (state: { accountId: string; online: boolean; lastSeenAt: string | null }) =>
-        setConversations((list) =>
-          list.map((conversation) =>
-            conversation.peer.accountId === state.accountId
-              ? {
-                  ...conversation,
-                  peer: {
-                    ...conversation.peer,
-                    online: state.online,
-                    lastSeenAt: state.lastSeenAt ?? conversation.peer.lastSeenAt,
-                  },
-                }
-              : conversation,
-          ),
-        ),
+      (state: { accountId: string; online: boolean; lastSeenAt: string | null }) => {
+        if (!socket.connected) return;
+        // Events have no privacy version. Revoke immediately and grant only from a fresh read.
+        // A closed conversation is read again too: presence announced after an unblock is all
+        // the person who was blocked hears, and the composer has to come back for them.
+        for (const row of conversationsRef.current) {
+          if (row.peer.accountId !== state.accountId) continue;
+          if (row.canSend)
+            updateConversation(row.id, (current) =>
+              withPresence(current, {
+                accountId: state.accountId,
+                online: false,
+                lastSeenAt: null,
+              }),
+            );
+          void refreshConversation(row.id);
+        }
+      },
     );
 
     socket.on(
       'typing.changed',
       (state: { conversationId: string; accountId: string; typing: boolean }) => {
+        const id = state.conversationId;
+        const row = conversationsRef.current.find((item) => item.id === id);
+        if (!socket.connected || !row || row.peer.accountId !== state.accountId) return;
+        if (!state.typing || !row.canSend || row.blockedByMe) return clearTyping(id);
         const timers = typingTimers.current;
-        window.clearTimeout(timers.get(state.conversationId));
-        setTyping((all) => ({ ...all, [state.conversationId]: state.typing }));
-        // A lost "stop" never leaves the indicator on: it expires by itself.
-        if (state.typing)
-          timers.set(
-            state.conversationId,
-            window.setTimeout(
-              () => setTyping((all) => ({ ...all, [state.conversationId]: false })),
-              6000,
-            ),
-          );
+        window.clearTimeout(timers.get(id));
+        setTyping((all) => (all[id] ? all : { ...all, [id]: true }));
+        timers.set(
+          id,
+          window.setTimeout(() => clearTyping(id), 6000),
+        );
       },
     );
 
-    socket.on('block.changed', ({ accountId }: { accountId: string }) => {
-      for (const conversation of conversationsRef.current)
-        if (conversation.peer.accountId === accountId) void refreshConversation(conversation.id);
-    });
+    socket.on(
+      'block.changed',
+      ({ accountId, blocked }: { accountId: string; blocked: boolean }) => {
+        window.dispatchEvent(new Event(accessChanged));
+        for (const conversation of conversationsRef.current) {
+          if (conversation.peer.accountId !== accountId) continue;
+          clearTyping(conversation.id);
+          if (blocked)
+            updateConversation(conversation.id, (row) => ({
+              ...row,
+              blockedByMe: true,
+              canSend: false,
+              peer: { ...row.peer, online: false, lastSeenAt: null },
+            }));
+          void refreshConversation(conversation.id);
+        }
+      },
+    );
 
-    const offline = () => setConnection('offline');
+    const offline = () => {
+      disconnected();
+      setConnection('offline');
+    };
     const online = () => {
       // The socket can outlive a short interruption, but requests made meanwhile failed.
       if (socket.connected) return void resume();
@@ -945,6 +1278,9 @@ export function MessengerProvider({
 
     return () => {
       stopped = true;
+      resumeVersion++;
+      cancelScan();
+      cancelDeliveries();
       window.removeEventListener('offline', offline);
       window.removeEventListener('online', online);
       for (const timer of timers.values()) window.clearTimeout(timer);
@@ -956,34 +1292,99 @@ export function MessengerProvider({
     acknowledge,
     addNewest,
     catchUp,
+    cancelScan,
+    cancelDeliveries,
     flushDraft,
     loadList,
     loadPins,
     mediaChanged,
     phase,
     realtimeOrigin,
+    readVisible,
+    visibility,
+    removeContent,
+    reconcileReceipt,
     received,
     refreshConversation,
     resend,
+    sameViewer,
+    setConversations,
     signedOut,
     updateConversation,
     updateThread,
     uploads,
   ]);
 
-  // Coming back to the tab marks what is on screen as seen.
+  // Returning to this tab: make sure it still belongs to the account it shows.
   useEffect(() => {
+    if (phase !== 'ready') return;
+    const check = () => {
+      if (document.visibilityState === 'visible') void sameViewer();
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [phase, sameViewer]);
+
+  // A successful socket connection does not imply every notification arrived.
+  // One foreground reconciliation at a time, with a cooldown on tab switches.
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    let busy = false,
+      stopped = false,
+      last = 0,
+      timer = 0;
+    // Under a minute from one reconciliation to the next, walk time included. Changes to
+    // conversations far down the list have no cheaper way back if their event was lost.
+    const period = 55_000;
+    const arm = (ms: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void recover(), ms);
+    };
+    const recover = async () => {
+      // A run in progress arms the next one itself.
+      if (stopped || busy) return;
+      const since = Date.now() - last;
+      // The cooldown must not push the next one a whole period further away.
+      if (since < 15_000) return arm(period - since);
+      if (!navigator.onLine || document.visibilityState !== 'visible') return arm(period);
+      busy = true;
+      last = Date.now();
+      try {
+        if (!(await sameViewer()) || stopped) return;
+        const id = activeRef.current;
+        await Promise.all([
+          scanning.current ? null : loadList(),
+          id ? catchUp(id) : null,
+          id ? loadPins(id) : null,
+        ]);
+        if (!stopped && id && activeRef.current === id) acknowledge(id);
+      } finally {
+        busy = false;
+        if (!stopped) arm(Math.max(1000, last + period - Date.now()));
+      }
+    };
     const visible = () => {
       if (document.visibilityState === 'visible' && activeRef.current)
         acknowledge(activeRef.current);
+      void recover();
     };
+    arm(period);
     document.addEventListener('visibilitychange', visible);
-    return () => document.removeEventListener('visibilitychange', visible);
-  }, [acknowledge]);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [phase, acknowledge, catchUp, loadList, loadPins, sameViewer]);
 
   /** Replaces the window with one page from the server; unsent messages stay. */
   const showPage = useCallback(
     (conversationId: string, page: HistoryPage, openedAt: number | null) => {
+      confirmTexts(page.items);
       const shown = (windows.current += 1);
       const change = (thread: Thread): Thread => ({
         ...thread,
@@ -1006,7 +1407,7 @@ export function MessengerProvider({
       };
       updateThread(conversationId, change);
     },
-    [updateThread],
+    [confirmTexts, updateThread],
   );
 
   const load = useCallback(
@@ -1025,6 +1426,7 @@ export function MessengerProvider({
       }
       updateThread(conversationId, (current) => ({
         ...emptyThread,
+        clearedSequence: known?.clearedSequence ?? 0,
         entries: current.entries.filter((entry) => entry.status !== 'stored'),
       }));
       void (async () => {
@@ -1033,9 +1435,11 @@ export function MessengerProvider({
           updateThread(conversationId, (current) => ({ ...current, status: 'missing' }));
           return;
         }
+        if (!known && conversation.clearedSequence)
+          updateThread(conversationId, (current) => clearedThread(current, conversation));
         // More unread than one page holds: open at the first of them, not at the end.
         const from = openedAt(conversation);
-        const result = await call<HistoryPage>(
+        const result = await readVisible<HistoryPage>(
           `conversations/${conversationId}/messages?limit=${pageSize}${
             from !== null && conversation.unread > pageSize - 10 ? `&around=${from + 1}` : ''
           }`,
@@ -1059,7 +1463,16 @@ export function MessengerProvider({
           void catchUp(conversationId);
       })();
     },
-    [acknowledge, catchUp, loadPins, refreshConversation, showPage, signedOut, updateThread],
+    [
+      readVisible,
+      acknowledge,
+      catchUp,
+      loadPins,
+      refreshConversation,
+      showPage,
+      signedOut,
+      updateThread,
+    ],
   );
 
   const loadOlder = useCallback(
@@ -1071,7 +1484,7 @@ export function MessengerProvider({
       // At once, so a fast scroll does not ask for the same page twice.
       threadsRef.current = { ...threadsRef.current, [conversationId]: loading(thread) };
       updateThread(conversationId, loading);
-      void call<HistoryPage>(
+      void readVisible<HistoryPage>(
         `conversations/${conversationId}/messages?before=${before}&limit=${pageSize}`,
       ).then((result) =>
         updateThread(conversationId, (current) => {
@@ -1091,7 +1504,7 @@ export function MessengerProvider({
         }),
       );
     },
-    [updateThread],
+    [updateThread, readVisible],
   );
 
   const loadNewer = useCallback(
@@ -1101,7 +1514,7 @@ export function MessengerProvider({
       const loading = (current: Thread) => ({ ...current, loadingNewer: true });
       threadsRef.current = { ...threadsRef.current, [conversationId]: loading(thread) };
       updateThread(conversationId, loading);
-      void call<HistoryPage>(
+      void readVisible<HistoryPage>(
         `conversations/${conversationId}/messages?after=${newestStored(thread.entries)}&limit=${pageSize}`,
       ).then((result) =>
         updateThread(conversationId, (current) => {
@@ -1121,19 +1534,19 @@ export function MessengerProvider({
         }),
       );
     },
-    [updateThread],
+    [updateThread, readVisible],
   );
 
   const toLatest = useCallback(
     async (conversationId: string) => {
-      const result = await call<HistoryPage>(
+      const result = await readVisible<HistoryPage>(
         `conversations/${conversationId}/messages?limit=${pageSize}`,
       );
       if (result.ok) showPage(conversationId, result.data, null);
       else if (result.status === 401) signedOut();
       else announce('The newest messages didn’t load. Try again.');
     },
-    [announce, showPage, signedOut],
+    [readVisible, announce, showPage, signedOut],
   );
 
   const jumpTo = useCallback(
@@ -1145,7 +1558,7 @@ export function MessengerProvider({
       const missing = () => announce('That message isn’t available anymore.');
       if (sequence === null) return missing();
       jumping.current = { conversationId, until: Date.now() + 5000 };
-      const result = await call<HistoryPage>(
+      const result = await readVisible<HistoryPage>(
         `conversations/${conversationId}/messages?around=${sequence}&limit=${pageSize}`,
       );
       jumping.current = null;
@@ -1159,7 +1572,7 @@ export function MessengerProvider({
       if (result.data.items.some((item) => item.id === messageId)) go();
       else missing();
     },
-    [announce, load, showPage, signedOut],
+    [readVisible, announce, load, showPage, signedOut],
   );
 
   const jumpDone = useCallback(() => setJump(null), []);
@@ -1178,7 +1591,15 @@ export function MessengerProvider({
       const left = activeRef.current;
       activeRef.current = conversationId;
       // What was seen on an earlier visit says nothing about this one.
+      if (left) {
+        manualRead.current.delete(left);
+        window.clearTimeout(typingTimers.current.get(left));
+        typingTimers.current.delete(left);
+        setTyping((all) => (all[left] ? { ...all, [left]: false } : all));
+      }
       if (conversationId) {
+        if (conversationsRef.current.some((row) => row.id === conversationId && row.markedUnread))
+          manualRead.current.add(conversationId);
         seenRef.current.delete(conversationId);
         acknowledge(conversationId);
       }
@@ -1379,6 +1800,7 @@ export function MessengerProvider({
         return false;
       }
       const ids = new Set(entries.map((entry) => entry.id));
+      removeContent(conversationId, [...ids], scope === 'me' ? 'hidden' : 'deleted');
       const deletedAt = new Date().toISOString();
       updateThread(conversationId, (thread) => ({
         ...thread,
@@ -1413,7 +1835,7 @@ export function MessengerProvider({
       void refreshConversation(conversationId);
       return true;
     },
-    [announce, mediaChanged, refreshConversation, signedOut, updateThread],
+    [announce, mediaChanged, refreshConversation, signedOut, updateThread, removeContent],
   );
 
   const remove = useCallback(
@@ -1533,69 +1955,74 @@ export function MessengerProvider({
 
   const setPreferences = useCallback(
     async (conversationId: string, change: Preferences) => {
-      const before = conversationsRef.current.find((item) => item.id === conversationId);
-      if (!before) return false;
-      if (change.markedUnread && activeRef.current === conversationId) {
-        // Marked while it is open: stop reporting it as read, or the mark is gone at once.
-        activeRef.current = null;
-        seenRef.current.delete(conversationId);
-      }
-      const now = new Date().toISOString();
-      // Shown at once; the server's answer (or the old state) replaces it.
-      setConversations((list) =>
-        upsertConversation(list, {
-          ...before,
-          ...(change.mute !== undefined ? { muted: change.mute !== 'off', mutedUntil: null } : {}),
-          ...(change.archived !== undefined
-            ? { archived: change.archived, pinnedAt: change.archived ? null : before.pinnedAt }
-            : {}),
-          ...(change.pinned !== undefined
-            ? {
-                pinnedAt: change.pinned ? now : null,
-                archived: change.pinned ? false : before.archived,
-              }
-            : {}),
-          ...(change.markedUnread !== undefined ? { markedUnread: change.markedUnread } : {}),
-        }),
-      );
-      const result = await call<{ conversation: ConversationView }>(
-        `conversations/${conversationId}/preferences`,
-        { method: 'PATCH', body: change },
-      );
-      if (result.ok) {
-        received(result.data.conversation);
-        return true;
-      }
-      received(before);
-      if (result.status === 401) signedOut();
-      else
-        announce(
-          result.error.reason === 'PIN_LIMIT'
-            ? 'You can pin up to 20 chats. Unpin one first.'
-            : 'That wasn’t saved. Try again.',
+      if (!conversationsRef.current.some((row) => row.id === conversationId)) return false;
+      if (change.markedUnread !== undefined) manualRead.current.delete(conversationId);
+      const saved = await writeConversation(conversationId, change, async () => {
+        const result = await call<{ conversation: ConversationView }>(
+          `conversations/${conversationId}/preferences`,
+          { method: 'PATCH', body: change },
         );
-      return false;
+        if (result.ok) {
+          const server = result.data.conversation;
+          if (change.markedUnread && server.markedUnread) seenRef.current.delete(conversationId);
+          updateConversation(conversationId, (row) => ({
+            ...row,
+            ...(change.mute !== undefined
+              ? { muted: server.muted, mutedUntil: server.mutedUntil }
+              : {}),
+            ...(change.archived !== undefined || change.pinned !== undefined
+              ? { archived: server.archived, pinnedAt: server.pinnedAt }
+              : {}),
+            ...(change.markedUnread !== undefined ? { markedUnread: server.markedUnread } : {}),
+          }));
+          return true;
+        }
+        if (result.status === 401) signedOut();
+        else
+          announce(
+            result.error.reason === 'PIN_LIMIT'
+              ? 'You can pin up to 20 chats. Unpin one first.'
+              : 'That wasn’t saved. Try again.',
+          );
+        return false;
+      });
+      void refreshConversation(conversationId);
+      return saved;
     },
-    [announce, received, signedOut],
+    [announce, refreshConversation, signedOut, updateConversation, writeConversation],
   );
 
   const markRead = useCallback(
     async (conversationId: string) => {
-      const conversation = conversationsRef.current.find((item) => item.id === conversationId);
+      const conversation = conversationsRef.current.find((row) => row.id === conversationId);
       if (!conversation) return;
-      const result = await call<{ delivered: number; read: number; unread: number }>(
-        `conversations/${conversationId}/receipts`,
-        { body: { read: conversation.lastSequence } },
-      );
-      if (result.ok)
-        updateConversation(conversationId, (current) => ({
-          ...withReceipt(current, meRef.current, { accountId: meRef.current, ...result.data }),
-          markedUnread: false,
-        }));
-      else if (result.status === 401) signedOut();
-      else announce('That wasn’t saved. Try again.');
+      await writeConversation(conversationId, { markedUnread: false }, async () => {
+        const result = await call<{ delivered: number; read: number; unread: number }>(
+          `conversations/${conversationId}/receipts`,
+          { body: { read: conversation.lastSequence } },
+        );
+        if (result.ok) {
+          const receipt = { accountId: meRef.current, ...result.data };
+          reconcileReceipt(conversationId, receipt);
+          updateConversation(conversationId, (current) =>
+            changedPreferences({
+              ...withReceipt(current, meRef.current, receipt),
+              markedUnread: false,
+            }),
+          );
+        } else if (result.status === 401) signedOut();
+        else announce('That wasn’t saved. Try again.');
+      });
+      void refreshConversation(conversationId);
     },
-    [announce, signedOut, updateConversation],
+    [
+      announce,
+      refreshConversation,
+      signedOut,
+      updateConversation,
+      writeConversation,
+      reconcileReceipt,
+    ],
   );
 
   const clearHistory = useCallback(
@@ -1706,11 +2133,40 @@ export function MessengerProvider({
         else announce('That didn’t work. Try again.');
         return false;
       }
+      if (blocked)
+        updateConversation(conversation.id, (row) => ({
+          ...row,
+          canSend: false,
+          blockedByMe: true,
+          peer: { ...row.peer, online: false, lastSeenAt: null },
+        }));
       await refreshConversation(conversation.id);
       announce(
         blocked
           ? `${conversation.peer.displayName} is blocked. Neither of you can message the other.`
           : `${conversation.peer.displayName} is unblocked.`,
+      );
+      return true;
+    },
+    [announce, refreshConversation, signedOut, updateConversation],
+  );
+
+  const setRestricted = useCallback(
+    async (conversation: ConversationView, restricted: boolean) => {
+      const peer = conversation.peer.accountId;
+      const result = restricted
+        ? await call('messenger/restrictions', { body: { accountId: peer } })
+        : await call(`messenger/restrictions/${peer}`, { method: 'DELETE' });
+      if (!result.ok) {
+        if (result.status === 401) signedOut();
+        else announce('That didn’t work. Try again.');
+        return false;
+      }
+      await refreshConversation(conversation.id);
+      announce(
+        restricted
+          ? `Messages with ${conversation.peer.displayName} are restricted.`
+          : `${conversation.peer.displayName} is no longer restricted.`,
       );
       return true;
     },
@@ -1762,26 +2218,56 @@ export function MessengerProvider({
     [],
   );
 
-  const openWith = useCallback(async (peerAccountId: string) => {
-    const result = await call<{ conversation: ConversationView }>('conversations', {
-      body: { peerAccountId },
-    });
-    if (result.ok) setConversations((list) => upsertConversation(list, result.data.conversation));
-    return result;
-  }, []);
+  const openWith = useCallback(
+    async (peerAccountId: string) => {
+      const before = conversationsRef.current.find((row) => row.peer.accountId === peerAccountId);
+      const result = await call<{ conversation: ConversationView }>('conversations', {
+        body: { peerAccountId },
+      });
+      if (result.ok) received(result.data.conversation, before);
+      return result;
+    },
+    [received],
+  );
 
   const retryStart = useCallback(() => {
     setPhase('loading');
     setAttempt((value) => value + 1);
   }, []);
 
+  // Keep the actual window and checkpoint for retries. Only expose verified
+  // content while the server still has hidden IDs to reconcile.
+  const visibleWindow = useMemo(() => {
+    const pending = Object.keys(threads).filter((id) =>
+      pendingVisibility(threads[id]?.changeCursor),
+    );
+    if (!pending.length) return { threads, pins, conversations };
+    const visibleThreads = { ...threads };
+    const visiblePins = { ...pins };
+    for (const id of pending) {
+      const thread = threads[id]!;
+      visibleThreads[id] = {
+        ...thread,
+        entries: thread.entries.filter((entry) => entry.status !== 'stored'),
+      };
+      visiblePins[id] = [];
+    }
+    const ids = new Set(pending);
+    return {
+      threads: visibleThreads,
+      pins: visiblePins,
+      conversations: conversations.map((row) =>
+        ids.has(row.id) ? { ...row, lastMessage: null } : row,
+      ),
+    };
+  }, [threads, pins, conversations]);
+
   const value = useMemo<MessengerState>(
     () => ({
       phase,
       profile,
       connection: realtimeOrigin ? connection : 'unavailable',
-      conversations,
-      threads,
+      ...visibleWindow,
       typing,
       retryStart,
       saveProfile,
@@ -1795,7 +2281,6 @@ export function MessengerProvider({
       jump,
       jumpTo,
       jumpDone,
-      pins,
       react,
       pin,
       forward,
@@ -1805,6 +2290,7 @@ export function MessengerProvider({
       clearHistory,
       saveDraft,
       saveSettings,
+      visibility,
       searchMessages,
       setActive,
       send,
@@ -1818,6 +2304,7 @@ export function MessengerProvider({
       edit,
       remove,
       setBlocked,
+      setRestricted,
       report,
       typingChanged,
     }),
@@ -1826,8 +2313,7 @@ export function MessengerProvider({
       profile,
       realtimeOrigin,
       connection,
-      conversations,
-      threads,
+      visibleWindow,
       typing,
       retryStart,
       saveProfile,
@@ -1841,7 +2327,6 @@ export function MessengerProvider({
       jump,
       jumpTo,
       jumpDone,
-      pins,
       react,
       pin,
       forward,
@@ -1851,6 +2336,7 @@ export function MessengerProvider({
       clearHistory,
       saveDraft,
       saveSettings,
+      visibility,
       searchMessages,
       setActive,
       send,
@@ -1864,6 +2350,7 @@ export function MessengerProvider({
       edit,
       remove,
       setBlocked,
+      setRestricted,
       report,
       typingChanged,
     ],
@@ -1876,9 +2363,7 @@ export function MessengerProvider({
 function clearedThread(thread: Thread, conversation: ConversationView): Thread {
   return {
     ...thread,
-    entries: thread.entries.filter(
-      (entry) => entry.status !== 'stored' || entry.sequence > conversation.clearedSequence,
-    ),
+    clearedSequence: conversation.clearedSequence,
     hasMore: thread.hasMore && (oldestStored(thread.entries) ?? 0) > conversation.clearedSequence,
     openedAt: null,
   };

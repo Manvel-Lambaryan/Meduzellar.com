@@ -14,6 +14,9 @@ import { write } from './operations.js';
 import { multipartFixture } from '../../test/feed/multipart-fixture.js';
 import { negotiate, partSizes, partLength } from './multipart.js';
 import { processAsset } from './media-processing.js';
+
+// Every relationship snapshot must say who is blocked; these fixtures block nobody.
+const noBlocks = { blockedPeople: [] as string[], blockedOffices: [] as string[] };
 const owner = { kind: 'active', intent: 'USER', accountId: randomUUID() } as const;
 const other = { ...owner, accountId: randomUUID() };
 declare function createFeedDatabase(): MemoryDatabase;
@@ -133,6 +136,7 @@ describe('isolated media lifecycle', () => {
     repo,
     {
       eligible: async () => ({
+        ...noBlocks,
         publicAuthors: [owner.accountId, other.accountId],
         connections: [],
         following: [],
@@ -163,7 +167,7 @@ describe('isolated media lifecycle', () => {
       await part(id, bytes.subarray(i, i + limits.upload.part), i);
   }
   async function work(id: string) {
-    const request = jobs.findLast((q) => q.id === id)!;
+    const request = [...jobs].reverse().find((q) => q.id === id)!;
     await uploads.work(id, request.job);
     return uploads.act(owner.accountId, id);
   }
@@ -303,7 +307,11 @@ describe('isolated media lifecycle', () => {
         'webmmux name=m ! filesink location=test.webm videotestsrc num-buffers=10 ! video/x-raw,width=320,height=180,framerate=10/1 ! vp8enc deadline=1 ! queue ! m.video_0 audiotestsrc num-buffers=45 ! audioconvert ! audioresample ! opusenc ! queue ! m.audio_0';
       execFileSync('/usr/bin/gst-launch-1.0', ['-q', ...spec.split(' ')], {
         cwd: dir,
-        env: { HOME: dir, PATH: '/usr/bin', GST_REGISTRY: dir + '/registry' },
+        env: {
+          HOME: dir,
+          PATH: '/usr/bin',
+          GST_REGISTRY: dir + '/registry',
+        } as unknown as NodeJS.ProcessEnv,
         timeout: 10000,
       });
       const input = await readFile(dir + '/test.webm');
@@ -400,7 +408,7 @@ describe('isolated media lifecycle', () => {
       },
       runtime,
     );
-    await rollback.work(id, jobs.findLast((job) => job.id === id)!.job);
+    await rollback.work(id, [...jobs].reverse().find((job) => job.id === id)!.job);
     expect(await uploads.act(owner.accountId, id)).toMatchObject({ state: 'FAILED' });
     expect(await uploads.cleanupSource(id, owner.accountId)).toBe(false);
     expect(objects.get(id + '/source')).toEqual(input);
@@ -601,7 +609,11 @@ describe('isolated media lifecycle', () => {
           ' ! filesink location=fixture';
         execFileSync('/usr/bin/gst-launch-1.0', ['-q', ...spec.split(' ')], {
           cwd: dir,
-          env: { HOME: dir, PATH: '/usr/bin', GST_REGISTRY: dir + '/registry' },
+          env: {
+            HOME: dir,
+            PATH: '/usr/bin',
+            GST_REGISTRY: dir + '/registry',
+          } as unknown as NodeJS.ProcessEnv,
           timeout: 18000,
         });
         const input = await readFile(dir + '/fixture'),

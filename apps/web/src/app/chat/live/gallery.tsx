@@ -6,6 +6,7 @@ import chat from '../chat.module.css';
 import { voiceUrl, type ConversationView, type GalleryItem, type GalleryType } from './api';
 import { AudioCard, FileCard, Tile } from './media';
 import styles from './media.module.css';
+import { pendingVisibility } from './thread';
 import { useMessenger } from './messenger-state';
 import { Modal } from './modal';
 import { Viewer } from './viewer';
@@ -20,7 +21,7 @@ const tabs: ReadonlyArray<[GalleryType, string, string]> = [
 ];
 
 type Page = { items: GalleryItem[]; cursor: string | null };
-type State = Page & { status: 'loading' | 'ready' | 'more' | 'error' };
+type State = Page & { version?: number; status: 'loading' | 'ready' | 'more' | 'error' };
 const loading: State = { items: [], cursor: null, status: 'loading' };
 
 const dateOf = (iso: string) =>
@@ -36,17 +37,29 @@ export function GalleryDialog({
   onClose: () => void;
   onGoTo: (item: { messageId: string; sequence: number }) => void;
 }) {
-  const { gallery, mediaVersions } = useMessenger();
+  const { gallery, mediaVersions, threads, visibility } = useMessenger();
   const [type, setType] = useState<GalleryType>('photos');
   const [query, setQuery] = useState('');
   const [term, setTerm] = useState('');
-  const [state, setState] = useState<State>(loading);
+  const [cached, setState] = useState<State>(loading);
   const [viewing, setViewing] = useState<{ messageId: string; attachmentId: string } | null>(null);
   const searchId = useId();
   const request = useRef<AbortController | null>(null);
   const shown = useRef({ key: '', count: 0 });
   const version = mediaVersions[conversation.id] ?? 0;
   const id = conversation.id;
+  const state =
+    pendingVisibility(threads[id]?.changeCursor) || cached.version !== version
+      ? cached.status === 'error'
+        ? { ...loading, status: 'error' as const }
+        : loading
+      : {
+          ...cached,
+          items: cached.items.filter(
+            (item) =>
+              item.sequence > conversation.clearedSequence && !visibility.hidden(item.messageId),
+          ),
+        };
 
   useEffect(() => {
     const timer = window.setTimeout(() => setTerm(query.trim()), 300);
@@ -76,7 +89,7 @@ export function GalleryDialog({
         cursor = result.data.nextCursor;
       } while (cursor && items.length < wanted);
       shown.current = { key, count: items.length };
-      setState({ items, cursor, status: 'ready' });
+      setState({ items, cursor, version, status: 'ready' });
     })();
     return () => abort.abort();
   }, [gallery, id, term, type, version]);
@@ -92,7 +105,7 @@ export function GalleryDialog({
       if (!result.ok) return { ...before, status: 'ready' };
       const items = [...before.items, ...result.data.items];
       shown.current.count = items.length;
-      return { items, cursor: result.data.nextCursor, status: 'ready' };
+      return { ...before, items, cursor: result.data.nextCursor, status: 'ready' };
     });
   }
 
@@ -207,7 +220,7 @@ export function GalleryDialog({
           </button>
         ) : null}
       </div>
-      {viewing ? (
+      {viewing && state.items.some((item) => item.messageId === viewing.messageId) ? (
         <Viewer
           items={state.items.flatMap((item) =>
             item.attachment

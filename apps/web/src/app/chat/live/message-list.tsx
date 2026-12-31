@@ -4,6 +4,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } fr
 import { Avatar } from '../avatar';
 import { EmptyState } from '../empty-state';
 import { Icon } from '../icons';
+import { SharedPostCard } from '../../(app)/network/_sharing/shared-post-card';
 import styles from '../chat.module.css';
 import { attachmentUrl, voiceUrl, type ConversationView, type ReplyView } from './api';
 import { EmojiPicker, quickReactions } from './emoji-picker';
@@ -63,6 +64,7 @@ export function quoteText(
   if (quote.state === 'UNAVAILABLE') return 'Message not available';
   if (quote.kind === 'voice') return 'Voice message';
   if (quote.kind === 'call') return 'Voice call';
+  if (quote.kind === 'post') return quote.excerpt?.replace(/\s+/g, ' ') || 'Shared post';
   const text = (quote.excerpt ?? '').replace(/\s+/g, ' ');
   return text || (quote.attachment ? attachmentsLabel([quote.attachment]) : '');
 }
@@ -433,6 +435,15 @@ const LiveBubble = memo(function LiveBubble(props: BubbleProps) {
                 <Icon name="phone" />
                 <span>{callLabel(callRecord, mine)}</span>
               </p>
+            ) : !deleted && entry.kind === 'post' && entry.post ? (
+              <div className={styles.mediaBody} inert={selecting}>
+                <SharedPostCard postId={entry.post.id} />
+                {entry.text ? (
+                  <p className={styles.text}>
+                    <Highlight text={entry.text} query={highlight} />
+                  </p>
+                ) : null}
+              </div>
             ) : !deleted && entry.kind === 'media' ? (
               // While selecting, a press anywhere on the message selects it.
               <div className={styles.mediaBody} inert={selecting}>
@@ -719,7 +730,7 @@ function MessageMenu({
               {media ? 'Copy caption' : 'Copy'}
             </MenuItem>
           ) : null}
-          {!deleted ? (
+          {!deleted && entry.kind !== 'post' ? (
             <MenuItem icon="forward" onClick={choose(() => actions.forward(entry))}>
               Forward
             </MenuItem>

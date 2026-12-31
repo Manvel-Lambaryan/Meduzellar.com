@@ -2,7 +2,10 @@ import type { Actor } from '../identity/actor.js';
 import type { IdentityActors } from '../identity/actor.js';
 import type { AudienceResolver, Row } from './contracts.js';
 import { IdentityError } from '../identity/errors.js';
+import { clearedAccounts, type BlockingSource } from '../contracts/blocking.js';
+import { accountId, viewerFromVerifiedAccount } from '../contracts/identity.js';
 import { z } from 'zod';
+import { OpenAudience, openAudienceOf } from './open-audience.js';
 
 export function deny(
   code:
@@ -60,6 +63,8 @@ const empty: Scope = {
   offices: [],
   followedOffices: [],
   memberships: [],
+  blockedPeople: [],
+  blockedOffices: [],
 };
 const sorted = (xs: readonly string[] = []): string[] => [...new Set(xs)].sort();
 const ids = z.array(z.string().min(1));
@@ -70,8 +75,8 @@ const legacySnapshot = z.object({
   offices: ids,
   followedOffices: ids,
   memberships: ids,
-  blockedPeople: ids.optional(),
-  blockedOffices: ids.optional(),
+  blockedPeople: ids,
+  blockedOffices: ids,
   status: z
     .enum(['active', 'restricted', 'suspended', 'deactivated', 'pending-deletion', 'deleted'])
     .optional(),
@@ -81,7 +86,20 @@ const legacySnapshot = z.object({
   excludedRecommendationAuthors: ids.optional(),
   revision: z.string().min(1).optional(),
   validUntil: z.number().finite().optional(),
+  openAudience: z.boolean().optional(),
 });
+
+/** What must not change while a decision is in use. */
+export function scopeSnapshot({ validUntil, ...scope }: Scope) {
+  void validUntil;
+  if (!scope.openAudience) return scope;
+  // An open audience's lists grow as a request reads. They follow from the revision.
+  const { publicAuthors, connections, following, ...rest } = scope;
+  void publicAuthors;
+  void connections;
+  void following;
+  return rest;
+}
 const requestSession = Symbol('Feed request session');
 type RequestActor = Actor & { [requestSession]?: () => Promise<void> };
 
@@ -152,7 +170,30 @@ export class FeedPrivacy {
   constructor(
     private readonly relationships?: AudienceResolver,
     private readonly identity?: { activeAccounts(ids: readonly string[]): Promise<Set<string>> },
+    private readonly blocking?: BlockingSource,
   ) {}
+  /**
+   * Which of these authors the platform's blocks leave visible. A block is applied on top of
+   * whatever the relationship snapshot says, and anything unanswered hides the author.
+   */
+  private async unblocked(viewer: string, authors: string[]) {
+    const others = authors.filter((id) => id !== viewer);
+    if (!this.blocking || !others.length) return { authors, revision: null };
+    const me = viewerFromVerifiedAccount(viewer);
+    const accounts = others.map((id) => accountId(id));
+    if (!me || accounts.some((id) => id === null)) deny('DEPENDENCY_UNAVAILABLE');
+    const check = await clearedAccounts(
+      this.blocking,
+      me,
+      accounts.filter((id) => id !== null),
+    );
+    if (!check) deny('DEPENDENCY_UNAVAILABLE');
+    const cleared = new Set<string>(check.cleared);
+    return {
+      authors: authors.filter((id) => id === viewer || cleared.has(id)),
+      revision: check.revision,
+    };
+  }
   async scope(viewer: string | null): Promise<Scope> {
     if (!viewer && !this.relationships) deny('DEPENDENCY_UNAVAILABLE');
     let raw: z.infer<typeof legacySnapshot> = empty;
@@ -186,15 +227,25 @@ export class FeedPrivacy {
       }
     }
     if (viewer && active && !active.has(viewer)) deny();
-    const publicAuthors = sorted(
+    const visible = sorted(
       raw.publicAuthors.filter((id) => !blocked.has(id) && (!active || active.has(id))),
     );
+    const block = viewer
+      ? await this.unblocked(viewer, visible)
+      : { authors: visible, revision: null };
+    const publicAuthors = block.authors;
+    // The block revision is part of the snapshot: a change while the request runs is a
+    // conflict at recheck, even if a block was added and removed again.
+    const revision =
+      block.revision === null ? raw.revision : `${raw.revision ?? ''}|${block.revision}`;
     const offices = sorted(raw.offices.filter((id) => !excluded.has(id)));
     const people = new Set(publicAuthors),
       organizations = new Set(offices);
-    return {
+    const scope: Scope = {
       publicAuthors,
       offices,
+      blockedPeople: sorted(raw.blockedPeople),
+      blockedOffices: sorted(raw.blockedOffices),
       connections: viewer ? sorted(raw.connections.filter((id) => people.has(id))) : [],
       following: viewer ? sorted(raw.following.filter((id) => people.has(id))) : [],
       followedOffices: viewer
@@ -208,9 +259,22 @@ export class FeedPrivacy {
       ...(raw.excludedRecommendationAuthors
         ? { excludedRecommendationAuthors: sorted(raw.excludedRecommendationAuthors) }
         : {}),
-      ...(raw.revision ? { revision: raw.revision } : {}),
+      ...(revision ? { revision } : {}),
+      ...(raw.openAudience ? { openAudience: true } : {}),
       ...(raw.validUntil !== undefined ? { validUntil: raw.validUntil } : {}),
     };
+    if (raw.openAudience && viewer) {
+      const access = this.relationships?.access;
+      const identity = this.identity;
+      // An open audience without its access check or account state shows nobody.
+      if (!access || !identity) deny('DEPENDENCY_UNAVAILABLE');
+      OpenAudience.attach(viewer, scope, access, (ids) => identity.activeAccounts(ids));
+    }
+    return scope;
+  }
+  /** Fails if anyone an open audience admitted is no longer there. */
+  async stillAdmitted(scope: Scope) {
+    await openAudienceOf(scope)?.verify();
   }
   authorize(scope: Scope, action: FeedAction) {
     if (scope.denied?.includes(action)) deny();
@@ -221,10 +285,8 @@ export class FeedPrivacy {
     for (const other of also) this.authorize(next, other);
     if (previous.validUntil !== undefined && previous.validUntil <= Date.now())
       deny('STATE_CONFLICT');
-    const snapshot = ({ validUntil, ...scope }: Scope) => {
-      void validUntil;
-      return JSON.stringify(scope);
-    };
-    if (snapshot(previous) !== snapshot(next)) deny('STATE_CONFLICT');
+    if (JSON.stringify(scopeSnapshot(previous)) !== JSON.stringify(scopeSnapshot(next)))
+      deny('STATE_CONFLICT');
+    await this.stillAdmitted(previous);
   }
 }

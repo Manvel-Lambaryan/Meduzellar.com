@@ -54,5 +54,12 @@ export async function notificationThread(c: Context, id?: string) {
     AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(chain.map((n) => n.id))}::jsonb))`;
   const texts = new Map(rows.map((r) => [r.id, r.text]));
   if (texts.size !== chain.length) deny('NOT_FOUND');
-  return { items: chain.map((n) => ({ id: n.id, text: texts.get(n.id)! })) };
+  return {
+    items: chain.map((n) => ({
+      id: n.id,
+      text: texts.get(n.id)!,
+      // Every node passed the identity check above, so naming its writer reveals nothing new.
+      author: { kind: n.actor_kind, id: n.actor_id },
+    })),
+  };
 }

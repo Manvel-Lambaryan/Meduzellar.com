@@ -18,7 +18,15 @@ import pg from 'pg';
 import { startMockGitHub } from './mock-github.mjs';
 import { startMockIssuer } from './mock-oidc-issuer.mjs';
 
-const databaseUrl = 'postgresql://mdz_api_identity@127.0.0.1:5432/meduzellar_test';
+// The local services by default; MDZ_TEST_DB_PORT and MDZ_TEST_REDIS_URL select others.
+const dbPort = process.env.MDZ_TEST_DB_PORT ?? '5432';
+const testRedisUrl = (database) => {
+  const url = new URL(process.env.MDZ_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379');
+  url.pathname = `/${database}`;
+  return url.href;
+};
+
+const databaseUrl = `postgresql://mdz_api_identity@127.0.0.1:${dbPort}/meduzellar_test`;
 Object.assign(process.env, {
   MDZ_DATABASE_LOCAL: '1',
   MDZ_DATABASE_IDENTITY_URL: databaseUrl,
@@ -161,7 +169,7 @@ before(async () => {
   environment = {
     IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
     IDENTITY_DATA_KEY: 'b2'.repeat(32),
-    REDIS_URL: 'redis://127.0.0.1:6379/15',
+    REDIS_URL: testRedisUrl(15),
     SMS_COUNTRY_ALLOWLIST: 'AM',
     AUTH_PROVIDERS_ENABLED: 'google,github',
     GOOGLE_CLIENT_ID: clientId,
@@ -179,7 +187,7 @@ before(async () => {
   await redis.flushdb();
   a = build();
   b = build();
-  admin = new pg.Client({ connectionString: 'postgresql://127.0.0.1:5432/meduzellar_test' });
+  admin = new pg.Client({ connectionString: `postgresql://127.0.0.1:${dbPort}/meduzellar_test` });
   await admin.connect();
 });
 
@@ -244,7 +252,7 @@ describe('registration and email verification', () => {
       readIdentityConfig({
         IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
         IDENTITY_DATA_KEY: 'b2'.repeat(32),
-        REDIS_URL: 'redis://127.0.0.1:6379/15',
+        REDIS_URL: testRedisUrl(15),
         SMS_ADAPTER: 'none',
         IDENTITY_PHONE_REQUIRED: '1',
       }),
@@ -307,7 +315,7 @@ describe('registration and email verification', () => {
       readIdentityConfig({
         IDENTITY_CODE_PEPPER: 'a1'.repeat(32),
         IDENTITY_DATA_KEY: 'b2'.repeat(32),
-        REDIS_URL: 'redis://127.0.0.1:6379/15',
+        REDIS_URL: testRedisUrl(15),
         SMS_ADAPTER: 'none',
         IDENTITY_PHONE_REQUIRED: '1',
       }),

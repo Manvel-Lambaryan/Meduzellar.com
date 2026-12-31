@@ -8,7 +8,7 @@ import { FloatingMenu, MenuItem, type MenuAnchor } from './floating-menu';
 import { useMessenger } from './messenger-state';
 import { ConfirmDialog, Modal } from './modal';
 
-type Question = 'clear' | 'block' | 'report' | 'privacy';
+type Question = 'clear' | 'block' | 'restrict' | 'report' | 'privacy';
 
 /**
  * What a person can do with one private chat: the header's More options and the chat list's
@@ -38,7 +38,7 @@ export function ConversationMenu({
   only?: 'mute' | 'safety' | undefined;
 }) {
   const router = useRouter();
-  const { setPreferences, clearHistory, setBlocked } = useMessenger();
+  const { setPreferences, clearHistory, setBlocked, setRestricted } = useMessenger();
   const [muting, setMuting] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
   const name = conversation.peer.displayName;
@@ -63,6 +63,18 @@ export function ConversationMenu({
       )}
     >
       {conversation.blockedByMe ? `Unblock ${name}` : `Block ${name}`}
+    </MenuItem>
+  );
+  const restrict = (
+    <MenuItem
+      icon="shield"
+      onClick={choose(() =>
+        conversation.restrictedByMe
+          ? void setRestricted(conversation, false)
+          : setQuestion('restrict'),
+      )}
+    >
+      {conversation.restrictedByMe ? 'Remove restriction' : 'Restrict messages'}
     </MenuItem>
   );
   const reportItem = (
@@ -90,6 +102,7 @@ export function ConversationMenu({
             </>
           ) : only === 'safety' ? (
             <>
+              {restrict}
               {block}
               {reportItem}
             </>
@@ -123,9 +136,10 @@ export function ConversationMenu({
                 <MenuItem
                   icon="unread"
                   onClick={choose(() => {
-                    void setPreferences(conversation.id, { markedUnread: true });
-                    // Staying would read it again at once.
-                    if (selected) router.push('/chat');
+                    const path = window.location.href;
+                    void setPreferences(conversation.id, { markedUnread: true }).then((saved) => {
+                      if (saved && selected && window.location.href === path) router.push('/chat');
+                    });
                   })}
                 >
                   Mark as unread
@@ -141,6 +155,7 @@ export function ConversationMenu({
               <MenuItem icon="eraser" danger onClick={choose(() => setQuestion('clear'))}>
                 Clear history
               </MenuItem>
+              {restrict}
               {block}
               {reportItem}
             </>
@@ -163,6 +178,13 @@ export function ConversationMenu({
           actions={[
             { label: 'Block', danger: true, run: () => void setBlocked(conversation, true) },
           ]}
+          onClose={() => setQuestion(null)}
+        />
+      ) : question === 'restrict' ? (
+        <ConfirmDialog
+          title={`Restrict messages with ${name}?`}
+          text="Neither of you will be able to message, call or react to the other here. Nothing else changes."
+          actions={[{ label: 'Restrict', run: () => void setRestricted(conversation, true) }]}
           onClose={() => setQuestion(null)}
         />
       ) : question === 'report' ? (

@@ -206,6 +206,8 @@ export class MessengerModule {
         },
         MessengerLifecycle,
       ],
+      // For the sharing module, which writes messages through the same service and relay.
+      exports: [MESSENGER_SERVICE, OUTBOX_RELAY],
     };
   }
 }

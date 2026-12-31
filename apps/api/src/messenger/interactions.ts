@@ -12,6 +12,7 @@ import {
   pinsChanged,
   reactionId,
 } from './messenger.service.js';
+import { readPostContent } from './post-reference.js';
 import { lockObjects } from './media-objects.js';
 
 /** Messages pinned in one conversation, and conversations pinned in one person's list. */
@@ -21,6 +22,7 @@ export const pinLimits = { messages: 50, conversations: 20 };
 export const searchLimits = { batch: 250, scan: 2000, results: 20 };
 
 const changesPage = 100;
+const hiddenPage = 1000;
 /** A transaction may commit this long after its `now()`; the next read looks back as far. */
 const commitSlackMs = 10_000;
 
@@ -93,11 +95,8 @@ export class MessageInteractions {
     const sealedId = reactionId(messageId, principal.accountId);
     const updated = await this.store.tx(async (tx) => {
       // Taking a reaction back stays possible after a block; adding one does not.
-      if (
-        emoji !== null &&
-        (await this.messenger.blockedBetween(tx, principal.accountId, peer.accountId)).any
-      )
-        throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+      if (emoji !== null)
+        await this.messenger.refuseIfClosed(tx, principal.accountId, peer.accountId);
       // First the conversation's row lock: two tabs reacting at once take turns here.
       const changeSequence = await nextChange(tx, message.conversationId);
       const current = await tx.messageReaction.findUnique({ where: key });
@@ -138,11 +137,7 @@ export class MessageInteractions {
     if (pinned && message.kind === 'CALL')
       throw new MessengerError('STATE_CONFLICT', 'NOT_PINNABLE');
     await this.store.tx(async (tx) => {
-      if (
-        pinned &&
-        (await this.messenger.blockedBetween(tx, principal.accountId, peer.accountId)).any
-      )
-        throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+      if (pinned) await this.messenger.refuseIfClosed(tx, principal.accountId, peer.accountId);
       // The conversation's row lock: the limit holds when both people pin at once, and a
       // deletion that got here first is seen.
       await tx.$queryRaw`
@@ -234,8 +229,13 @@ export class MessageInteractions {
       const { message } = await this.messenger.visibleMessage(principal, item.messageId);
       if (message.state !== 'VISIBLE') throw new MessengerError('STATE_CONFLICT', 'DELETED');
       const view = await this.messenger.oneView(message, principal.accountId);
-      // A call is something that happened here, not something to pass on.
-      if (view.kind === 'call' || (view.kind === 'text' && view.text === null))
+      // A call is something that happened here, not something to pass on. A shared post is
+      // shared again from the post itself, where Feed decides whether it may be.
+      if (
+        view.kind === 'call' ||
+        view.kind === 'post' ||
+        (view.kind === 'text' && view.text === null)
+      )
         throw new MessengerError('STATE_CONFLICT', 'NOT_FORWARDABLE');
       sources.push({ ...item, sequence: message.sequence, at: message.createdAt, view });
     }
@@ -338,19 +338,20 @@ export class MessageInteractions {
           client.$queryRaw<
             Array<{
               id: string;
+              kind: string;
               revision: number;
               ciphertext: Uint8Array;
               wrapped_key: Uint8Array;
               key_id: string;
             }>
           >`
-          SELECT m.id, m.revision, m.ciphertext, m.wrapped_key, m.key_id
+          SELECT m.id, m.kind, m.revision, m.ciphertext, m.wrapped_key, m.key_id
             FROM messenger.conversation_member me
            CROSS JOIN LATERAL (
-             SELECT x.id, x.revision, x.ciphertext, x.wrapped_key, x.key_id
+             SELECT x.id, x.kind, x.revision, x.ciphertext, x.wrapped_key, x.key_id
                FROM messenger.message x
               WHERE x.conversation_id = me.conversation_id
-                AND x.kind IN ('TEXT', 'MEDIA') AND x.state = 'VISIBLE'
+                AND x.kind IN ('TEXT', 'MEDIA', 'POST') AND x.state = 'VISIBLE'
                 AND x.id < ${cursor}::uuid
                 AND x.sequence > me.cleared_sequence
                 AND NOT EXISTS (SELECT 1 FROM messenger.message_hidden h
@@ -366,11 +367,13 @@ export class MessageInteractions {
       for (const [index, row] of rows.entries()) {
         scanned += 1;
         cursor = row.id;
-        const text = this.messenger.content.open(row.id, row.revision, {
+        const opened = this.messenger.content.open(row.id, row.revision, {
           ciphertext: row.ciphertext,
           wrappedKey: row.wrapped_key,
           keyId: row.key_id,
         });
+        // A shared post is found by what was written with it, not by its stored reference.
+        const text = row.kind === 'POST' ? (readPostContent(opened)?.text ?? '') : opened;
         if (!searchable(text).includes(wanted)) continue;
         found.push(row.id);
         if (found.length === searchLimits.results) {
@@ -412,8 +415,11 @@ export class MessageInteractions {
       principal.accountId,
       conversationId,
     );
-    const [sequence, at] = cursor.split('.') as [string, string];
-    const now = Date.now();
+    const [sequence, at, time, id] = cursor.split('.') as [string, string, string?, string?];
+    // Keep the first read's watermark across pages. The next scan overlaps it
+    // to pick up concurrent commits that sorted behind this walk.
+    const watermark = id ? at : String(Date.now());
+    const boundary = new Date(Number(time ?? at) - (id ? 0 : commitSlackMs));
     const visible = { none: { accountId: principal.accountId } };
     const [rows, hidden] = await Promise.all([
       this.store.read((client) =>
@@ -433,11 +439,19 @@ export class MessageInteractions {
         client.messageHidden.findMany({
           where: {
             accountId: principal.accountId,
-            hiddenAt: { gte: new Date(Number(at) - commitSlackMs) },
+            ...(id
+              ? {
+                  OR: [
+                    { hiddenAt: { gt: boundary } },
+                    { hiddenAt: boundary, messageId: { gt: id } },
+                  ],
+                }
+              : { hiddenAt: { gte: boundary } }),
             message: { conversationId },
           },
-          select: { messageId: true },
-          take: 1000,
+          select: { messageId: true, hiddenAt: true },
+          orderBy: [{ hiddenAt: 'asc' }, { messageId: 'asc' }],
+          take: hiddenPage + 1,
         }),
       ),
     ]);
@@ -448,11 +462,23 @@ export class MessageInteractions {
       page = rows.filter((row) => row.changeSequence < cut);
     }
     const reached = hasMore ? page.at(-1)!.changeSequence : conversation.changeSequence;
+    const moreHidden = hidden.length > hiddenPage;
+    const delivered = hidden.slice(0, hiddenPage);
+    const last = delivered.at(-1);
+    // Only in-flight cursors need a strict (timestamp, UUID) lower bound.
+    const suffix =
+      moreHidden || hasMore
+        ? last
+          ? '.' + last.hiddenAt.getTime() + '.' + last.messageId
+          : id
+            ? '.' + time + '.' + id
+            : ''
+        : '';
     return {
       items: await this.messenger.messageViews(page, principal.accountId),
-      hiddenIds: hidden.map((row) => row.messageId),
-      cursor: `${reached}.${hasMore ? at : now}`,
-      hasMore,
+      hiddenIds: delivered.map((row) => row.messageId),
+      cursor: `${reached}.${watermark}${suffix}`,
+      hasMore: hasMore || moreHidden,
     };
   }
 

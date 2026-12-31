@@ -1,6 +1,7 @@
 import { linkedInput } from './linked.js';
 import type { AccountAccess, FeedAction } from './privacy.js';
 import { z } from 'zod';
+import type { AudienceAccess } from './open-audience.js';
 import { IdentityError } from '../identity/errors.js';
 import type { Actor } from '../identity/actor.js';
 
@@ -145,6 +146,8 @@ export function personal(actor: Actor) {
 // A future adapter must resolve these sets afresh, excluding blocked, restricted,
 // unavailable and unknown authors. No client-supplied relationship claims.
 export interface AudienceResolver {
+  /** Required when `eligible` answers with `openAudience`. */
+  readonly access?: AudienceAccess;
   eligible(viewer: string | null): Promise<{
     publicAuthors: string[];
     connections: string[];
@@ -152,8 +155,9 @@ export interface AudienceResolver {
     offices: string[];
     followedOffices: string[];
     memberships: string[];
-    blockedPeople?: string[];
-    blockedOffices?: string[];
+    /** Required: a snapshot that does not say who is blocked is refused. */
+    blockedPeople: string[];
+    blockedOffices: string[];
     status?: AccountAccess;
     denied?: FeedAction[];
     eligibleProjects?: string[];
@@ -161,6 +165,11 @@ export interface AudienceResolver {
     excludedRecommendationAuthors?: string[];
     revision?: string;
     validUntil?: number;
+    /**
+     * Anyone's Public content may be visible, so the lists start empty: people are authorized
+     * as the request reads them, through `access` below.
+     */
+    openAudience?: boolean;
   }>;
 }
 export type Row = {

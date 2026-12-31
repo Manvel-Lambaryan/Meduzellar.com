@@ -18,6 +18,11 @@ import { IdentityError } from './errors.js';
  * successful sign-ins are given back, so people sharing a NAT are not blocked by each other.
  */
 export const limits = {
+  // Network follows and connections, and profile/name lookups; shared by all instances.
+  networkMutation: { points: 60, duration: 60 },
+  networkSearch: { points: 90, duration: 60 },
+  networkShare: { points: 30, duration: 60 },
+  networkLookup: { points: 300, duration: 60 },
   signInAccountIp: { points: 5, duration: 15 * 60 },
   signInAccount: { points: 20, duration: 15 * 60 },
   signInIp: { points: 20, duration: 15 * 60 },

@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import type { FeedAction } from './privacy.js';
 
-// Proposed Feed-local boundary. Only server-selected refs go to this provider.
-// It is independent of the legacy full-scope resolver and has no runtime binding.
-type Viewer = { accountId: string; sessionRef: string };
+// Feed-local boundary. Only server-selected refs go to this provider. `NetworkCandidateAccess`
+// implements it; open audiences (open-audience.ts) read through it.
+/**
+ * A request's viewer carries its session reference. `serverVerified` is for a caller that
+ * established the account itself and enforces the session on its own (the Feed rechecks the
+ * request session; a notification job has no session).
+ */
+type Viewer = { accountId: string; sessionRef?: string; serverVerified?: true };
 type ActingIdentity =
   { kind: 'person'; accountId: string } | { kind: 'office'; officeId: string; employeeId: string };
 type AccessRequest = { viewer: Viewer; actingAs: ActingIdentity; action: FeedAction };
@@ -43,6 +48,13 @@ const response = z.discriminatedUnion('kind', [
 const current = z.strictObject({ revision });
 type Facts = z.infer<typeof facts>;
 
+export type PeopleDecision =
+  | {
+      kind: 'complete';
+      people: ReadonlyMap<string, { eligible: boolean; connected: boolean; following: boolean }>;
+    }
+  | { kind: 'unavailable' | 'stale' };
+
 export interface CandidateAccess {
   // Both directional block facts and author eligibility must be known. A missing
   // source must produce unavailable/partial, never substitute negative block facts.
@@ -80,7 +92,7 @@ export async function prepareCandidateWindow(
   if (
     !access ||
     !request.viewer.accountId ||
-    !request.viewer.sessionRef ||
+    !(request.viewer.sessionRef || request.viewer.serverVerified) ||
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs <= 0 ||
     timeoutMs > 30_000 ||

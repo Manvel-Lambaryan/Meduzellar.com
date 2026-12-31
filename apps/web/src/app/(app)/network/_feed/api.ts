@@ -191,7 +191,7 @@ export const feedApi = {
   hidden: (id: string, filters: PageParams = {}) => query<DiscussionPage>(id, 'hidden', filters),
   comment: (id: string, commentId: string) => query<DiscussionItem>(id, 'comment', { commentId }),
   notificationThread: (id: string, commentId: string, signal?: AbortSignal) =>
-    query<{ items: { id: string; text: string }[] }>(
+    query<{ items: { id: string; text: string; author?: TextPost['author'] }[] }>(
       id,
       'notification-thread',
       { commentId },

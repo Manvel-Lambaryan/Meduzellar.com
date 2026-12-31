@@ -1,4 +1,6 @@
 import type { Criteria } from './privacy.js';
+import { audienceBatch, openAudienceOf, type OpenAudience } from './open-audience.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { OwnerDatabaseService } from '../owner-database.service.js';
 import { IdentityError } from '../identity/errors.js';
@@ -37,16 +39,58 @@ function executeRead<T>(sql: Sql, query: ReadClause) {
   return sql.$queryRaw<T>(Object.assign(strings, { raw: [...strings] }), ...args);
 }
 
+/** How well a post's text matches the searched words. It depends on the post alone. */
+function relevance(words: readonly string[]) {
+  return clause`(
+   SELECT COALESCE(sum(1 + CASE WHEN EXISTS(
+     SELECT 1 FROM (SELECT (regexp_matches(lower(normalize(p.body,NFKC)), '#([[:alnum:]_]+)', 'g'))[1] tag LIMIT 5) tags WHERE tag=word
+   ) THEN 2 ELSE 0 END),0) FROM jsonb_array_elements_text(${JSON.stringify(words)}::jsonb) AS term(word))`;
+}
+
 export class FeedRepository {
   constructor(private readonly database: OwnerDatabaseService) {}
+  private readonly current = new AsyncLocalStorage<Sql>();
+
+  /**
+   * For reads made on behalf of a request: on the request's own transaction when it has one.
+   * Asking the pool for a second connection from inside a transaction would starve it (the
+   * default owner pool holds one connection).
+   */
+  read<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
+    const open = this.current.getStore();
+    return open ? work(open) : this.database.withOwner('professional_network', work);
+  }
+
   transaction<T>(operation: (posts: Posts) => Promise<T>) {
     return this.database.withOwner('professional_network', (client) =>
-      client.$transaction((tx) => operation(new Posts(tx))),
+      client.$transaction((tx) => this.current.run(tx, () => operation(new Posts(tx)))),
     );
   }
 }
 
 type Audience = Awaited<ReturnType<AudienceResolver['eligible']>>;
+/** `resume` is set when a read stopped at its work bound: continue after that point. */
+export type Page = (Row & { order_score: number })[] & {
+  resume?: { date: Date; id: string; score?: number };
+};
+/** Candidate batches one newest-first read may judge. */
+export const maxCandidateBatches = 10;
+/** The most people a score-ordered search judges before it refuses. */
+export const maxScoredPeople = 10_000;
+type CandidateRow = {
+  id: string;
+  author: string;
+  version: number;
+  created: Date;
+  score?: number;
+};
+const candidate = (row: CandidateRow) => ({
+  id: row.id,
+  author: { kind: 'person' as const, id: row.author },
+  resourceRevision: String(row.version),
+  created: row.created,
+  score: row.score,
+});
 export class Posts {
   constructor(readonly sql: Sql) {}
   async assertCurrent(rows: readonly Pick<Row, 'id' | 'version'>[]) {
@@ -77,18 +121,181 @@ export class Posts {
     take: number,
     ids?: string[],
     criteria: Criteria = {},
-  ) {
-    return this.readQuery<Row & { order_score: number }>(
-      viewer,
-      scope,
-      one,
-      cursor,
-      take,
-      ids,
-      criteria,
-    );
+  ): Promise<Page> {
+    const query = (rows?: string[], limit = take) =>
+      this.readQuery<Row & { order_score: number }>(
+        viewer,
+        scope,
+        one,
+        cursor,
+        limit,
+        rows,
+        criteria,
+      );
+    const audience = openAudienceOf(scope);
+    if (!audience || !viewer) return query(ids);
+    if (one || ids) {
+      await audience.posts(await this.candidatesById(one ? [one] : ids!));
+      return query(ids);
+    }
+    if (criteria.order === 'reactions' || criteria.order === 'discussed') {
+      // These scores count only visible people, so everyone behind them is judged first.
+      await this.admitMatching(viewer, audience, criteria);
+      return query();
+    }
+    // Newest or most relevant first: judge one batch of candidates at a time until full.
+    const found: Page = [];
+    let point = cursor && { ...cursor, score: criteria.scoreBefore };
+    for (let batch = 1; found.length < take; batch++) {
+      const candidates = await this.candidates(viewer, criteria, point);
+      if (!candidates.length) break;
+      await audience.posts(candidates);
+      found.push(
+        ...(await query(
+          candidates.map((c) => c.id),
+          take - found.length,
+        )),
+      );
+      if (candidates.length < audienceBatch) break;
+      const last = candidates.at(-1)!;
+      point = { date: last.created, id: last.id, score: last.score };
+      // The work of one read is bounded. What is left is continued from `resume`, not lost.
+      if (batch === maxCandidateBatches && found.length < take) {
+        found.resume = {
+          date: point.date,
+          id: point.id,
+          ...(criteria.order ? { score: point.score! } : {}),
+        };
+        break;
+      }
+    }
+    return found;
   }
-  rankingSignals(viewer: string, scope: Audience, subjects: string[], now: number, reset: number) {
+  /** Judges everyone who acted on these posts, before comments or reactions are shown. */
+  async admitActors(scope: Audience, posts: readonly string[]) {
+    const audience = openAudienceOf(scope);
+    if (!audience || !posts.length) return;
+    const key = JSON.stringify(posts);
+    const actors = await this.sql.$queryRaw<Array<{ id: string }>>`
+      WITH wanted AS (SELECT value::uuid AS id FROM jsonb_array_elements_text(${key}::jsonb))
+      SELECT actor_id::text AS id FROM professional_network.feed_comment
+       WHERE actor_kind='person' AND post_id IN (SELECT id FROM wanted)
+      UNION
+      SELECT actor_id::text FROM professional_network.feed_post_reaction
+       WHERE actor_kind='person' AND post_id IN (SELECT id FROM wanted)
+      UNION
+      SELECT r.actor_id::text FROM professional_network.feed_comment_reaction r
+        JOIN professional_network.feed_comment c ON c.id=r.comment_id
+       WHERE r.actor_kind='person' AND c.post_id IN (SELECT id FROM wanted)
+      UNION
+      SELECT actor_id::text FROM professional_network.feed_repost
+       WHERE actor_kind='person' AND post_id IN (SELECT id FROM wanted)`;
+    await audience.people(actors.map((row) => row.id));
+  }
+  /** Judges one person who is about to be named or addressed. */
+  async admitPeople(scope: Audience, ids: readonly string[]) {
+    await openAudienceOf(scope)?.people(ids);
+  }
+  private async candidatesById(ids: readonly string[]) {
+    const rows = await this.sql.$queryRaw<CandidateRow[]>`
+      SELECT id::text AS id, author_id::text AS author, version, created_at AS created
+        FROM professional_network.feed_post
+       WHERE state='active' AND author_kind='person'
+         AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
+    return rows.map(candidate);
+  }
+  /**
+   * The next posts that could be visible, newest first. Only cheap narrowing happens here;
+   * what may be shown is decided by the authorized query over these ids.
+   */
+  private async candidates(
+    viewer: string,
+    c: Criteria,
+    cursor: (NonNullable<ReturnType<typeof decode>> & { score?: number | undefined }) | null,
+  ) {
+    const score = c.order === 'relevance' ? relevance(c.words ?? []) : clause`0`;
+    const rows = await executeRead<CandidateRow[]>(
+      this.sql,
+      clause`
+      SELECT * FROM (
+      SELECT p.id::text AS id, p.author_id::text AS author, p.version, p.created_at AS created,
+             ${score}::float8 AS score
+        FROM professional_network.feed_post p
+       WHERE p.state='active' AND p.author_kind='person'
+         AND (p.visibility<>'Only Me' OR p.author_id=${viewer}::uuid)
+         AND (${c.stream !== 'following'}::boolean OR EXISTS(
+               SELECT 1 FROM professional_network.follow f
+                WHERE f.follower_id=${viewer}::uuid AND f.followee_id=p.author_id AND f.ended_at IS NULL))
+         AND (${!c.authors?.length}::boolean OR ${JSON.stringify(c.authors ?? [])}::jsonb ? p.author_id::text)
+         AND (${!c.types?.length}::boolean OR ${JSON.stringify(c.types ?? [])}::jsonb ? p.primary_kind)
+         AND NOT (${JSON.stringify(c.excluded ?? [])}::jsonb ? p.id::text)
+         AND (${c.from ?? null}::timestamptz IS NULL OR p.created_at>=${c.from ?? null}::timestamptz)
+         AND (${c.to ?? null}::timestamptz IS NULL OR p.created_at<${c.to ?? null}::timestamptz)
+         AND (${c.after ?? null}::timestamptz IS NULL OR p.created_at>${c.after ?? null}::timestamptz)
+         AND (${c.search ?? ''}='' OR strpos(lower(normalize(p.body,NFKC)),lower(normalize(${c.search ?? ''},NFKC)))>0)
+         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(${JSON.stringify(c.words ?? [])}::jsonb) AS term(word)
+               WHERE strpos(lower(normalize(p.body,NFKC)),term.word)=0)
+         AND (${!!c.order}::boolean OR ${cursor?.date.toISOString() ?? null}::timestamptz IS NULL OR
+              (p.created_at,p.id)<(${cursor?.date.toISOString() ?? null}::timestamptz,${cursor?.id ?? null}::uuid))
+      ) matching
+       WHERE ${cursor?.score ?? null}::float8 IS NULL OR (score,created,id::uuid)<(
+             ${cursor?.score ?? null}::float8,${cursor?.date.toISOString() ?? null}::timestamptz,${cursor?.id ?? null}::uuid)
+       ORDER BY score DESC, created DESC, id::uuid DESC LIMIT ${audienceBatch}`,
+    );
+    return rows.map(candidate);
+  }
+  private async admitMatching(viewer: string, audience: OpenAudience, c: Criteria) {
+    // Score orders read every match anyway. Ids are judged a batch at a time, never more
+    // than `maxScoredPeople`: beyond it the request fails rather than rank a partial set.
+    const words = JSON.stringify(c.words ?? []);
+    const engaged = c.order === 'reactions' || c.order === 'discussed';
+    let after: string | null = null;
+    for (let seen = 0; ;) {
+      const people: Array<{ id: string }> = await this.sql.$queryRaw<Array<{ id: string }>>`
+        WITH matching AS (
+          SELECT p.id, p.author_id FROM professional_network.feed_post p
+           WHERE p.state='active' AND p.author_kind='person'
+             AND (p.visibility<>'Only Me' OR p.author_id=${viewer}::uuid)
+             AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(${words}::jsonb) AS term(word)
+                   WHERE strpos(lower(normalize(p.body,NFKC)),term.word)=0)
+        )
+        SELECT id::text AS id FROM (
+          SELECT author_id AS id FROM matching
+          UNION
+          SELECT r.actor_id FROM professional_network.feed_post_reaction r JOIN matching m ON m.id=r.post_id
+           WHERE ${engaged}::boolean AND r.actor_kind='person'
+          UNION
+          SELECT k.actor_id FROM professional_network.feed_comment k JOIN matching m ON m.id=k.post_id
+           WHERE ${engaged}::boolean AND k.actor_kind='person'
+        ) people
+        WHERE ${after}::uuid IS NULL OR id > ${after}::uuid
+        ORDER BY id LIMIT ${audienceBatch}`;
+      await audience.people(people.map((row) => row.id));
+      seen += people.length;
+      if (people.length < audienceBatch) return;
+      if (seen >= maxScoredPeople) throw new IdentityError('DEPENDENCY_UNAVAILABLE');
+      after = people.at(-1)!.id;
+    }
+  }
+  async rankingSignals(
+    viewer: string,
+    scope: Audience,
+    subjects: string[],
+    now: number,
+    reset: number,
+  ) {
+    const audience = openAudienceOf(scope);
+    if (audience) {
+      // Learning reads only posts the viewer acted on; their authors are judged first.
+      const authors = await this.sql.$queryRaw<Array<{ id: string }>>`
+        SELECT DISTINCT p.author_id::text AS id FROM professional_network.feed_post p
+         WHERE p.state='active' AND p.author_kind='person' AND p.id IN (
+           SELECT post_id FROM professional_network.feed_post_reaction WHERE actor_kind='person' AND actor_id=${viewer}::uuid
+           UNION SELECT post_id FROM professional_network.feed_comment WHERE actor_kind='person' AND actor_id=${viewer}::uuid
+           UNION SELECT post_id FROM professional_network.feed_repost WHERE actor_kind='person' AND actor_id=${viewer}::uuid
+           UNION SELECT post_id FROM professional_network.feed_feedback WHERE actor_kind='person' AND actor_id=${viewer}::uuid)`;
+      await audience.people(authors.map((row) => row.id));
+    }
     return this.readQuery<{
       subject: string;
       strength: number;
@@ -130,10 +337,7 @@ export class Posts {
      ((c.actor_kind='person' AND (c.actor_id=${viewer}::uuid OR permitted->'publicAuthors' ? c.actor_id::text))
        OR (c.actor_kind='office' AND permitted->'offices' ? c.actor_id::text)))`
           : criteria.order === 'relevance'
-            ? clause`(
-   SELECT COALESCE(sum(1 + CASE WHEN EXISTS(
-     SELECT 1 FROM (SELECT (regexp_matches(lower(normalize(p.body,NFKC)), '#([[:alnum:]_]+)', 'g'))[1] tag LIMIT 5) tags WHERE tag=word
-   ) THEN 2 ELSE 0 END),0) FROM jsonb_array_elements_text(${JSON.stringify(criteria.words ?? [])}::jsonb) AS term(word))`
+            ? relevance(criteria.words ?? [])
             : clause`0`;
     const words = criteria.words ?? [];
     const normalized =

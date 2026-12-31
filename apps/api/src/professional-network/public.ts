@@ -3,3 +3,7 @@ export { categories as professionalFields, skills as technologies } from './taxo
 export type { Term } from './taxonomy.js';
 export { ProfileService } from './profile.service.js';
 export type { SharedProfessional, SharedTerm } from './profile.service.js';
+export { RelationshipsModule } from './relationships.module.js';
+export { RELATIONSHIP_SERVICE } from './relationships.controller.js';
+export { RelationshipService } from './relationships.service.js';
+export type { Notice, NoticeKind, RelationshipStatus } from './relationships.service.js';

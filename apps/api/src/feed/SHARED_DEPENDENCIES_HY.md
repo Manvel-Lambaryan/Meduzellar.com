@@ -1,5 +1,17 @@
 # Feed Phase 06 — ընդհանուր ծառայությունների կախվածությունները
 
+## 2026-12-31 · Ինտեգրացիայի ընթացիկ վիճակ (գերակայում է ստորև եղած հին նկարագրությանը)
+
+Մանրամասները՝ `docs/architecture/NETWORK_MESSENGER_INTEGRATION_2026-12-31.md`։ Ստորև եղած աղյուսակները պատմական են այն տողերում, որոնք հակասում են այս կետերին։
+
+- **D01–D05.** Messenger block-ը platform block է. block-ը հանում է follow-ները, connection-ը և հարցումները, unblock-ը չի վերականգնում. Restrict messages-ը Feed-ը չի փոխում. block-ից հետո նոր Seen չկա. Office block-ը աշխատակիցներին չի փակում։
+- **Կապեր և հետևումներ.** իրական են (`professional-network/relationships.service.ts`, `/api/v1/network/relationships`)։
+- **Block lookup.** `BlockingModule` (`messenger/public.ts`), `contracts/blocking.ts`։
+- **Candidate contract.** `candidate-access.ts`-ը այլևս նախապատրաստում չէ. `NetworkCandidateAccess`-ով այն իրական Feed հարցումների մեջ է (`open-audience.ts`), մինչև 100 account մեկ կանչում։
+- **Հանրային audience.** 1000-ի սահման չկա, ստուգվում են candidate հեղինակները։
+- **Հեղինակի ներկայացում.** `/api/v1/network/people`։
+- **Դեռ փակ.** Office, guest, Project/LinkedAccess, mentions, Saved, storage provider, notifications delivery, թարգմանության API։
+
 ## P0-01 Stage 02 — Feed authorization-ի նախապատրաստում
 
 ### Սեփականատիրոջ հաստատած կանոններ
@@ -105,3 +117,7 @@ Phase 08.2-ի խմբաքանակային և snapshot պայմանագրերը ն
 - Երկու ուղիներն օգտագործում են ընթերցված և ռեսուրսային revision-ների նույն զույգը։ `SharedFeedReadState.version`-ի վստահելի ռեսուրսային արժեքի բացակայությունն առաջացնում է `unavailable`։ Փոփոխված revision-ը կամ access stamp-ը առաջացնում է `stale`։ Երկու վիճակներն էլ վերադարձվում են առանց badge-ի, հաշվիչի կամ նախադիտման։ `empty`-ը վերաբերում է միայն հաջող ստուգված դատարկ inbox-ին։ 10,000-ից ավելի հղման legacy արդյունքը `continuation` է։
 - `snapshot.history`-ը պարունակում է նույն read revision-ին համապատասխան հաստատված խմբերի անդամությունը։ Եթե քարտեզը չի տրամադրվել, անհատական receipt-ները մնում են անհատական։ Feed-ը ժամադրոշմից կամ թիրախից չի կռահում հին խմբերի կազմը։ Իրարից անկախ արդեն հաստատված խմբերը պահպանում են իրենց ինքնությունը։
 - ACK-ից առաջ Feed-ը վերահաստատում է ընթացիկ հասանելիությունը։ Եթե հասանելիությունը փոխվել է ցուցադրումից հետո, հաստատվում են սկզբնական խմբի դեռ իրավասու անդամները։ Մշակման միջանկյալ փոփոխությունը կամ ընդհատումը չի գրում մասնակի receipt։ Կենտրոնական ծառայության վերջին ատոմային քայլը պարտավոր է ստուգել ակնկալվող `{read, resources}` զույգը և կապը ստացողի հետ։ `resources` revision-ը պետք է ծածկի նաև հասանելիությունն ու նախապատվությունները փոխող ազդանշանները։ Ստուգումից հետո փոխված revision-ը պետք է վերադարձնի `stale` և չգրի receipt։ Ծառայությունների միջև այդ երաշխիքը դեռ պետք է հաստատել իրական ինտեգրմամբ։
+
+## Կիսում Messenger-ով (2026-12-31, development only)
+
+Feed-ը `feed/public.ts`-ով տալիս է երկու բան. `shareable(actor, postId)` (կարդալի, ակտիվ, ոչ «Only Me», `share` թույլատրված) և `sharedPosts(actor, ids)` (մինչև 50 preview՝ դիտողի իրավունքներով)։ Messenger-ը Feed-ի աղյուսակ չի կարդում և post-ի բովանդակություն չի պահում։ Պայմանագրերը՝ [handoff-ներում](../../../../docs/architecture/NETWORK_MESSENGER_HANDOFFS_2026-12-31.md)։

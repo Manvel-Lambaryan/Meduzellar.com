@@ -427,6 +427,9 @@ export function ConnectionNote() {
   );
 }
 
+/** A call is direct communication: closed whenever writing is (block, restriction, inactive). */
+const callsClosed = 'Calls aren’t available in this conversation';
+
 function LiveHeader({
   onJump,
   onMessage,
@@ -529,7 +532,8 @@ function LiveHeader({
           type="button"
           className={styles.actionButton}
           aria-label="Voice call"
-          title="Voice call"
+          title={conversation.canSend ? 'Voice call' : callsClosed}
+          disabled={!conversation.canSend}
           onClick={startCall}
         >
           <Icon name="phone" />
@@ -538,7 +542,8 @@ function LiveHeader({
           type="button"
           className={styles.actionButton}
           aria-label="Video call"
-          title="Video call"
+          title={conversation.canSend ? 'Video call' : callsClosed}
+          disabled={!conversation.canSend}
           onClick={() => announce(unavailable.video)}
         >
           <Icon name="video" />
@@ -671,12 +676,12 @@ function LiveComposer({
     saveDraft(id, value, reply?.id ?? null);
   };
 
-  const stopTyping = () => {
+  const stopTyping = useCallback(() => {
     window.clearTimeout(idleTimer.current);
     if (typingSince.current) typingChanged(id, false);
     typingSince.current = 0;
-  };
-  useEffect(() => () => window.clearTimeout(idleTimer.current), []);
+  }, [id, typingChanged]);
+  useEffect(() => stopTyping, [stopTyping]);
 
   function onChange(value: string) {
     setText(value);
@@ -869,7 +874,9 @@ function LiveComposer({
         <p>
           {conversation.blockedByMe
             ? `You blocked ${conversation.peer.displayName}. Unblock them to send messages.`
-            : 'You can’t send messages in this conversation.'}
+            : conversation.restrictedByMe
+              ? `You restricted messages with ${conversation.peer.displayName}. Remove the restriction to write.`
+              : 'You can’t send messages in this conversation.'}
         </p>
       </div>
     );

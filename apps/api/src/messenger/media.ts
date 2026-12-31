@@ -178,7 +178,7 @@ export class MediaService {
     if (input.size > this.config.maxBytes[input.kind])
       throw new MessengerError('VALIDATION_FAILED', 'FILE_TOO_LARGE');
     await this.messenger.requireActive(peer.accountId);
-    if ((await this.messenger.blockedBetween(null, owner, peer.accountId)).any)
+    if (await this.messenger.closedBetween(null, owner, peer.accountId))
       throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
 
     const id = uuidv7();

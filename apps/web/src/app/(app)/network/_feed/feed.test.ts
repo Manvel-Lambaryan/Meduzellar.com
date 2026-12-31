@@ -213,7 +213,7 @@ test('stream isolation, duplicate ids, filters and history', () => {
   assert.equal(historyFor([{ text: 'old', at: 0 }], 31 * day, 'new').length, 1);
 });
 
-import { groupsFor, translationSession, translateChoice } from './integration';
+import { translationSession, translateChoice } from './integration';
 import { mayReleaseSource, editPlan } from './publication';
 
 test('only exclusive temporary sources with committed recoverable outputs can be released', () => {
@@ -292,32 +292,6 @@ test('translation deduplication, revocation and account isolation', async () => 
     }),
   );
 });
-test('fixed windows, unread grouping, mention precedence and self exclusion', () => {
-  const comments = Array.from({ length: 5 }, (_, i) => ({
-    actor: String(i),
-    action: String(i),
-    object: 'p',
-    kind: 'comment' as const,
-    at: i,
-    read: false,
-  }));
-  assert.equal(groupsFor('me', comments, day).badge, '1');
-  assert.equal(groupsFor('0', comments, day).badge, '4');
-  assert.equal(
-    groupsFor('me', [...comments, { ...comments[0]!, kind: 'mention' }], day).badge,
-    '5',
-  );
-  assert.equal(
-    groupsFor('me', [...comments, { ...comments[0]!, action: 'next', at: 600000 }], day).badge,
-    '2',
-  );
-  const reactions = comments.map((c) => ({ ...c, kind: 'reaction' as const }));
-  assert.equal(
-    groupsFor('me', [...reactions, { ...reactions[0]!, action: 'next', at: day }], day).badge,
-    '2',
-  );
-});
-
 test('autoplay visibility boundaries preserve hysteresis', () => {
   for (const [visible, action] of [
     [0.49, 'pause'],

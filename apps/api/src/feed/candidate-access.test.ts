@@ -5,6 +5,9 @@ import {
 } from './candidate-access.js';
 import { FeedPrivacy } from './privacy.js';
 
+// Every relationship snapshot must say who is blocked; these fixtures block nobody.
+const noBlocks = { blockedPeople: [] as string[], blockedOffices: [] as string[] };
+
 const request = {
   viewer: { accountId: 'viewer', sessionRef: 'isolated-session' },
   actingAs: { kind: 'person', accountId: 'viewer' },
@@ -222,6 +225,7 @@ test.each([10, 100, 500, 1000])(
       eligible: async () => {
         legacyProviderCalls++;
         return {
+          ...noBlocks,
           publicAuthors: authors,
           connections: [],
           following: [],

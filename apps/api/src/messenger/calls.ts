@@ -339,6 +339,12 @@ export class CallService {
       await this.finishRedis(id, ['RINGING']).catch(() => null);
       throw error;
     }
+    // A block committed after the check above may have looked for a call before this one
+    // existed. Looking again now, one of the two is certain to see the other.
+    if (await this.messenger.closedBetween(null, caller.accountId, callee.accountId)) {
+      await this.finish(id, ['RINGING'], 'CANCELLED');
+      throw new MessengerError('FORBIDDEN', 'CANNOT_MESSAGE');
+    }
     this.out.toCallSockets(callee.accountId, 'call.incoming', this.incoming(call));
     return {
       state: 'RINGING',
@@ -518,8 +524,9 @@ export class CallService {
   /** A block between two people ends a call between them at once. */
   async endBetween(accountIds: readonly string[]): Promise<void> {
     for (const accountId of accountIds) {
-      const callId = await this.redis.get(busyKey(accountId)).catch(() => null);
-      const call = callId ? await this.get(callId).catch(() => null) : null;
+      // A failed read is not "no call": the caller of this decides about a retry.
+      const callId = await this.redis.get(busyKey(accountId));
+      const call = callId ? await this.get(callId) : null;
       if (
         call &&
         accountIds.includes(call.caller.accountId) &&

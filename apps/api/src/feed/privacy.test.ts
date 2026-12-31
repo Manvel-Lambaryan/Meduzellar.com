@@ -9,6 +9,9 @@ import { write } from './operations.js';
 import { FeedPrivacy, resolveRequestActor } from './privacy.js';
 import { DraftService } from './draft-service.js';
 import { PostTransfer } from './post-transfer.js';
+
+// Every relationship snapshot must say who is blocked; these fixtures block nobody.
+const noBlocks = { blockedPeople: [] as string[], blockedOffices: [] as string[] };
 const user = () => ({ kind: 'active', intent: 'USER', accountId: randomUUID() }) as const;
 const owner = user(),
   connection = user(),
@@ -159,6 +162,7 @@ describe('Feed authorization with isolated verified contracts', () => {
               ]
             : [];
       return {
+        ...noBlocks,
         publicAuthors: personas.filter(
           (id) => !removed.has(id) && !(revokedAuthor && id === owner.accountId),
         ),

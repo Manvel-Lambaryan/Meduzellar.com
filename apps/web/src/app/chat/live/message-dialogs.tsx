@@ -26,8 +26,12 @@ export function SelectionBar({
   onDelete: () => void;
 }) {
   const visible = entries.filter((entry) => entry.state === 'VISIBLE');
+  // A shared post is sent again from the post itself, where Feed decides whether it may be.
   const canForward =
-    entries.length > 0 && visible.length === entries.length && entries.length <= bulkLimits.forward;
+    entries.length > 0 &&
+    visible.length === entries.length &&
+    entries.length <= bulkLimits.forward &&
+    !entries.some((entry) => entry.kind === 'post');
   return (
     <div
       className={styles.selectionBar}
@@ -44,7 +48,9 @@ export function SelectionBar({
           <small>
             {entries.length > bulkLimits.forward
               ? `Up to ${bulkLimits.forward} can be forwarded`
-              : 'Deleted messages can’t be forwarded'}
+              : entries.some((entry) => entry.kind === 'post')
+                ? 'Shared posts are sent from the post itself'
+                : 'Deleted messages can’t be forwarded'}
           </small>
         ) : null}
       </p>

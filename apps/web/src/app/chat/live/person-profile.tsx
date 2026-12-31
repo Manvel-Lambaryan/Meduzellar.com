@@ -6,6 +6,7 @@ import { Avatar } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import { call, type PersonCard, type PersonView } from './api';
+import { useUploads } from './media';
 import { presenceText } from './thread';
 
 type CardState =
@@ -34,6 +35,8 @@ export function PersonProfileDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // Leaving Chat would stop files that are still on their way, so the profile opens beside it.
+  const sending = useUploads().some((item) => !item.messageId);
   const [state, setState] = useState<CardState>({ kind: 'loading' });
 
   const load = useCallback(
@@ -136,6 +139,14 @@ export function PersonProfileDialog({
 
         {state.kind === 'ready' ? (
           <div className={styles.personActions}>
+            <Link
+              href={`/network/profiles/${state.person.accountId}`}
+              className={styles.loadOlder}
+              target={sending ? '_blank' : undefined}
+              data-testid="network-profile-link"
+            >
+              View Network profile
+            </Link>
             {state.person.conversationId ? (
               <Link
                 href={`/chat/${state.person.conversationId}`}

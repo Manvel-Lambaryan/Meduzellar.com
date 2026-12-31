@@ -13,6 +13,7 @@ import {
   notices,
   type NotificationFilter,
 } from '../../../demo/notifications';
+import { NetworkNotices } from '../network/_people/notices';
 import styles from './notifications.module.css';
 
 const filters = [
@@ -65,6 +66,7 @@ export function NotificationsPage() {
             Preferences
           </LinkButton>
         </header>
+        <NetworkNotices />
         <Chips
           label="Notifications"
           options={filters}

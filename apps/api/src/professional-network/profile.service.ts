@@ -20,6 +20,8 @@ export type Profile = {
   openToCollaboration: boolean;
   /** MA-DEC-034: whether Messenger shows the shared summary to other people. */
   shareInMessenger: boolean;
+  /** D10: whether Network shows it; independent of Messenger's consent. */
+  shareInNetwork: boolean;
   /** 0 until the first save. */
   version: number;
 };
@@ -37,6 +39,7 @@ const emptyProfile: Profile = {
   openToFreelance: false,
   openToCollaboration: false,
   shareInMessenger: false,
+  shareInNetwork: false,
   version: 0,
 };
 
@@ -94,6 +97,7 @@ function present(row: Row | null): Profile {
     openToFreelance: row.openToFreelance,
     openToCollaboration: row.openToCollaboration,
     shareInMessenger: row.shareInMessenger,
+    shareInNetwork: row.shareInNetwork,
     version: row.version,
   };
 }
@@ -122,11 +126,18 @@ export class ProfileService {
    * (MA-DEC-034); everyone else is simply absent. The caller decides who may ask (Messenger
    * asks only for people the viewer may see).
    */
-  async sharedSummaries(accountIds: readonly string[]): Promise<Map<string, SharedProfessional>> {
+  async sharedSummaries(
+    accountIds: readonly string[],
+    /** Where it will be shown: each surface has its own consent (D10). */
+    surface: 'messenger' | 'network' = 'messenger',
+  ): Promise<Map<string, SharedProfessional>> {
     if (!accountIds.length) return new Map();
     const rows = await this.database.withOwner('professional_network', (client) =>
       client.professionalProfile.findMany({
-        where: { accountId: { in: [...accountIds] }, shareInMessenger: true },
+        where: {
+          accountId: { in: [...accountIds] },
+          ...(surface === 'network' ? { shareInNetwork: true } : { shareInMessenger: true }),
+        },
         include,
       }),
     );
@@ -172,6 +183,7 @@ export class ProfileService {
         openToFreelance: patch.openToFreelance ?? current.openToFreelance,
         openToCollaboration: patch.openToCollaboration ?? current.openToCollaboration,
         shareInMessenger: patch.shareInMessenger ?? current.shareInMessenger,
+        shareInNetwork: patch.shareInNetwork ?? current.shareInNetwork,
       };
       if (!row) {
         // A concurrent first save fails on the primary key and answers 409.

@@ -14,6 +14,7 @@ import { Avatar } from '../avatar';
 import { Icon } from '../icons';
 import styles from '../chat.module.css';
 import { usernamePattern, type PersonView, type Result } from './api';
+import { appendPeoplePage, type PeopleSearchState } from './people-search';
 import { PersonProfileDialog } from './person-profile';
 import { useMessenger } from './messenger-state';
 
@@ -178,11 +179,7 @@ function ModalDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export type PeopleSearchState =
-  | { kind: 'idle' }
-  | { kind: 'loading' }
-  | { kind: 'error'; text: string }
-  | { kind: 'results'; items: PersonView[]; nextCursor: string | null; q: string };
+export type { PeopleSearchState } from './people-search';
 
 /** What is sent: trimmed, single spaces, without a leading "@" (the server lowercases). */
 export const searchTerm = (query: string) => query.trim().replace(/^@/, '').replace(/\s+/g, ' ');
@@ -239,12 +236,7 @@ export function usePeopleSearch(query: string, enabled = true) {
       state.nextCursor,
     );
     if (latest.current !== state.q) return;
-    if (result.ok)
-      setState({
-        ...state,
-        items: [...state.items, ...result.data.items],
-        nextCursor: result.data.nextCursor,
-      });
+    if (result.ok) setState((current) => appendPeoplePage(current, state, result.data));
   }, [state, searchPeople]);
 
   return { term, state, setState, more };
